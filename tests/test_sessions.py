@@ -1,4 +1,5 @@
 """Simulate real files, start an actual server and test recovery without editing Codex."""
+from contextlib import closing
 import json, os, socket, sys, tempfile, time, unittest, subprocess, sqlite3
 from pathlib import Path
 from unittest.mock import patch
@@ -775,7 +776,7 @@ class Files(unittest.TestCase):
             self.assertNotIn('operations',str(result))
             self.assertNotRegex(c.get(left,headers={'X-Forwarded-For':'127.0.0.1'}).text,
                                 'Verify the product|List.tsx|assignment|меню товара|Проверяю правки|progress|activity|dispatch|Сверь')
-            with sqlite3.connect(self.root/'.local/share/agent-office-server/office.db') as db:
+            with closing(sqlite3.connect(self.root/'.local/share/agent-office-server/office.db')) as db:
                 self.assertNotRegex(str(db.execute('SELECT payload FROM snapshots').fetchall()),'Verify the product|List.tsx|assignment|меню товара|progress|activity')
             stop(running[-1])
             self.assertEqual(launch(),url)
