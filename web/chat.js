@@ -18,9 +18,9 @@ function arrowAt(x,y){
 }
 
 const sampleChats=[
- [['Уточни, как искать товар.','How should product search work?'],['По первой букве имени.','By the first letter of their name.']],
+ [['Уточни, как искать товар.','How should product search work?'],['По первой букве имени.','Match the first letter of the product name.']],
  [['Подготовь подсказку для поиска.','Write a search hint.'],['Покажи поле поиска над списком.','Put the search box above the list.']],
- [['Текст готов. Введите имя товар.','The hint is ready. Enter a product name.'],['Макет готов. Поле над списком.','The design is ready. The field goes above the list.'],['Добавлю поле над списком.','I’ll add the field above the list.']],
+ [['Текст готов. Введите название товара.','The hint is ready. Enter a product name.'],['Макет готов. Поле над списком.','The design is ready. The field goes above the list.'],['Добавлю поле над списком.','I’ll add the field above the list.']],
  [['Фильтры готовы, подключи поиск.','The filters are ready. Connect search.']],
  [['Проверь обработку фильтра.','Review the filter logic.'],['Проверь поиск по первой букве.','Test search by first letter.']],
  [['Код проверен, замечаний нет.','Code reviewed. No issues found.']],
@@ -41,7 +41,7 @@ function endpoints(edge){
 }
 function rememberPairs(arrows){
  const scope=[account?.name,projectId,demo,$('session').value,$('channel').value].join('|');
- if(scope!==pairScope){pairs.clear();pairScope=scope}
+ if(scope!==pairScope){closeChat();pairs.clear();pairScope=scope}
  for(const edge of arrows){
   const pair=endpoints(edge);
   if(!pair.every(identity))continue;
@@ -59,9 +59,26 @@ function rememberPairs(arrows){
  }));
  if(pairs.size)wrap.children[0].textContent=tr('Переписка','Chat')+' · '+wrap.children[0].textContent
 }
+const reviewMessages=[
+ [4,0,0,'Фильтр готов к проверке.','The filter is ready for review.'],
+ [1,0,0,'Регистр первой буквы не должен влиять на выдачу.','The first letter should match regardless of case.'],
+ [3,5,0,'Проверь, когда показывается пустая выдача.','Check when the empty state appears.'],
+ [5,6,0,'Проверь поиск по первой букве.','Can you try searching by the first letter?'],
+ [6,5,1,'По запросу «m» вижу все три товара.','Typing “m” returns all three products.'],
+ [5,6,2,'А если ввести заглавную «M»?','What happens with a capital “M”?'],
+ [6,5,3,'Список пуст. Проверю ещё раз без фильтров.','No results. I’ll try again with the filters cleared.']
+];
 function demoMessages(view){
  const rows=[];
  for(let i=0;i<=view.step;i++){
+  if(i===4){
+   for(const [a,b,offset,ru,eng] of reviewMessages){
+    const from='demo'+a+'-0',to='demo'+b+'-0';
+    if(view.ids.includes(from)&&view.ids.includes(to))
+     rows.push({sender:from,stamp:i*4.5+offset,text:tr(ru,eng),status:'sent'})
+   }
+   continue
+  }
   demoOverlay(i).arrows.forEach((edge,j)=>{
    const [a,b]=endpoints(edge).map(identity);
    if(view.ids.includes(a)&&view.ids.includes(b))
@@ -70,23 +87,30 @@ function demoMessages(view){
  }
  return rows
 }
+function closeChat(){
+ openedChat=null;
+ $('chatPanel').hidden=true;
+ $('chatBody').replaceChildren();
+ $('chatTitle').textContent='';
+}
 function openChat(pair){
  const ids=pair.map(identity);
  const hint=el('div','','opHint'),list=el('div',null,'chatLog'),controls=el('div',null,'chatTools');
  list.tabIndex=0;
- const title=pair.map(p=>nickname(p)||memberName(p)).join(' ↔ ');
- modal(title,controls,hint,list);
- $('modal').classList.toggle('chatWindow',true);
+ if($('modal').open)$('modal').close();
+ $('chatBody').replaceChildren(controls,hint,list);
+ $('chatPanel').hidden=false;
  const view=openedChat={pair,ids,project:projectId,demo,step,hint,list,controls,rows:[],first:true,original:!translateLive};
  if(demo){playing=false;view.rows=demoMessages(view);render()}
  if(!ids.every(Boolean))view.notice='report';
  else if(!demo&&data?.detailMode!=='local')view.notice='local';
  drawChat(view);
- if(!demo)refreshChat()
+ if(!demo)refreshChat();
+ $('chatPanel').scrollIntoView?.({block:'nearest'})
 }
 async function refreshChat(){
  const view=openedChat;
- if(!view||view.demo||view.notice||view.busy||!$('modal').open||view.project!==projectId)return;
+ if(!view||view.demo||view.notice||view.busy||view.project!==projectId)return;
  view.busy=true;
  try{
   const path='/api/projects/'+view.project+'/chat/'+view.ids.map(encodeURIComponent).join('/');
@@ -99,13 +123,14 @@ async function refreshChat(){
 }
 function drawChat(view){
  const {list,hint,controls,pair,rows}=view;
- $('modalTitle').textContent=pair.map(p=>nickname(p)||memberName(p)).join(' ↔ ');
+ if(view!==openedChat)return;
+ $('chatTitle').textContent=pair.map(p=>nickname(p)||memberName(p)).join(' ↔ ');
  const key=JSON.stringify([view.version,view.loaded,view.failed,view.original,en,translationRevision,view.partial,rows.length]);
  if(view.key===key)return;
  view.key=key;
  const bottom=view.first||list.scrollHeight-list.scrollTop-list.clientHeight<48,offset=list.scrollTop;
  controls.replaceChildren(el('span',view.demo?tr('Симуляция · от начала','Simulation · elapsed'):tr('Местное время','Local time')));
- controls.append(button(en?'EN ⇄ RU':'RU ⇄ EN',changeLanguage));
+
  if(!view.demo&&!view.notice)controls.append(button(view.original?tr('Перевести','Translate'):tr('Оригинал','Original'),()=>{
    view.original=!view.original;
    if(!view.original)enableTranslation();

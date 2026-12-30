@@ -80,8 +80,28 @@ dialog.agentWindow{max-width:min(540px,94vw);padding:22px}
 .openThread,#language,#pairs button,.chatTools button,#languageInfo button{color:var(--teal);background:var(--mint);border:0;white-space:nowrap;min-height:32px;padding:6px 10px;font-size:13px}
 #pairs{display:flex;gap:7px;overflow-x:auto;padding:0 16px 13px}
 #languageInfo{padding:0 18px 10px;font-size:13px;color:var(--muted)}
-dialog.chatWindow{max-width:min(560px,95vw);padding:20px}
-.chatWindow #modalTitle{font-size:21px;overflow-wrap:anywhere}
+.rail,.columns>div{min-width:0}
+.rail{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+#chatPanel{padding:18px;scroll-margin:12px}
+#closeChat{min-height:32px;padding:4px 10px}
+#chatTitle{font-size:15px;color:var(--teal);font-weight:700;overflow-wrap:anywhere}
+#chatBody .opHint{margin-top:3px}
+#chatBody .chatLog{max-height:min(480px,54vh);scrollbar-width:thin}
+#chatBody .bubble:last-child{margin-bottom:0}
+#chatBody .bubble{font-size:14px;max-width:94%}
+#chatBody .chatTools{margin:4px 0 0}
+#chatPanel:not([hidden])+aside #events{max-height:240px}
+@media(min-width:1051px){
+ .wrap{padding-inline:clamp(22px,2.4vw,40px);max-width:1640px}
+ .columns{grid-template-columns:minmax(0,1fr) minmax(350px,27%)}
+ .heading{padding:18px 0}
+}
+@media(max-width:850px){
+ .columns{display:flex;flex-direction:column;align-items:stretch}
+ .columns>div:first-child,.rail{display:contents}
+ .team{order:2;margin:0}
+ #chatPanel{padding:14px}
+}
 .chatTools,.bubble b{display:flex;align-items:center;gap:7px}
 .chatTools{justify-content:space-between;color:var(--muted);font-size:13px;margin:6px 0}
 .chatLog{background:#f5f2eb;border-radius:14px;padding:14px;max-height:58vh;max-height:58dvh;margin-top:12px;overflow:auto;overscroll-behavior:contain}
@@ -94,7 +114,7 @@ dialog.chatWindow{max-width:min(560px,95vw);padding:20px}
 .bubble i{flex:none;width:9px;height:9px;border-radius:50%}
 .bubble footer,.bubble em,.bubble small{font-size:12px;color:#54655e}
 .bubble footer{margin-top:5px;text-align:right;font-variant-numeric:tabular-nums}
-@media(max-width:560px){dialog.chatWindow{padding:13px}.chatLog{padding:9px}.bubble{max-width:93%;font-size:14px}.toolbar{gap:6px}}
+@media(max-width:560px){.chatLog{padding:9px}.bubble{max-width:93%;font-size:14px}.toolbar{gap:6px}}
 
 .openThread{margin-top:7px}.chatTools{flex-wrap:wrap}.chatWindow .opHint button{padding:4px 8px;min-height:30px;font-size:12px}
 .pickProject{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}

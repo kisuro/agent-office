@@ -24,6 +24,7 @@ Run the office under the same user and operating system as Codex. Set `CODEX_HOM
 Only share the source. Keep setup URLs, keys, settings, databases and logs private. To enable optional updates in a trusted Git clone on main, stop the office and append `--auto-update` to the terminal command above. Later double-click launches remember the setting. Use `--no-auto-update` to disable it. On Windows substitute `py -3` for `python3` and `.venv\Scripts\python.exe` for `.venv/bin/python` in the examples below.
 
 - Automatic discovery and live chat use local Codex sessions. Use a project with actual subagents to see messages. Supported roles are listed in [ADAPTERS.md](ADAPTERS.md). Cursor and OpenCode adapters are design notes only. Manual reports are available for other workflows.
+- Chat opens above the activity log on desktop and below the map on mobile. To see the ten-agent example, open **Simulation**, pause it, advance to step 5 of 13, and select **Chat · Eli ↔ Nora**.
 - Click an arrow or a recent conversation under the map. **RU ⇄ EN** switches agent names, statuses and chat labels. The same switch changes the full dashboard and account screens. Messages start in the language their authors used. Translation is optional and local.
 - The chat reads available messages and assignments from the two participants’ logs. It is read-only. The remote dashboard never receives transcripts. A handoff or a returned result may have no chat message.
 

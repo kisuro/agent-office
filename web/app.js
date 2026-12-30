@@ -6,7 +6,7 @@ sources={mac:'Codex',report:tr('Отчёт','Report'),stream:'CLI'};
 descriptions={SessionStart:tr('Начало сеанса','Session started'),UserPromptSubmit:tr('Запрос отправлен','Request sent'),Stop:tr('Сигнал остановки','Stop signal'),SessionEnd:tr('Сеанс закрыт','Session closed'),Interrupt:tr('Прерывание','Interrupted'),SubagentStart:tr('Старт','Start'),SubagentStop:tr('Сигнал остановки','Stop signal'),'thread.started':tr('Новый поток','New thread'),'turn.started':tr('Начало шага','Turn started'),'turn.completed':tr('Шаг завершён','Turn completed'),'turn.failed':tr('Ошибка шага','Turn failed'),'item.started':tr('Начало действия','Action started'),'item.completed':tr('Действие завершено','Action completed'),error:tr('Ошибка','Error'),start:tr('В работе','Working'),done:tr('Завершено','Completed'),waiting:tr('Ожидание','Waiting'),pass:'PASS',fail:'FAIL',fix:tr('Исправления →','Fixes →'),handoff:tr('Передача →','Handoff →')};
 demoSteps=[
  ['plan',tr('План и критерии приёмки','Plan and acceptance criteria'),[0,1]],['prep',tr('Тексты и макет','Copy and design'),[1,2,3]],['design',tr('Передача в разработку','Handoff to development'),[2,3,4]],
- ['alone',tr('Четыре разработчика за одним столом','Four developers sharing one desk'),[4]],['review',tr('Review и QA параллельно','Parallel review and QA'),[4,5,6]],['wait',tr('Review готов · ждём QA','Review complete · waiting for QA'),[0,5,6]],
+ ['alone',tr('Четыре разработчика за одним столом','Four developers sharing one desk'),[4]],['reports',tr('Review и QA параллельно','Parallel review and QA'),[0,1,2,3,4,5,6,7]],['wait',tr('Review готов · ждём QA','Review complete · waiting for QA'),[0,5,6]],
  ['issue',tr('QA обнаружил ошибку','QA found a bug'),[0,6]],['fix',tr('Возврат на исправление','Returned for fixes'),[0,4]],['alone',tr('Вторая версия','Second version'),[4]],
  ['review',tr('Повторные Review и QA','Review and QA rerun'),[4,5,6]],['reports',tr('Обе проверки пройдены','Both checks passed'),[0,5,6]],['release',tr('Передача в Release','Handoff to Release'),[0,7]],
  ['alone',tr('Релиз завершён · перерыв на кухне','Release complete · kitchen break'),[]]];
@@ -49,7 +49,15 @@ function nameSeed(id){
  for(const ch of id)h=(Math.imul(h,31)+ch.charCodeAt(0))>>>0;
  return h
 }
-function given(id){return (en?englishNames:firstNames)[nameSeed(id)%firstNames.length]}
+const castNames={
+ 'demo0-0':['Алекс','Alex'],'demo1-0':['Ноа','Noah'],'demo2-0':['Ада','Ada'],
+ 'demo3-0':['Мия','Mia'],'demo4-0':['Кай','Kai'],'demo4-1':['Бен','Ben'],
+ 'demo4-2':['Айви','Ivy'],'demo4-3':['Дэн','Dan'],'demo5-0':['Эли','Eli'],
+ 'demo6-0':['Нора','Nora'],'demo7-0':['Сэм','Sam']
+};
+function given(id){
+ if(Object.hasOwn(castNames,id))return castNames[id][en?1:0];
+ return (en?englishNames:firstNames)[nameSeed(id)%firstNames.length]}
 function distinguish(items){
  // Reserve initials across the whole office before applying display filters.
  initials.clear();
@@ -235,6 +243,23 @@ const samples=[
 ];
 function demoOverlay(step){
  const [texts,edges]=samples[step];
+ if(step===4){
+   const tasks=[
+    [['Сверяю результаты поиска','Comparing search results']],
+    [['Проверяю правила поиска','Checking search rules']],
+    [['Пишу подсказку для поиска','Writing the search hint']],
+    [['Оформляю пустую выдачу','Designing the empty state']],
+    [['Проверяю фильтр','Checking the filter'],['Подключаю поле','Wiring the input'],['Пишу тесты','Writing tests']],
+    [['Проверяю учёт регистра','Reviewing case handling']],
+    [['Ищу товар с заглавной буквы','Testing uppercase search']],
+    [['Жду Review и QA','Waiting for review and QA']]
+   ];
+   const notes=tasks.map((group,i)=>group.map(([ru,eng],j)=>{
+     const id='demo'+i+'-'+j;
+     return {id,nickname:given(id),text:tr(ru,eng),waiting:i===7}
+   }));
+   return {notes,away:[],arrows:[[4,0],[1,0],[3,5],[5,6]].map(([a,b])=>({a,b}))}
+ }
  if(step===3){
    const notes=roles.map(()=>[]);
    notes[4]=['Добавляет поиск','Верстает фильтры','Пишет тесты','Правит запрос'].map((text,j)=>({text:en?['Adding search','Building filters','Writing tests','Editing the query'][j]:text,id:'demo4-'+j,nickname:given('demo4-'+j)}));
@@ -395,13 +420,13 @@ async function api(url,body){
 }
 let openedAgent=null;
 function modal(title,...content){
- openedChat=null;$('modal').classList.toggle('chatWindow',false);
+
  openedAgent=null;$('modal').classList.toggle('agentWindow',false);
  $('modalTitle').textContent=title;$('contents').replaceChildren(...content);
  if(!$('modal').open)$('modal').showModal()
 }
 $('close').onclick=()=>$('modal').close();
-$('modal').onclose=()=>{openedAgent=null;openedChat=null;$('modal').classList.toggle('chatWindow',false);$('contents').replaceChildren()};
+$('modal').onclose=()=>{openedAgent=null;$('contents').replaceChildren()};
 function share(title,text,info){
  const input=el('input');input.readOnly=true;input.value=text;input.onclick=()=>input.select();
  modal(title,el('p',info),input,button(tr('Скопировать','Copy'),async e=>{try{await navigator.clipboard.writeText(text);e.target.textContent=tr('Скопировано','Copied')}catch{input.select();notify(tr('Скопируйте выделенный код вручную','Copy the selected code manually'))}},'primary'));
@@ -481,7 +506,8 @@ async function init(prefer){
  choose(selected,restore?.projectId===selected?restore:null)
 }
 function choose(id,restore){
- if(openedAgent||openedChat)$('modal').close();
+ if(openedAgent)$('modal').close();
+ closeChat();
  cacheText.clear();queueText.clear();translateLive=false;localModel=false;translationFailure=false;
  rev++;projectId=id;data=null;demo=playing=false;roleFilter=-1;
  $('session').value='';$('session').replaceChildren(new Option(tr('Все сеансы','All sessions'),''));$('channel').value='';
@@ -874,6 +900,7 @@ function showSessions(state,online){
  }
  wrap.replaceChildren(...out)
 }
+$('closeChat').onclick=closeChat;
 $('language').onclick=changeLanguage;
 if(document.documentElement){
  syncLanguage();
@@ -900,7 +927,11 @@ function render(){
   $('summary').textContent=label;$('active').textContent=tr('Пример','Example');$('clock').textContent=tr('Сценарий','Scenario');
   box.replaceChildren(el('b',label),tr('Это вымышленная задача. Журнал проекта не изменяется.','This is a fictional task. Your project log stays unchanged.'));
   log.replaceChildren(...demoSteps.slice(0,step+1).reverse().map(([p,l],j)=>el('div',(step+1-j)+'. '+l,'entry')));
-  const sample=demoOverlay(step);rememberPairs(sample.arrows);sample.lightsOff=!set.size;scene(set,party,step,false,[],sample);showTeam(set,[],new Map(),new Set(),[],sample.notes);return
+  const sample=demoOverlay(step);
+  if(openedChat?.demo&&openedChat.step!==step)closeChat();
+  rememberPairs(sample.arrows);
+  if(step===4)signal.textContent=tr('Симуляция · 10 агентов · 8 ролей','Simulation · 10 agents · 8 roles');
+  sample.lightsOff=!set.size;scene(set,party,step,step===4,sample.notes.map(group=>group.length),sample);showTeam(set,[],new Map(),new Set(),[],sample.notes);return
  }
  const online=data?.paired&&data.beat&&data.now-data.beat<40;
  signal.textContent=!projectId?tr('Создайте первый проект','Create your first project'):!data?tr('Связь не установлена','Not connected'):!data.paired?(account.local||account.mac?tr('Папка не выбрана','No folder selected'):tr('Компьютер не подключён','Computer not connected')):online?tr('Сборщик на связи','Collector online'):tr('Нет связи со сборщиком','Collector offline');
@@ -988,7 +1019,7 @@ $('channel').onchange=()=>{$('session').value='';roleFilter=-1;render()};$('sess
 function advance(d){step=(step+d+demoSteps.length)%demoSteps.length;deadline=Date.now()+(step===demoSteps.length-1?9500:4500);render()}
 $('prev').onclick=()=>{playing=false;advance(-1)};$('next').onclick=()=>{playing=false;advance(1)};
 $('play').onclick=()=>{playing=!playing;advance(0)};
-$('demo').onclick=()=>{rev++;demo=!demo;playing=demo;roleFilter=-1;step=0;data=null;advance(0);if(!demo)poll()};
+$('demo').onclick=()=>{closeChat();rev++;demo=!demo;playing=demo;roleFilter=-1;step=0;data=null;advance(0);if(!demo)poll()};
 setInterval(()=>{if(playing&&Date.now()>=deadline)advance(1)},200);
 setInterval(poll,2300);
 setInterval(()=>{
