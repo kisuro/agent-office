@@ -1,0 +1,212 @@
+/* Exercise the complete dashboard script with a small DOM stand-in. No browser required. */
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const web=__dirname+'/../web/';
+class Element{
+ constructor(tag){this.tag=tag;this.children=[];this.value='';this.dataset={};this.style={};this.classList={toggle(){}}}
+ get options(){return this.children}
+ append(...nodes){this.children.push(...nodes)}
+ replaceChildren(...nodes){this.children=nodes}
+ getContext(){return {}}
+ querySelector(){return null}
+ showModal(){this.open=true}
+ close(){this.open=false;this.onclose?.()}
+ focus(){}
+}
+const nodes=Object.fromEntries([...fs.readFileSync(web+'index.html','utf8').matchAll(/id="(\w+)"/g)].map(m=>[m[1],new Element(m[1])]));
+const projects=[{id:'one',name:'Catalog',paired:true},{id:'two',name:'Inventory',paired:false}];
+const event={source:'mac',stamp:100,role:5,actor:'R',session:'S',event:'SubagentStart',turn:'T',target:-1};
+const ctx=vm.createContext({document:{createElement:t=>new Element(t),body:new Element(),getElementById:id=>nodes[id]},window:{addEventListener(){}},
+  URLSearchParams,location:{hash:''},Image:class {},AbortController,Option:class{},localStorage:{getItem(){},setItem(){}},
+  clearTimeout,setTimeout,innerWidth:390,setInterval(){},
+  fetch:async url=>({ok:true,status:200,json:async()=>url==='/api/me'?{projects,name:'owner',admin:1,local:true}:url.endsWith('diagnostics')?{office:true,exists:true,previous:'O',path:'/demo/AgentOffice',matched:0,recent:327,errors:0}:url==='/api/local/folders'?[{id:'L',name:'catalog',path:'/demo/catalog'},{id:'D',name:'Inventory',path:'/demo/Inventory'}]:url.endsWith('one')?{paired:true,snapshot:{runtime:true,hooks:'mixed',items:[{...event,status:'active',source:'runtime',action:'command'}]},beat:101,now:102,rows:[event,{...event,role:6,actor:'Q'}]}:{paired:false,now:103,rows:[]}})});
+for(const f of ['room.js','chat.js','app.js'])vm.runInContext(fs.readFileSync(web+f,'utf8'),ctx);
+const alias=actor=>ctx.nickname({actor});
+const card=i=>nodes.sessions.children[i].children[0];
+const flush=()=>new Promise(r=>setImmediate(r));
+(async()=>{
+ await flush();
+ assert.equal(nodes.title.textContent,'Catalog');assert.match(nodes.signal.textContent,/на связи/);
+ assert.equal(nodes.roster.children.length,8);assert.match(nodes.summary.textContent,/Review и QA/);
+ assert.equal(nodes.sessions.hidden,false);
+ assert.equal(nodes.sessions.children.length,2);
+ assert.match(card(1).children[1].textContent,/Команда · Codex API/);
+ assert.match(nodes.diagnostic.textContent,/Два источника/);
+ assert.equal(card(1).children[0].children[0].children[1],'Reviewer · '+alias('R'));
+ vm.runInContext(`data.snapshot.items=[
+   {role:-1,session:'PS',actor:'',stamp:101,status:'recent',source:'log',action:'agents',waiting_for:['B']},
+   ...['D','B','C','A'].map(actor=>({role:4,session:'PS',actor,stamp:101,status:'recent',source:'log',action:'test'}))
+ ]; data.snapshot.links=[{sender:'PS',receiver:'C',stamp:101,kind:'send'}];render()`,ctx);
+ assert.equal(nodes.roster.children[0].children[1],'Product owner · '+ctx.nickname({session:'PS'}));
+ assert.equal(card(1).children[0].children[0].children[1],'Product owner · '+ctx.nickname({session:'PS'}));
+ assert.equal(nodes.summary.textContent,ctx.nickname({session:'PS'})+' (Product owner) → '+alias('C')+' (Developer)');
+ assert.equal(card(2).children[0].children[0].children[1],'Developer №4 · '+alias('D'));
+ assert.equal(nodes.roster.children[4].children.length,7);
+ assert.equal(ctx.folderKey('Demo Shop'),ctx.folderKey('demo-shop'));
+ vm.runInContext(`Object.assign(data.snapshot.items[1],{action:'result',previous:true,activity:'Проверка правок · List.tsx',progress:'Проверяю панель инструментов'}); render()`,ctx);
+ assert.equal(card(2).children[1].children[1],'Проверяю панель инструментов');
+ assert.equal(card(2).children[2].children[1],'Проверка правок · List.tsx');
+ assert.doesNotMatch(card(2).children[3].textContent,/Получен результат/);
+ vm.runInContext(`Object.assign(data.snapshot.items[2],{action:'tool',assignment:'Проверить меню товара'});render()`,ctx);
+ assert.equal(card(3).children[1].children[1],'Проверить меню товара');
+ assert.match(nodes.context.children[1],/Детали задач · 2 из 5/);
+ const savedFetch=ctx.fetch,requests=[];
+ ctx.fetch=async url=>{
+   requests.push(url);
+   return {ok:true,status:200,json:async()=>({rows:[
+     {stamp:100,kind:'call',label:'Чтение · List.tsx',end:101,reply:true},
+     {stamp:99,kind:'call',label:'Тесты · list.spec.ts'}
+   ]})}
+ };
+ vm.runInContext("data.detailMode='local'",ctx);
+ await nodes.sessions.children[2].children[1].onclick();await flush();
+ assert.equal(nodes.modal.open,true);assert.match(nodes.modalTitle.textContent,/Developer №4/);
+ assert.equal(requests[0],'/api/projects/one/operations/PS/D');
+ assert.equal(nodes.contents.children[2].children[1].textContent,'2');
+ const ops=nodes.contents.children[4];
+ assert.equal(ops.children[1].children[1].children[0].textContent,'Чтение · List.tsx');
+ assert.match(ops.children[1].children[1].children[1].textContent,/Ответ в .*1 с/);
+ assert.equal(ops.children[2].children[1].children[1].textContent,'Зафиксировано начало');
+ const finding='Нашёл причину. Кнопка видна до подтверждения заказа';
+ const dispatch={sender:{role:4,actor:'D'},recipients:[{role:6,actor:'a121ff19'}],text:'Проверь отправку заказа.',status:'sent'};
+ ctx.fetch=async url=>{
+   requests.push(url);
+   return {ok:true,status:200,json:async()=>({rows:[
+    {stamp:101,kind:'commentary',label:finding+'. Разделю эти состояния.'},
+    {stamp:100,kind:'result',label:'Изменение файла · orders.ts',added:4,removed:1,outcome:'Правки применены'},
+    {stamp:99,kind:'call',label:'Сообщение',dispatch,end:99.1,reply:true}
+   ]})}
+ };
+ ctx.finding=finding;
+ vm.runInContext('Object.assign(data.snapshot.items[1],{progress:finding,progressAt:101});render()',ctx);
+ await flush();
+ assert.equal(card(2).children[1].children[1],finding);
+ assert.match(card(2).children[1].children[0].textContent,/Агент · \d\d:\d\d:\d\d/);
+ assert.equal(nodes.contents.children[1].children[0].textContent,finding);
+ assert.equal(ops.children[1].children[1].children[0].textContent,'Сообщение агента');
+ assert.equal(ops.children[1].children[1].children[1].textContent,finding+'. Разделю эти состояния.');
+ assert.equal(ops.children[2].children[1].children[0].textContent,'Изменение файла · orders.ts · +4 −1');
+ assert.equal(ops.children[2].children[1].children[1].textContent,'Правки применены');
+ assert.match(ops.children[2].children[1].children[2].textContent,/Начало не найдено/);
+ const msg=ops.children[3].children[1].children;
+ assert.equal(msg[0].textContent,alias('D')+' (Developer) → '+alias('a121ff19')+' (QA)');
+ assert.equal(msg[1].textContent,dispatch.text);
+ assert.equal(msg[2].textContent,'Отправлено');
+ assert.equal(requests.length,2);
+ nodes.close.onclick();ctx.render();await flush();
+ assert.equal(requests.length,2);
+ nodes.room.width=1536;nodes.room.getBoundingClientRect=()=>({left:0,top:0,width:768,height:512});
+ vm.runInContext("marks.hits=[{x:500,y:400,r:40,i:4,index:1,label:'Developer №2',note:{id:'B',session:'PS',text:'Задача'}}]",ctx);
+ nodes.room.onclick({clientX:250,clientY:200});await flush();
+ assert.equal(nodes.modalTitle.textContent,'Developer №2');
+ assert.equal(requests.at(-1),'/api/projects/one/operations/PS/B');
+ nodes.close.onclick();
+ ctx.fetch=savedFetch;
+ const read=n=>typeof n==='string'?n:[n?.textContent,...(n?.children||[]).map(read)].join(' ');
+ const path={edge:{a:0,b:4,sender:'PS',receiver:'D'},points:[{x:100,y:100},{x:500,y:100}]};
+ assert.equal(ctx.routeAt(101,107,[path],9),path.edge);
+ assert.equal(ctx.routeAt(101,110,[path],9),undefined);
+ ctx.path=path;
+ vm.runInContext('marks.hits=[];marks.routes=[path]',ctx);
+ const chats=[];
+ ctx.fetch=async url=>{
+   chats.push(url);
+   return {ok:true,status:200,json:async()=>({version:'v'+chats.length,rows:[
+    {sender:'PS',stamp:123,text:'Проверь поиск',status:'sent'},
+    {sender:'D',stamp:132,text:'Done',status:'sent'}]})}
+ };
+ nodes.room.onclick({clientX:130,clientY:55});await flush();
+ assert.equal(chats[0],'/api/projects/one/chat/PS/D');
+ assert.match(read(nodes.contents),/Проверь поиск.*\d\d:\d\d:\d\d.*Done/);
+ assert.equal(nodes.contents.children[2].children[2].className,'bubble other');
+ await ctx.refreshChat();assert.equal(chats[1],chats[0]+'?version=v1');
+ nodes.language.onclick();await flush();
+ assert.match(read(nodes.contents),/Local time.*Проверь поиск/);
+ assert.ok(!/[а-я]/i.test(nodes.modalTitle.textContent));
+ ctx.window.Translator={create:async()=>({translate:async t=>t==='Проверь поиск'?'Check search':t})};
+ await nodes.contents.children[0].children[2].onclick();await flush();await flush();
+ assert.match(read(nodes.contents),/Check search.*Translated/);
+ await nodes.contents.children[0].children[2].onclick();await flush();
+ assert.match(read(nodes.contents),/Проверь поиск/);
+ nodes.close.onclick();nodes.language.onclick();ctx.fetch=savedFetch;
+ console.log('Arrow targeting, original, translation and two-way chat passed');
+ nodes.channel.value='report';ctx.render();
+ assert.doesNotMatch(nodes.summary.textContent,/свет выключен/);
+ nodes.channel.value='';
+ vm.runInContext("const originalData=data;data={...data,rows:[],snapshot:{...data.snapshot,items:[]}};render()",ctx);
+ assert.match(nodes.summary.textContent,/свет выключен/);
+ vm.runInContext("data.beat=1;render()",ctx);
+ assert.doesNotMatch(nodes.summary.textContent,/свет выключен/);
+ vm.runInContext("data=originalData;render()",ctx);
+ assert.equal(ctx.folderKey('Demo Shop'),ctx.folderKey('DemoShop'));
+ vm.runInContext("data.folder={name:'AgentOffice',exists:true,office:true};render()",ctx);
+ assert.equal(nodes.context.children[0].textContent,'Выбрана папка Agent Office');
+ await nodes.manage.onclick();
+ assert.equal(nodes.contents.children[1].textContent,'/demo/AgentOffice');
+ assert.match(nodes.contents.children[3].textContent,/В этой папке · 0/);
+ assert.equal(nodes.contents.children[5].textContent,'Сменить папку');
+ nodes.close.onclick();
+ nodes.demo.onclick();assert.equal(nodes.sessions.hidden,true);assert.match(nodes.signal.textContent,/Симуляция/);
+ ctx.openAgent({i:0,label:'Orchestrator',note:{text:'Игровой сценарий'}});
+ assert.match(nodes.contents.children[4].children[0].textContent,/Симуляция/);
+ assert.equal(nodes.contents.children[4].children[1].children[0].textContent,'+0 с');
+ nodes.close.onclick();
+ await nodes.pairs.children[0].onclick();
+ assert.match(read(nodes.contents),/Уточни, как искать товар/);
+ nodes.language.onclick();
+ assert.match(read(nodes.contents),/How should product search work/);
+ nodes.close.onclick();nodes.language.onclick();
+ for(let i=0;i<12;i++)nodes.next.onclick();
+ nodes.demo.onclick();await flush();
+ await nodes.tabs.children[1].onclick();await flush();
+ assert.equal(nodes.title.textContent,'Inventory');assert.equal(nodes.events.children.length,0);
+ assert.match(nodes.signal.textContent,/Папка не выбрана/);
+ assert.equal(nodes.sessions.hidden,true);
+ await nodes.manage.onclick();
+ assert.match(nodes.contents.children[0].textContent,/Mac уже подключён/);
+ assert.equal(nodes.contents.children[2].textContent,'Связать папку');
+ nodes.close.onclick();
+ await nodes.add.onclick();assert.equal(nodes.modal.open,true);nodes.close.onclick();
+ vm.runInContext("account.projects=[];choose('')",ctx);
+ assert.equal(nodes.title.textContent,'Ваш офис');
+ assert.equal(nodes.manage.hidden,true);
+ await nodes.add.onclick();
+ const choices=nodes.contents.children[0].children;
+ choices[1].value='L';choices[1].onchange();
+ assert.equal(choices[3].value,'catalog');
+ let connected;
+ ctx.fetch=async (url,options)=>{
+   if(url!=='/api/local/projects')return savedFetch(url,options);
+   connected=JSON.parse(options.body);
+   return {ok:true,status:200,json:async()=>({id:'two'})}
+ };
+ await choices[4].onclick();await flush();
+ assert.deepEqual(connected,{folder:'L',name:'catalog'});
+ ctx.fetch=savedFetch;
+ const saved=new Map();let reloads=0;
+ ctx.sessionStorage={setItem:(k,v)=>saved.set(k,v),getItem:k=>saved.get(k),removeItem:k=>saved.delete(k)};
+ ctx.location.reload=()=>{reloads++};
+ nodes.session.value='S';nodes.channel.value='sessions';
+ ctx.checkBuild('first');ctx.checkBuild('first');assert.equal(reloads,0);
+ nodes.modal.showModal();ctx.checkBuild('second');assert.equal(reloads,0);
+ nodes.modal.close();ctx.checkBuild('second');ctx.checkBuild('second');
+ assert.equal(reloads,1);
+ const opts=JSON.parse(saved.get('ao-reload-owner'));
+ assert.equal(opts.projectId,'two');assert.equal(opts.channel,'sessions');assert.equal(opts.session,'S');
+ await ctx.init();await flush();
+ assert.equal(nodes.title.textContent,'Inventory');assert.equal(nodes.channel.value,'sessions');
+ assert.equal(saved.size,0);
+ let queued=null,now=100,lightLevel;
+ ctx.performance={now:()=>now};ctx.matchMedia=()=>({matches:false});
+ ctx.requestAnimationFrame=cb=>{queued=cb;return 1};ctx.cancelAnimationFrame=()=>{queued=null};
+ ctx.paint=(...args)=>{lightLevel=args[9].darkness;return []};
+ vm.runInContext("bg.naturalWidth=photo.naturalWidth=1;bg.complete=photo.complete=true",ctx);
+ const switchLight=off=>ctx.scene(new Set(),'alone',0,false,[],{notes:[],arrows:[],lightsOff:off});
+ const tick=ms=>{const f=queued;queued=null;now+=ms;f(now)};
+ switchLight(true);assert.equal(lightLevel,0);
+ tick(500);assert.ok(lightLevel>0&&lightLevel<1);
+ tick(500);assert.equal(lightLevel,1);assert.equal(queued,null);
+ switchLight(false);tick(410);assert.equal(lightLevel,0);assert.equal(queued,null);
+ ctx.matchMedia=()=>({matches:true});switchLight(true);
+ assert.equal(lightLevel,1);assert.equal(queued,null);
+ console.log('Dashboard, task details and automatic reload passed')
+})().catch(err=>{console.error(err);process.exitCode=1});

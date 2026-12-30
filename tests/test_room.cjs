@@ -1,0 +1,118 @@
+// Exercise geometry, drawing calls and labels without a browser or native canvas dependency.
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const env=vm.createContext({});
+vm.runInContext(fs.readFileSync(__dirname+'/../web/room.js','utf8'),env);
+const calls=[],gradient={addColorStop(){}};
+const c=new Proxy({
+ measureText:s=>({width:s.length*12}),
+ createLinearGradient:()=>gradient,createRadialGradient:()=>gradient
+},{get(target,key){
+ if(key in target)return target[key];
+ return (...args)=>{
+   for(const a of args)if(typeof a==='number')assert.ok(Number.isFinite(a),key);
+   calls.push([key,...args])
+ }
+}});
+const notes=Array.from({length:8},()=>[]);
+notes[0]=[{id:'owner',owner:true,waiting:true,text:'Ждёт Developer'}];
+notes[4]=['D1','D2','D3','D4'].map(id=>({id,text:'Поиск '+id}));
+const arrows=[{a:4,b:4,sender:'D1',receiver:'D3'},{a:0,b:4,sender:'owner',receiver:'D2'}];
+const away=[{i:6,slot:0,elapsed:10},{i:6,slot:1,elapsed:10}];
+const visible=new Set([0,4]);
+function frame(t,small=false){
+ calls.length=0;
+ const marks=env.paint(c,{}, {},visible,'alone',1,small,true,[],{notes,arrows,away},t);
+ assert.equal(marks.length,8);
+ assert.equal(calls.filter(v=>v[0]==='save').length,calls.filter(v=>v[0]==='restore').length);
+ const labels=calls.filter(v=>v[0]==='fillText').map(v=>v[1]);
+ for(const s of ['Product owner','Zzzz…','Ждёт Developer','DEVELOPER ×4','Поиск D4'])assert.ok(labels.includes(s),s);
+ const hits=marks.hits.filter(h=>h.label.includes('DEVELOPER'));
+ assert.equal(hits.length,4);
+ for(const a of hits)for(const b of hits)if(a!==b)assert.ok(Math.hypot(a.x-b.x,a.y-b.y)>60);
+ assert.equal(hits[0].x,280);
+ assert.equal(hits[0].y,198);
+ return calls.filter(v=>v[0]==='translate')
+}
+assert.notDeepEqual(frame(0),frame(1));
+frame(3,true);
+const slots=new Set();
+for(let i=0;i<8;i++){
+ const walking=env.leavePose(i,1,i),seated=env.leavePose(i,12,i);
+ assert.ok(walking.u>0&&walking.u<1);
+ assert.ok(seated.x>1536&&seated.x<2020);
+ assert.equal(seated.s,1);assert.equal(seated.phone,1);
+ slots.add([seated.x,seated.y].join(','))
+}
+assert.equal(slots.size,8);
+console.log('Office canvas, motion, group positions and eight kitchen seats passed');
+for(const darkness of [0,.5,1]){
+ calls.length=0;
+ env.paint(c,{}, {},new Set(),'alone',1,false,false,[],{away,darkness},3);
+ const dims=calls.filter(([k,x,y,w,h])=>k==='fillRect'&&x===0&&y===0&&w===1536&&h===1024);
+ assert.equal(!!dims.length,darkness>0);
+ if(darkness){
+  assert.ok(calls.some(([k,x,y,w,h])=>k==='rect'&&x===0&&y===0&&w===1536&&h===1024));
+  assert.ok(calls.slice(calls.indexOf(dims[0])).some(([k,text])=>k==='fillText'&&text==='QA'));
+ }
+ assert.equal(calls.filter(v=>v[0]==='save').length,calls.filter(v=>v[0]==='restore').length)
+}
+console.log('Light switch, office-only shade and labels passed');
+const goal='Проверяю, что гость не может менять данные без разрешения владельца';
+const team=Array.from({length:8},()=>[]);
+team[6]=[{id:'Q',text:goal,origin:'Поручение'}];
+team[5]=[{id:'R',text:'Проверяю, как сервер отзывает доступ к списку',origin:'План'}];
+for(const compact of [false,true]){
+ for(const order of [[5,6],[6,5]]){
+  calls.length=0;
+  const boxes=env.paint(c,{}, {},new Set(order),'alone',1,compact,false,[],{notes:team},1);
+  const words=calls.filter(([op])=>op==='fillText').map(v=>v[1]);
+  assert.ok(words.join(' ').includes('QA · поручение '+goal));
+  const [x,y,w,h]=boxes[6], [rx,ry,rw,rh]=boxes[5];
+  assert.ok(x<rx&&Math.abs(rx-1274)<120);
+  assert.ok(Math.abs(x-rx)>=(w+rw)/2||Math.abs(y-ry)>=(h+rh)/2);
+  assert.ok(y+h/2<872&&ry+rh/2<787)
+ }
+}
+console.log('Full QA goal and adjacent Reviewer captions passed');
+const finding='Нашёл причину. Кнопка отправки заказа доступна даже без подтверждения заказа…';
+for(const compact of [false,true]){
+ const top=Array.from({length:8},()=>[]);
+ for(const i of [0,4,7])top[i]=[{text:finding,id:'member'+i,owner:i===0}];
+ calls.length=0;
+ const boxes=env.paint(c,{}, {},new Set([0,4,7]),'alone',1,compact,true,[],{notes:top},1);
+ const [x,y,w,h]=boxes[0];
+ assert.ok(y-h/2>0&&y+h/2<133);
+ for(const i of [4,7])assert.ok(Math.abs(boxes[i][0]-x)>=(w+boxes[i][2])/2);
+ const text=calls.filter(([op])=>op==='fillText').map(v=>v[1]).join(' ');
+ assert.ok(text.includes('Product owner '+finding),text)
+}
+console.log('Full owner finding between two busy desks passed');
+team[6].push({id:'Q2',text:'Проверяю, что автор может удалить свой черновик',origin:'План'});
+for(let i=0;i<2;++i){
+ calls.length=0;
+ env.paint(c,{}, {},new Set([6]),'alone',1,false,false,[],{notes:team},5*i);
+ const text=calls.filter(([op])=>op==='fillText').map(v=>v[1]).join(' ');
+ assert.ok(text.includes('QA №'+(i+1)+' / 2'));
+ assert.ok(text.includes(team[6][i].text))
+}
+const historyMarks=env.paint(c,{}, {},visible,'alone',1,true,true,[],{notes,arrows,away},12);
+const seated=historyMarks.hits.filter(h=>h.i===4);
+assert.ok(seated.every(h=>h.cap));
+assert.equal(new Set(seated.map(h=>h.cap[1])).size,4);
+const kitchenHits=historyMarks.hits.filter(h=>h.note.away);
+assert.equal(kitchenHits.length,2);
+assert.ok(kitchenHits.every(h=>h.cap&&h.x>1536));
+console.log('Clickable people, group captions and kitchen seats passed');
+notes[0][0].nickname='Адам';
+notes[4].forEach((n,j)=>n.nickname=['Майкл','Анна','Лев К.','Лев Т.'][j]);
+away[0].nickname='Кира';
+for(const compact of [false,true]){
+ calls.length=0;
+ const {hits}=env.paint(c,{}, {},visible,'alone',1,compact,true,[],{notes,arrows,away},12);
+ const labels=calls.filter(([op])=>op==='fillText').map(v=>v[1]);
+ assert.ok(labels.includes('Product owner · Адам'));
+ assert.ok(labels.includes('Кира'));
+ for(const {note,label} of hits)if(note.nickname)assert.ok(label.endsWith(' · '+note.nickname));
+ for(const note of notes[4])assert.ok(labels.includes(note.nickname+' · '+note.text));
+}
+console.log('Named map labels, grouped agents and kitchen click targets passed');

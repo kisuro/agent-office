@@ -4,7 +4,15 @@
 
 ## Quick start
 
-With access to this repository, clone it separately from your projects. On a Mac with Python 3.11+ run `python3 start.py` from the AgentOffice directory. Use the private setup link printed in your terminal, create your own account, then use **＋ Проект** to select a local project. No access to the repository owner's Codex sessions, accounts or projects is included. Only share the source repository. Keep setup links, local settings, logs, databases and pairing keys private.
+Clone this repository separately from your projects. On a Mac with Python 3.11+ copy the HTTPS URL from **Code** and run
+
+```sh
+git clone <HTTPS-URL> ~/agent-office
+cd ~/agent-office
+python3 start.py
+```
+
+Replace `<HTTPS-URL>` with the copied URL. Use the private setup link printed in your terminal, create your own account, then use **＋ Проект** to select a local project. No access to the repository owner's Codex sessions, accounts or projects is included. Only share the source repository. Keep setup links, local settings, logs, databases and pairing keys private.
 
 - Automatic discovery and live chat use local Codex sessions. Use a project with actual subagents to see messages. Supported roles are listed in [ADAPTERS.md](ADAPTERS.md). Cursor and OpenCode adapters are design notes only. Manual reports are available for other workflows.
 - Click an arrow or a recent conversation under the map. **RU ⇄ EN** switches agent names, statuses and chat labels. Administrative screens remain in Russian. Messages start in the language their authors used. Translation is optional and local.
@@ -38,7 +46,7 @@ The main session works without subagents. If your Codex roles use different name
 Остановите только Agent Office клавишами Ctrl+C. В терминале из своего клона на ветке `main` выполните
 
 ```sh
-cd ~/AgentOffice && git pull --ff-only origin main && python3 start.py --auto-update
+cd ~/agent-office && git pull --ff-only origin main && python3 start.py --auto-update
 ```
 
 Перейдите в открывшуюся вкладку. Если оставили старую вкладку, один раз обновите её. Настройка сохраняется в этом клоне. При следующем запуске достаточно `python3 start.py`. Оставьте процесс запущенным. Автозапуск после перезагрузки Mac эта команда не устанавливает.

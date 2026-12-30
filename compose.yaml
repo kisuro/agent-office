@@ -1,0 +1,28 @@
+services:
+  office:
+    build: .
+    restart: unless-stopped
+    environment:
+      OFFICE_ORIGIN: "https://${OFFICE_HOST:?Set OFFICE_HOST}"
+      OPENAI_CLIENT_ID: "${OPENAI_CLIENT_ID:-}"
+      OPENAI_CLIENT_SECRET: "${OPENAI_CLIENT_SECRET:-}"
+      OPENAI_CLIENT_AUTH: "${OPENAI_CLIENT_AUTH:-none}"
+    volumes:
+      - office-data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  tls:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [office]
+    environment:
+      OFFICE_HOST: "${OFFICE_HOST:?Set OFFICE_HOST}"
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certs:/data
+      - config:/config
+volumes:
+  office-data:
+  certs:
+  config:

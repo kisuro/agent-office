@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#262421"><title>Agent Office</title>
+<link rel="stylesheet" href="/assets/style.css">
+<script defer src="/assets/room.js"></script><script defer src="/assets/chat.js"></script><script defer src="/assets/app.js"></script></head>
+<body>
+<header><div class="wrap bar">
+<div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" fill="#eac487" aria-hidden="true"><rect x="1" y="1" width="13" height="13" rx="4"/><rect x="17" y="1" width="13" height="13" rx="4"/><rect x="1" y="17" width="13" height="13" rx="4"/><circle cx="23.5" cy="23.5" r="6.5" fill="#89cabb"/></svg>Agent Office</div>
+<nav id="tabs"></nav><button hidden id="profile"></button>
+</div></header>
+<noscript>Для подключения откройте адрес запущенного офиса в браузере с JavaScript.</noscript>
+<section id="auth" class="wrap">
+<div class="welcome"><img src="/assets/room.webp" alt="Вид сверху на офис с девятью рабочими местами"></div>
+<form id="signin" class="panel">
+<small>AGENT OFFICE</small>
+<h1 id="welcome">Вход в офис</h1>
+<p id="intro">Войдите под своей учётной записью офиса.</p>
+<label>Логин<input required id="username" autocomplete="username" placeholder="Например, demo-user" pattern="[a-zA-Z0-9._\-]{3,48}" maxlength="48"></label>
+<label>Пароль<input required type="password" id="password" minlength="12" maxlength="256" placeholder="От 12 символов" autocomplete="current-password"></label>
+<button id="enter" class="primary">Войти</button>
+<button type="button" id="openai" hidden>Continue with ChatGPT</button>
+<p id="notice"></p>
+</form>
+</section>
+<main id="dashboard" class="wrap" hidden>
+<div class="row heading"><div><small id="source">СОБЫТИЯ ПРОЕКТА</small><h1 id="title"></h1></div>
+<div class="buttons"><button id="manage">Выбрать папку</button><button class="primary" id="add">＋ Проект</button></div></div>
+<div class="columns"><div>
+<section class="panel scene"><div class="row toolbar"><b id="signal">Ожидание данных</b><div class="buttons"><button id="language" title="Язык агентов и сообщений / Agent language">RU ⇄ EN</button><button id="zoom">Увеличить ↗</button></div></div>
+<div id="languageInfo" hidden></div><div id="map"><canvas width="1536" height="1024" id="room" aria-label="Расположение агентов по ролям"></canvas></div>
+<div class="row foot"><span id="summary"></span><button id="demo">Симуляция</button></div>
+<div id="pairs" hidden></div><div id="playback" hidden><div class="row"><button id="prev" aria-label="Назад">←</button><button id="play">Пауза</button><button id="next" aria-label="Далее">→</button><span id="stage"></span></div></div>
+</section>
+<section class="panel team"><div class="row"><h2>Команда</h2><span id="active"></span></div><div id="roster"></div></section>
+</div>
+<aside class="panel">
+<div class="row"><h2>Журнал</h2><span id="clock"></span></div>
+<div id="filters"><select id="channel" aria-label="Источник"><option value="">Все источники</option><option value="sessions">Сеансы Codex</option><option value="mac">Codex · хуки</option><option value="stream">CLI · JSONL</option><option value="report">Отчёты ролей</option></select>
+<select id="session" aria-label="Сеанс"><option value="">Все сеансы</option></select></div>
+<div id="diagnostic" hidden></div><section id="context"></section><section id="sessions" hidden></section><div id="events"></div>
+<details><summary>Как читать офис</summary><p>Codex подтверждает работу через локальный сервер, когда он доступен. «Недавний сигнал» означает запись в журнале за последние 3 минуты без отметки завершения. Хуки показывают старты без остановки до 15 минут. Основной чат без подтверждённой роли подписан Product owner. Если связь со сборщиком пропала, места освобождаются. Отсутствие событий не доказывает простой.</p><p>Офис даёт каждому агенту вымышленное имя на время сеанса. У тёзок появляются инициалы. Нажмите на стрелку, чтобы открыть чат двух агентов. После исчезновения стрелки используйте кнопку «Переписка» под картой. Переключатель RU / EN меняет язык агентов и сообщений. Для перевода живой переписки нужен локальный переводчик. Нажмите на участника, чтобы увидеть его ID, собеседников, текст и статус отправки в локальной истории. Подтверждение отправки не означает прочтение. Номер у персонажа связывает его с задачей в подсказке и строкой в журнале. Нажмите на персонажа или подпись, чтобы открыть его историю операций с местным временем. После завершения используйте кнопку «История» в карточке сеанса.</p>
+<p>Над головой виден последний доступный комментарий агента, план или поручение. В карточке рядом со словом «Агент» указано время сообщения. Более длинные отрывки доступны в истории локального офиса. Если известен только запуск тестов, сценарий не указан. Нажмите на персонажа, чтобы увидеть исходную формулировку и действие с файлами. «Последнее» отмечает предыдущую операцию. Название команды не подтверждает её успех. Zzzz… означает ожидание. Уход на кухню обозначает недавнее завершение или остановку. Телефон, сон и движения — условные анимации. Если в проекте нет видимых задач, свет в рабочей зоне гаснет. При ожидании он остаётся включённым. Фильтры журнала на свет не влияют.</p>
+<p>Снимок обновляется отдельно от истории. При отсутствии новых событий проверьте доступ к ~/.codex/sessions. Признак PIPELINE фиксирует запрос. Основной агент не занимает место Orchestrator автоматически. Остановка не означает PASS. Старт со слов роли отмечен как отчёт. Встречи показывают явные передачи из отчётов. Отчёты и CLI приходят от подключённого клиента без независимой проверки.</p><p>Показаны до 1000 последних событий за 7 дней. Время местное. Нажмите на роль для фильтра журнала.</p></details>
+</aside></div>
+</main>
+<dialog id="modal" aria-labelledby="modalTitle"><div class="row"><h2 id="modalTitle"></h2><button id="close" aria-label="Закрыть">✕</button></div><div id="contents"></div></dialog>
+<div id="toast" role="status" hidden></div></body></html>

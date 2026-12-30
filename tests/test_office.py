@@ -1,0 +1,159 @@
+"""Integration tests. No account credentials or existing repositories required."""
+import os,sys,subprocess,tempfile,time,socket,json,shlex,unittest,urllib.request,urllib.error,threading
+from pathlib import Path
+from unittest.mock import patch
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+tmp=tempfile.TemporaryDirectory(prefix='office test ')
+HOME=Path(tmp.name).resolve()
+os.environ.update(HOME=str(HOME),CODEX_HOME=str(HOME/'codex'),OFFICE_DATA=str(HOME/'server'))
+for k in ('OFFICE_ORIGIN','OPENAI_CLIENT_ID','OFFICE_CONTAINER'):os.environ.pop(k,None)
+with socket.socket() as sock:
+    sock.bind(('127.0.0.1',0))
+    os.environ['PORT']=str(sock.getsockname()[1])
+import server,bridge,observe,identity,httpx,uvicorn
+url=server.ORIGIN
+class Office(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.srv=uvicorn.Server(uvicorn.Config(server.app,host='127.0.0.1',port=server.PORT,log_level='error',access_log=False))
+        cls.t=threading.Thread(target=cls.srv.run,daemon=True);cls.t.start()
+        for i in range(100):
+            if cls.srv.started:break
+            time.sleep(.04)
+        cls.owner=cls.client();cls.member=cls.client()
+        cls.start=server.bootstrap().split('=')[-1]
+        cls.creds=dict(name='owner',password='private-system-pass')
+        assert cls.owner.post('/api/login',json={**cls.creds,'invite':cls.start}).status_code==200
+        assert cls.owner.get('/api/me').json()['projects']==[]
+        cls.pid,cls.pid2=[cls.owner.post('/api/projects',json={'name':name}).raise_for_status().json()['id']
+                          for name in ('Catalog','Inventory')]
+        cls.path='/api/projects/'+cls.pid
+        iv=cls.owner.post('/api/invite',json={}).json()['url'].split('=')[-1]
+        assert cls.member.post('/api/login',json=dict(name='member',password='member-test-pass',invite=iv)).status_code==200
+    @classmethod
+    def tearDownClass(cls):
+        cls.owner.close();cls.member.close();cls.srv.should_exit=True;cls.t.join(10);tmp.cleanup()
+    @staticmethod
+    def client():
+        return httpx.Client(base_url=url,headers={'Origin':url,'X-Office':'1'},trust_env=False)
+    def test_accounts(self):
+        with self.client() as c:
+            self.assertEqual(c.get(self.path).status_code,401)
+            self.assertEqual(c.post('/api/login',json={**self.creds,'invite':self.start}).status_code,403)
+            self.assertEqual(c.post('/api/login',json={**self.creds,'password':'a wrong password'}).status_code,403)
+            self.assertEqual(c.post('/api/login',json=self.creds).status_code,200)
+            self.assertEqual(c.post('/api/logout',json={}).status_code,200)
+            self.assertEqual(c.get(self.path).status_code,401)
+        self.assertEqual(self.member.get(self.path).status_code,404)
+        for act in ('pair','delete','revoke'):
+            self.assertEqual(self.member.post(self.path+'/'+act,json={}).status_code,404)
+        self.assertEqual(self.member.post('/api/invite',json={}).status_code,403)
+        self.assertEqual(self.owner.post('/api/invite',headers={'Origin':'https://example.org'},json={}).status_code,403)
+        self.assertEqual(self.owner.get('/',headers={'Host':'example.org'}).status_code,400)
+        for f in ('/','/assets/room.js','/assets/room.webp','/assets/people.webp','/assets/style.css','/assets/app.js'):
+            self.assertEqual(self.owner.get(f).status_code,200)
+        self.assertEqual(self.owner.get('/assets/server.py').status_code,404)
+        self.assertEqual(self.member.get('/api/me').json()['projects'],[])
+        p=self.member.post('/api/projects',json={'name':'Мой проект 3'}).json()['id']
+        self.assertEqual(self.owner.get('/api/projects/'+p).status_code,404)
+        self.assertEqual(self.member.post('/api/projects/'+p+'/delete',json={}).status_code,200)
+    def test_bridge(self):
+        hooks=bridge.hooks;hooks.parent.mkdir()
+        original={'hooks':{'Stop':[{'hooks':[{'type':'command','command':'existing'}]}]}}
+        hooks.write_text(json.dumps(original))
+        root=HOME/'My Project';root.mkdir();(root/'.git').mkdir()
+        other=HOME/'Second';other.mkdir()
+        for pid,path in ((self.pid,root),(self.pid2,other)):
+            code=self.owner.post('/api/projects/'+pid+'/pair',json={}).json()['code']
+            with patch('getpass.getpass',return_value=code),patch('builtins.input',return_value='y'),patch('builtins.print'):
+                bridge.prepare();bridge.install(type('Args',(),{'folder':str(path),'action':'connect'}))
+            self.assertEqual(self.owner.post('/exchange',headers={'Authorization':'Bearer '+code.split('#')[1]},json={}).status_code,403)
+        cfg=json.loads(hooks.read_text())['hooks']
+        self.assertEqual(len(cfg['Stop']),2)
+        def hook(ev,cwd=root,**kw):
+            cmd=cfg[ev][-1]['hooks'][0]['command']
+            body=dict(hook_event_name=ev,cwd=str(cwd),session_id='secretSession',turn_id='secretTurn',**kw)
+            out=subprocess.run(shlex.split(cmd),input=json.dumps(body),text=True,capture_output=True,check=True)
+            self.assertEqual(out.stdout.strip(),'{}')
+        hook('UserPromptSubmit',prompt='PIPELINE: DEMO-123 secretPrompt')
+        hook('SubagentStart',agent_id='a',agent_type='pipeline_reviewer')
+        hook('SubagentStart',agent_id='b',agent_type='pipeline_qa')
+        hook('SubagentStop',agent_id='b',agent_type='pipeline_qa',last_assistant_message='secretReply')
+        hook('SessionStart',cwd=other)
+        hook('SessionStart',cwd=HOME)
+        sub=root/'nested';sub.mkdir();(sub/'.git').mkdir();hook('SessionStart',cwd=sub)
+        wt=HOME/'worktree';wt.mkdir()
+        git=root/'.git/worktrees/test';git.mkdir(parents=True)
+        (wt/'.git').write_text('gitdir: '+str(git));(git/'gitdir').write_text(str(wt/'.git'))
+        hook('Interrupt',cwd=wt)
+        def cli(*args,body=''):
+            return subprocess.run([sys.executable,str(ROOT/'bridge.py'),*args],input=body,text=True,capture_output=True,check=True).stdout
+        line='{"type":"turn.started","message":"secretCLI"}\n'
+        self.assertEqual(cli('stream','Catalog',body=line),line)
+        cli('report','Catalog','DEMO-123','qa','fix','developer')
+        for pid,v in bridge.current()['projects'].items():bridge.flush(pid,v)
+        resp=self.owner.get(self.path)
+        self.assertNotIn('secret',resp.text);self.assertNotIn(str(root),resp.text)
+        self.assertEqual(len(self.owner.get('/api/projects/'+self.pid2).json()['rows']),1)
+        rows=resp.json()['rows'][::-1]
+        self.assertEqual(len(rows),7)
+        self.assertEqual(rows[0]['ticket'],'DEMO-123')
+        self.assertEqual([x['role'] for x in rows[1:4]],[5,6,6])
+        self.assertEqual(rows[-1]['target'],4)
+        self.assertEqual(rows[-2]['source'],'stream')
+        v=next(v for v in bridge.current()['projects'].values() if v['name']=='Catalog')
+        with self.client() as c:
+            c.headers['authorization']='Bearer '+v['key']
+            self.assertEqual(c.get(self.path).status_code,401)
+            first={**rows[1],'eid':'e'*32};del first['seq']
+            self.assertEqual(c.post('/ingest',json={'rows':[{**first,'raw':'secret'}]}).status_code,422)
+            self.assertEqual(c.post('/ingest',json={'rows':[first,first]}).status_code,200)
+            self.assertEqual(len(self.owner.get(self.path).json()['rows']),8)
+            self.owner.post(self.path+'/revoke',json={})
+            self.assertEqual(c.post('/ingest',json={'rows':[]}).status_code,403)
+        cli('remove',body='y\n')
+        self.assertEqual(json.loads(hooks.read_text()),original)
+    def test_translation_restricted_to_local_owner_and_local_models(self):
+        body={'text':'Проверь поиск','target':'en'}
+        path='/api/local/translate'
+        self.assertEqual(self.owner.post(path,json=body).status_code,403)
+        with patch.object(server,'LOCAL_SETUP',True):
+            self.assertEqual(self.member.post(path,json=body).status_code,403)
+            self.assertEqual(self.owner.post(path,json=body,headers={'Forwarded':'for=client'}).status_code,403)
+            self.assertEqual(self.owner.post(path,json={**body,'target':'other'}).status_code,422)
+            with patch('httpx.Client') as client:
+                ollama=client.return_value.__enter__.return_value
+                tags=ollama.get.return_value.raise_for_status.return_value.json
+                tags.return_value={'models':[{'name':'fake:cloud','size':1}]}
+                self.assertEqual(self.owner.post(path,json=body).status_code,503)
+                ollama.post.assert_not_called()
+                tags.return_value={'models':[{'name':'test:local','size':234}]}
+                responses=ollama.post.return_value.raise_for_status.return_value.json
+                responses.return_value={'remote_host':'example','capabilities':['completion']}
+                self.assertEqual(self.owner.post(path,json=body).status_code,503)
+                self.assertEqual(ollama.post.call_count,1)
+                responses.side_effect=[{'capabilities':['completion']},{'response':'Check search'}]
+                self.assertEqual(self.owner.post(path,json=body).json(),{'text':'Check search'})
+                self.assertEqual(client.call_args.kwargs['base_url'],'http://127.0.0.1:11434')
+                self.assertFalse(client.call_args.kwargs['trust_env'])
+                self.assertEqual(ollama.post.call_args.args[0],'/api/generate')
+
+    def test_identity_validation(self):
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        import jwt
+        pk=rsa.generate_private_key(public_exponent=65537,key_size=2048)
+        jwk=json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(pk.public_key()));jwk['kid']='local'
+        conf={'issuer':identity.ISS,'authorization_endpoint':identity.ISS+'/auth','token_endpoint':identity.ISS+'/token','jwks_uri':identity.ISS+'/keys'}
+        def get(url,**kw):return httpx.Response(200,json={'keys':[jwk]} if url.endswith('/keys') else conf,request=httpx.Request('GET',url))
+        def post(url,**kw):
+            claims=dict(sub='sample-id',nonce='expected',aud='test',iss=identity.ISS,iat=int(time.time()),exp=int(time.time())+60)
+            tok=jwt.encode(claims,pk,algorithm='RS256',headers={'kid':'local'})
+            return httpx.Response(200,json={'id_token':tok},request=httpx.Request('POST',url))
+        with patch.object(identity,'CLIENT','test'),patch.object(httpx,'get',get),patch.object(httpx,'post',post):
+            self.assertIn('code_challenge_method=S256',identity.begin('https://office.example','state','expected','v'*43))
+            self.assertEqual(len(identity.finish('https://office.example','code','expected','v'*43)),64)
+            with self.assertRaises(ValueError):identity.finish('https://office.example','code','wrong','v'*43)
+    def test_oidc_disabled(self):
+        self.assertEqual(self.owner.post('/api/oidc',json={}).status_code,404)
+if __name__=='__main__':unittest.main()

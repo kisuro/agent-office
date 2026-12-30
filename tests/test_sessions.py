@@ -1,0 +1,808 @@
+"""Simulate real files, start an actual server and test recovery without editing Codex."""
+import json, os, socket, sys, tempfile, time, unittest, subprocess, sqlite3
+from pathlib import Path
+from unittest.mock import patch
+import httpx
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+import sessions, hookconfig, bridge
+
+class Files(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name).resolve()
+        self.home=self.root/'codex'
+        self.logs=self.home/'sessions/2026/10/31'
+        self.logs.mkdir(parents=True)
+        self.folders=[self.root/x for x in ('Catalog','Inventory','Private')]
+        for p in self.folders:(p/'.git').mkdir(parents=True)
+        self.roots={x.name:str(x) for x in self.folders[:2]}
+        self.watch=sessions.Scanner(self.home)
+    def write(self,aid='parent',prof='',folder=0):
+        meta=dict(id=aid,cwd=str(self.folders[folder]),source='cli',base_instructions='secret')
+        if prof:meta.update(source={'subagent':{'thread_spawn':{'agent_role':prof,'parent_thread_id':'parent'}}})
+        path=self.logs/('rollout-2026-'+aid+'.jsonl')
+        path.write_text(json.dumps(dict(type='session_meta',payload=meta))+'\n')
+        self.append(path,'task_started',turn_id='step',root_turn_id='root')
+        return path
+    def append(self,path,event,**kwargs):
+        with path.open('a') as f:f.write(json.dumps(dict(timestamp=time.time(),type='event_msg',payload=dict(type=event,**kwargs)))+'\n')
+    def response(self,path,kind,**payload):
+        with path.open('a') as f:
+            f.write(json.dumps(dict(timestamp=time.time(),type='response_item',payload={'type':kind,**payload}))+'\n')
+
+    def test_local_aliases(self):
+        with patch.object(Path,'home',return_value=self.root):
+            roles=self.root/'.local/share/agent-office-bridge/roles.json'
+            roles.parent.mkdir(parents=True)
+            meta=dict(id='helper',parentThreadId='root',agentRole='app_builder')
+            self.assertEqual(sessions.identity(meta)['role'],-1)
+            roles.write_text('{"app_builder":"developer","proofreader":"reviewer"}')
+            self.assertEqual(sessions.identity(meta)['role'],4)
+            self.assertEqual(sessions.observe.role_index('proofreader'),5)
+            self.assertEqual(sessions.observe.role_index('unmapped'),-1)
+            roles.write_text('bad')
+            self.assertEqual(sessions.identity(meta)['role'],-1)
+            self.assertEqual(sessions.observe.role_index('pipeline_qa'),6)
+
+    def test_chat_full_history_same_role_and_privacy(self):
+        import conversations
+        main=self.write()
+        a=self.write('A','pipeline_designer')
+        b=self.write('B','pipeline_designer')
+        self.write('C','pipeline_reviewer',1)
+        root,first,second,other=map(sessions.observe.anon,('parent','A','B','C'))
+        def send(path,target,call,text,answer='{"submission_id":"ok"}'):
+            self.response(path,'function_call',name='send_message',call_id=call,
+                          arguments=json.dumps(dict(target=target,message=text)))
+            self.response(path,'function_call_output',call_id=call,output=answer)
+        send(main,'A','one','Раз. Два. Три. Четыре. Пять.')
+        send(main,'B','two','Отдельная переписка.')
+        send(main,'C','three','Другой проект.')
+        send(a,'/root','one','Ответ получен.')
+        send(a,'parent','fail','Попытка.','{"error":"private"}')
+        for i in range(110):
+            self.append(main,'exec_command_begin',call_id=str(i),command='ls')
+        self.response(main,'function_call_output',call_id='unrelated',output='X'*2200000)
+        send(main,'A','four','Секретный пароль 123')
+        def chat(actor,peer,version=''):
+            self.watch.scan(self.roots)
+            source=conversations.index(self.watch,'Catalog')
+            return conversations.read(source,self.roots,'Catalog',actor,peer,version)
+        v=chat(root,first)
+        self.assertEqual(len(v['rows']),4,v)
+        self.assertEqual(v['rows'][0]['text'],'Раз. Два. Три. Четыре. Пять.')
+        self.assertEqual(v['rows'][1]['sender'],first)
+        self.assertEqual(v['rows'][2]['status'],'failed')
+        self.assertTrue(v['rows'][-1]['hidden'])
+        self.assertNotRegex(str(v),'Секретный|Отдельная|Другой|private')
+        self.assertEqual(chat(root,first,v['version']),{'unchanged':True})
+        self.assertEqual(chat(first,root)['rows'],v['rows'])
+        self.assertEqual(chat(root,other)['rows'],[])
+        self.assertEqual(chat(first,second)['rows'],[])
+        send(a,'parent','reply','Новый ответ.')
+        self.assertEqual(chat(root,first,v['version'])['rows'][-1]['text'],'Новый ответ.')
+        self.assertEqual(chat(root,second)['rows'][0]['text'],'Отдельная переписка.')
+        self.append(a,'collab_agent_interaction_end',receiver_thread_id='parent',prompt='Всё готово.')
+        self.assertEqual(chat(root,first)['rows'][-1]['text'],'Всё готово.')
+        self.response(b,'function_call',name='spawn_agent',call_id='spawn',arguments=json.dumps({'message':'Проверь макет.'}))
+        self.response(b,'function_call_output',call_id='spawn',output='{"agent_id":"A"}')
+        self.assertEqual(chat(first,second)['rows'][0]['text'],'Проверь макет.')
+
+    def test_two_way_exchange_and_expiry(self):
+        main=self.write()
+        dev=self.write('A','pipeline_developer')
+        self.write('B','pipeline_qa',1)
+        self.append(main,'collab_agent_spawn_end',sender_thread_id='parent',new_thread_id='A',prompt='secret')
+        self.append(main,'collab_agent_interaction_end',receiver_thread_id='B',prompt='wrong project')
+        self.append(dev,'item_completed',item=dict(type='collab_agent_tool_call',tool='send_message',
+                    sender_thread_id='A',receiver_thread_ids=['parent'],status='completed',prompt='secret'))
+        self.append(main,'collab_waiting_begin',receiver_thread_ids=['A','B'])
+        self.append(main,'token_count')
+        now=time.time()
+        board=self.watch.scan(self.roots,now)
+        a,b=map(sessions.observe.anon,('parent','A'))
+        links=board['Catalog']['links']
+        self.assertEqual({(v['sender'],v['receiver']) for v in links},{(a,b),(b,a)})
+        self.assertNotRegex(json.dumps(board),'secret|wrong project|parent')
+        self.assertEqual(board['Inventory']['links'],[])
+        item=next(e for e in board['Catalog']['items'] if not e['actor'])
+        self.assertEqual((item['action'],item['waiting_for']),('agents',[b]))
+        self.assertFalse(self.watch.scan(self.roots,now+13)['Catalog']['links'])
+        self.append(main,'collab_waiting_end',statuses={'A':{'completed':'secret'}})
+        board=self.watch.scan(self.roots)['Catalog']
+        self.assertNotIn('waiting_for',next(e for e in board['items'] if not e['actor']))
+        self.assertIn('reply',[v['kind'] for v in board['links']])
+        self.assertNotIn('secret',json.dumps(board))
+
+    def test_only_confirmed_messages(self):
+        p=self.write()
+        self.write('A','pipeline_qa')
+        self.response(p,'function_call',name='send_input',call_id='send',arguments=json.dumps({'id':'A','message':'secret'}))
+        self.assertEqual(self.watch.scan(self.roots)['Catalog']['links'],[])
+        self.response(p,'function_call_output',call_id='send',output='{"error":"failed"}')
+        self.append(p,'item_completed',item=dict(type='collabAgentToolCall',tool='sendInput',
+                    receiverThreadIds=['A'],status='failed'))
+        self.append(p,'collab_agent_interaction_end',receiver_thread_id='A',status='failed')
+        self.append(p,'collab_agent_spawn_end',new_thread_id='A',status='errored')
+        self.assertFalse(self.watch.scan(self.roots)['Catalog']['links'])
+        self.response(p,'function_call',name='send_input',call_id='next',arguments='{"id":"A"}')
+        self.response(p,'function_call_output',call_id='next',output='{"submission_id":"private"}')
+        board=self.watch.scan(self.roots)['Catalog']
+        self.assertEqual([x['kind'] for x in board['links']],['send'])
+        self.assertNotRegex(json.dumps(board),'secret|private')
+
+    def test_local_recipient_and_message_across_parallel_sends(self):
+        main=self.write()
+        a=self.write('A','pipeline_designer')
+        self.write('B','pipeline_designer')
+        self.write('C','pipeline_reviewer',1)
+        lines=a.read_text().splitlines()
+        header=json.loads(lines[0])
+        header['payload']['source']['subagent']['thread_spawn']['agent_path']='/root/visual'
+        lines[0]=json.dumps(header)
+        a.write_text('\n'.join(lines)+'\n')
+        root,first,second=map(sessions.observe.anon,('parent','A','B'))
+        body='Проверь кнопку подтверждения в заказе.'
+        self.append(main,'agent_message',phase='commentary',message='Сначала проверю правила проекта.')
+        self.response(main,'function_call',name='collaboration.send_message',call_id='a',
+                      arguments=json.dumps(dict(target='visual',message=body)))
+        def scan():
+            snapshot=self.watch.scan(self.roots)
+            self.assertNotRegex(str(snapshot),'заказе|проверю|входа|dispatch|visual|кнопку')
+            return self.watch.operations['Catalog']
+        rows=scan()
+        tip=self.watch.details['Catalog'][root][2]['dispatch']
+        self.assertEqual(tip['status'],'pending')
+        self.assertEqual(tip['text'],body)
+        self.assertEqual(tip['recipients'],[dict(role=3,session=root,actor=first)])
+        self.assertNotIn('dispatch',str(rows[root,first]))
+        self.response(main,'function_call',name='send_input',call_id='b',
+                      arguments=json.dumps(dict(id='B',items=[dict(type='text',text='Уточни условия входа.')])))
+        self.response(main,'function_call_output',call_id='b',output='{"error":"private"}')
+        self.response(main,'function_call_output',call_id='a',output='{"submission_id":"private"}')
+        rows=scan()
+        self.assertEqual(rows[root,root][0]['dispatch']['status'],'failed')
+        self.assertEqual(rows[root,root][1]['dispatch']['status'],'sent')
+        self.assertEqual(rows[root,first][0]['dispatch']['text'],body)
+        self.assertEqual(rows[root,first][0]['dispatch']['sender']['actor'],'')
+        self.assertNotIn('dispatch',str(rows[root,second]))
+        self.assertNotRegex(str(rows),'private|visual|/root')
+        self.response(a,'function_call',name='send_message',call_id='return',
+                      arguments=json.dumps(dict(target='/root',message='Готово. Токен доступа скрыт.')))
+        self.response(a,'function_call_output',call_id='return',output='{"status":"sent"}')
+        rows=scan()
+        self.assertEqual(rows[root,root][0]['dispatch']['text'],'Готово.')
+        self.assertEqual(rows[root,root][0]['dispatch']['recipients'],[dict(role=-1,session=root,actor='')])
+        self.assertNotIn('Токен',str(self.watch.cache))
+        self.append(main,'collab_agent_interaction_end',receiver_thread_id='C',prompt='Проверь пароль.')
+        rows=scan()
+        self.assertTrue(rows[root,root][0]['dispatch']['hidden'])
+        self.assertTrue(rows[root,root][0]['dispatch']['unresolved'])
+        self.assertNotIn('dispatch',str(self.watch.operations['Inventory']))
+        self.assertNotIn('пароль',str(self.watch.cache))
+        with patch.dict(os.environ,OFFICE_PLAN_TITLES='0'):
+            self.watch=sessions.Scanner(self.home)
+            self.assertFalse(scan())
+            self.assertNotIn('заказе',str(self.watch.cache))
+
+    def test_plan_and_wait_lifecycle(self):
+        p=self.write()
+        self.write('A','pipeline_qa')
+        def plan(text):
+            self.response(p,'function_call',name='update_plan',arguments=json.dumps(dict(plan=[
+                dict(step='Done',status='completed'),dict(step=text,status='in_progress')])))
+            return self.watch.scan(self.roots)['Catalog']
+        private='Check product list'
+        main=sessions.observe.anon('parent')
+        self.assertNotIn(private,json.dumps(plan(private)))
+        self.assertEqual(self.watch.details['Catalog'][main][2]['step'],private)
+        self.response(p,'function_call',name='wait_agent',arguments='{"ids":["A"]}',call_id='w')
+        board=self.watch.scan(self.roots)['Catalog']
+        item=next(e for e in board['items'] if not e['actor'])
+        self.assertEqual(item['waiting_for'],[sessions.observe.anon('A')])
+        self.assertFalse(board['links'])
+        self.response(p,'function_call_output',call_id='w',output='{"status":{"A":{"completed":"ok"}}}')
+        self.assertEqual(self.watch.scan(self.roots)['Catalog']['links'][0]['kind'],'reply')
+        self.append(p,'task_complete')
+        self.watch.scan(self.roots)
+        self.assertFalse(self.watch.details['Catalog'])
+        self.append(p,'task_started',turn_id='another')
+        with patch.dict(os.environ,OFFICE_PLAN_TITLES='0'):
+            plan('Keep me private')
+            self.assertFalse(self.watch.details['Catalog'])
+        plan('Review password=secret')
+        self.assertFalse(self.watch.details['Catalog'])
+        self.response(p,'function_call',name='exec_command',arguments='{"cmd":"npm test"}')
+        item=next(e for e in self.watch.scan(self.roots)['Catalog']['items'] if not e['actor'])
+        self.assertEqual(item['action'],'test')
+
+    def test_activity_survives_generic_updates(self):
+        main=self.write()
+        other=self.write('A','pipeline_qa')
+        self.append(main,'exec_command_begin',call_id='run',command=[
+            '/bin/zsh','-lc','git diff -- /tmp/sample/catalog/List.tsx'])
+        self.response(other,'function_call',name='exec_command',call_id='test',arguments=json.dumps({
+            'cmd':'cd /private && npx playwright test tests/product-list.spec.ts'}))
+        key=sessions.observe.anon('parent')
+        child=sessions.observe.anon('A')
+        board=self.watch.scan(self.roots)
+        details=self.watch.details['Catalog']
+        self.assertNotRegex(json.dumps(board),'List.tsx|product-list|private')
+        self.assertEqual(details[key][2],{'activity':'Проверка правок · List.tsx','previous':False})
+        self.assertEqual(details[child][2]['activity'],'Тесты · product-list.spec.ts')
+        self.append(main,'exec_command_end',call_id='run',stdout='sensitive tool output')
+        self.response(main,'function_call_output',call_id='run',output='secret text')
+        self.response(main,'reasoning',summary='private reasoning')
+        self.append(main,'token_count')
+        self.watch.scan(self.roots)
+        self.assertEqual(self.watch.details['Catalog'][key][2],
+                         {'activity':'Проверка правок · List.tsx','previous':True})
+        self.assertNotRegex(str(self.watch.details),'Users|private|secret|sensitive')
+        self.watch.scan(self.roots,time.time()+121)
+        self.assertEqual(self.watch.details['Catalog'],{})
+        self.append(main,'task_started',turn_id='another')
+        self.watch.scan(self.roots)
+        self.assertNotIn(key,self.watch.details['Catalog'])
+
+    def test_nested_tools_and_generic_results(self):
+        review=self.write('R','pipeline_reviewer')
+        key=sessions.observe.anon('R')
+        def detail():
+            snapshot=self.watch.scan(self.roots)['Catalog']
+            self.assertNotRegex(str(snapshot),'product|secret|Проверка правок')
+            return self.watch.details['Catalog'][key][2]
+        run='text(await tools.exec_command({cmd:"pwd; git status && git diff -- src/product.tsx",workdir:"/private"}))'
+        self.response(review,'custom_tool_call',name='exec',namespace='functions',input=run,call_id='run')
+        self.assertEqual(detail(),dict(activity='Проверка правок · product.tsx',previous=False))
+        self.response(review,'custom_tool_call_output',call_id='run',output='secret output')
+        self.response(review,'function_call',name='unknown',arguments='{"key":"secret"}',call_id='next')
+        self.assertEqual(detail(),dict(activity='Проверка правок · product.tsx',previous=True))
+        self.response(review,'function_call_output',call_id='next',output='private output')
+        self.assertEqual(detail(),dict(activity='Проверка правок · product.tsx',previous=True))
+        self.response(review,'custom_tool_call',name='exec',input='await tools.exec_command({cmd: variable})')
+        self.assertTrue(detail()['previous'])
+        self.response(review,'custom_tool_call_output',output='ignored')
+        self.assertNotRegex(str(self.watch.cache.values()),'private output|secret|workdir|/private|variable')
+        self.response(review,'local_shell_call',action={'type':'exec','command':['/bin/zsh','-lc','npx playwright test product.spec.ts']})
+        self.assertEqual(detail()['activity'],'Тесты · product.spec.ts')
+        self.append(review,'mcp_tool_call_begin',invocation={'tool':'browser_snapshot','arguments':{'url':'secret'}})
+        self.assertEqual(detail()['activity'],'Проверка структуры страницы')
+        self.response(review,'function_call',name='functions.exec_command',arguments='{"cmd":"cat src/Button.tsx"}')
+        self.assertEqual(detail()['activity'],'Чтение · Button.tsx')
+        self.append(review,'agent_message',phase='commentary',message='Нашёл расхождение. Проверяю панель инструментов.')
+        self.assertEqual(detail()['progress'],'Нашёл расхождение. Проверяю панель инструментов')
+        self.append(review,'task_complete')
+        self.watch.scan(self.roots)
+        self.assertFalse(self.watch.details['Catalog'])
+
+    def test_assignment_scoped_to_child_and_first_turn(self):
+        parent=self.write()
+        first=self.write('A','pipeline_qa')
+        second=self.write('B','pipeline_qa')
+        self.write('C','pipeline_reviewer',1)
+        self.write('D','pipeline_developer')
+        self.append(parent,'user_message',message='Проверить чужую переписку')
+        self.response(parent,'function_call',name='collaboration.spawn_agent',call_id='a',
+                      arguments=json.dumps(dict(message='Ты QA. Проверь фильтры каталога. Secret text.')))
+        self.response(parent,'function_call_output',call_id='a',output='{"agent_id":"A","nickname":"private"}')
+        for dest,text in [('B','Задача: Протестируй меню списка.'),('C','Проверь чужой проект.'),('D','Проверь пароль 123.')]:
+            self.append(parent,'collab_agent_spawn_end',new_thread_id=dest,prompt=text)
+        self.response(first,'function_call',name='unsupported',arguments='{}')
+        self.response(first,'function_call_output',output='sensitive')
+        self.response(second,'function_call',name='unsupported',arguments='{}')
+        board=self.watch.scan(self.roots)
+        a,b=map(sessions.observe.anon,('A','B'))
+        details=self.watch.details['Catalog']
+        self.assertEqual(details[a][2],{'assignment':'Проверь фильтры каталога'})
+        self.assertEqual(details[b][2],{'assignment':'Протестируй меню списка'})
+        self.assertNotIn(sessions.observe.anon('D'),details)
+        self.assertFalse(self.watch.details['Inventory'])
+        self.assertNotRegex(str(details),'secret|пароль|private|чуж|sensitive')
+        self.assertNotRegex(str(board),'assignment|фильтры|меню')
+        self.append(first,'task_complete')
+        self.append(first,'task_started',turn_id='another')
+        self.append(second,'turn_aborted')
+        self.watch.scan(self.roots)
+        self.assertNotIn(a,self.watch.details['Catalog'])
+        self.assertNotIn(b,self.watch.details['Catalog'])
+        with patch.dict(os.environ,OFFICE_PLAN_TITLES='0'):
+            other=sessions.Scanner(self.home)
+            other.scan(self.roots)
+            self.assertFalse(other.details['Catalog'])
+            self.assertNotIn('фильтры',str(other.cache))
+
+    def test_behavioral_goal_during_test_run(self):
+        p=self.write()
+        qa=self.write('A','pipeline_qa')
+        requirement='гость не может менять данные без разрешения владельца'
+        task='Проверь, что '+requirement
+        self.response(p,'function_call',name='spawn_agent',call_id='spawn',
+                      arguments=json.dumps({'items':[{'type':'text','text':'QA: '+task+'.'}]}))
+        self.response(p,'function_call_output',call_id='spawn',output='{"agent_id":"A"}')
+        self.response(qa,'function_call',name='exec_command',call_id='test',
+                      arguments=json.dumps({'cmd':'npx playwright test tests/list.spec.ts'}))
+        key=sessions.observe.anon('A')
+        def check():
+            result=self.watch.scan(self.roots)
+            self.assertNotIn(requirement,str(result))
+            return self.watch.details['Catalog'][key][2]
+        self.assertEqual(check(),dict(activity='Тесты · list.spec.ts',previous=False,assignment=task))
+        self.response(qa,'function_call_output',call_id='test',output='fake scenario')
+        self.assertTrue(check()['previous'])
+        self.assertEqual(check()['assignment'],task)
+        self.append(qa,'agent_message',phase='commentary',message='Запускаю тесты. Проверяю, что '+requirement+'.')
+        self.assertEqual(check()['progress'],'Проверяю, что '+requirement)
+        self.append(qa,'agent_message',phase='commentary',message='Цель: Проверить отмену разрешения.')
+        self.assertEqual(check()['progress'],'Проверить отмену разрешения')
+        self.append(qa,'turn_aborted')
+        self.watch.scan(self.roots)
+        self.assertNotIn(key,self.watch.details['Catalog'])
+
+    def test_agent_history_parallel_and_reload(self):
+        a=self.write('A','pipeline_qa')
+        b=self.write('B','pipeline_qa')
+        anon=sessions.observe.anon
+        key=(anon('parent'),anon('A'))
+        def history():
+            snapshots=self.watch.scan(self.roots)
+            self.assertNotRegex(str(snapshots),'operations|tsx|secret|spec.ts')
+            return self.watch.operations['Catalog'][key]
+        self.response(a,'function_call',name='exec_command',call_id='read',
+                      arguments=json.dumps(dict(cmd='cat /private/src/List.tsx')))
+        self.append(a,'exec_command_begin',call_id='read',command=['cat','src/List.tsx'])
+        self.response(a,'function_call',name='exec_command',call_id='test',
+                      arguments=json.dumps(dict(cmd='npx playwright test list.spec.ts')))
+        self.response(b,'function_call',name='exec_command',call_id='test',arguments='{"cmd":"cat Other.tsx"}')
+        initial=history()
+        self.assertEqual(len(initial),3)
+        self.assertEqual(initial[0]['label'],'Тесты · list.spec.ts')
+        self.assertNotIn('end',initial[0])
+        self.response(a,'function_call_output',call_id='test',output='secret result')
+        self.append(a,'exec_command_end',call_id='read',exit_code=1,stdout='secret output')
+        self.response(a,'function_call_output',call_id='read',output='private')
+        updated=history()
+        self.assertEqual(updated[0]['stamp'],initial[0]['stamp'])
+        self.assertNotIn('end',initial[0])
+        self.assertTrue(updated[0]['reply'])
+        self.assertFalse(updated[1]['reply'])
+        self.assertLessEqual(updated[0]['end'],updated[1]['end'])
+        self.assertEqual(updated[1]['code'],1)
+        self.assertNotRegex(str(updated),'Other|secret|private|call_id')
+        self.assertIn('Other.tsx',str(self.watch.operations['Catalog'][anon('parent'),anon('B')]))
+        self.append(a,'task_complete')
+        self.assertEqual(history()[0]['label'],'Шаг завершён')
+        self.append(a,'task_started',turn_id='another')
+        self.response(a,'function_call',name='exec_command',call_id='test',arguments='{"cmd":"cat Next.tsx"}')
+        after=history()
+        self.assertNotIn('end',after[0])
+        self.assertEqual(len(after),6)
+        self.watch=sessions.Scanner(self.home)
+        self.assertEqual(history(),after)
+        self.assertEqual(history(),after)
+        with patch.dict(os.environ,OFFICE_PLAN_TITLES='0'):
+            self.watch.scan(self.roots)
+            self.assertFalse(self.watch.operations['Catalog'])
+
+    def test_history_bound_and_unmatched_result(self):
+        state={}
+        for i in range(110):
+            sessions.task_details.operation(state,'function_call',100+i,str(i),label='Чтение')
+        self.assertEqual(len(state['operations']),100)
+        self.assertEqual(state['operations'][0][1]['stamp'],110)
+        sessions.task_details.operation(state,'function_call_output',220,'absent')
+        self.assertEqual(state['operations'][-1][1]['kind'],'result')
+        self.assertNotIn('end',state['operations'][-2][1])
+        sessions.task_details.operation(state,'function_call',240,'one',label='Чтение · One.ts')
+        sessions.task_details.operation(state,'function_call',240,'two',label='Чтение · Two.ts')
+        sessions.task_details.operation(state,'exec_command_end',241,'two',payload={'exit_code':0})
+        sessions.task_details.operation(state,'exec_command_end',241,'one',payload={'exit_code':1})
+        self.assertEqual([(r['label'],r['code']) for _,r in state['operations'][-2:]],
+                         [('Чтение · One.ts',1),('Чтение · Two.ts',0)])
+
+    def test_history_describes_separate_terminal_patch_and_mcp_results(self):
+        main=self.write()
+        key=sessions.observe.anon('parent')
+        self.append(main,'exec_command_end',call_id='orphan1',exit_code=0,
+                    command=['/bin/zsh','-lc',"cd app && sed -n '30,90p' src/orders.ts"],stdout='secret')
+        self.append(main,'exec_command_end',call_id='orphan2',exit_code=1,command='unknown',
+                    parsed_cmd=[dict(type='read',name='Panel.tsx',cmd='secret')])
+        self.append(main,'patch_apply_end',call_id='orphan3',success=True,changes={
+            'src/orders.ts':dict(type='update',unified_diff='@@\n-old private\n+secret code\n+new code')})
+        self.append(main,'mcp_tool_call_end',call_id='mcp',invocation=dict(
+            tool='github_get_pr_diff',arguments={'pr_number':23,'token':'secret'}),result={'Err':'private'})
+        self.append(main,'item_completed',item=dict(type='FileChange',id='change',status='failed',
+                    changes=[dict(kind={'type':'add'},path='src/Panel.tsx')]))
+        self.response(main,'function_call_output',call_id='unknown',output='secret')
+        board=self.watch.scan(self.roots)
+        rows=self.watch.operations['Catalog'][key,key]
+        self.assertNotRegex(str(board),'Panel|invites|outcome|added')
+        self.assertNotRegex(str(rows),'Результат инструмента|Вызов инструмента|src/|secret|private|new code|call_id')
+        self.assertEqual(len(rows),7)
+        self.assertEqual(rows[0]['label'],'Ответ без данных о вызове')
+        self.assertEqual((rows[1]['label'],rows[1]['outcome']),('Создание файла · Panel.tsx','Правки не применены'))
+        self.assertEqual((rows[2]['label'],rows[2]['outcome']),('Проверка правок · PR #23','Ошибка инструмента'))
+        self.assertEqual(rows[3],dict(kind='result',stamp=rows[3]['stamp'],label='Изменение файла · orders.ts',
+                                      outcome='Правки применены',added=2,removed=1))
+        self.assertEqual(rows[4]['label'],'Чтение · Panel.tsx')
+        self.assertEqual(rows[5]['label'],'Чтение · orders.ts · строки 30–90')
+        self.assertTrue(all('end' not in row for row in rows))
+
+    def test_history_explicit_ids_and_exit_metadata_only(self):
+        main=self.write()
+        key=sessions.observe.anon('parent')
+        self.response(main,'custom_tool_call',name='apply_patch',call_id='change',
+                      input='*** Begin Patch\n*** Update File: src/orders.ts\n@@\n+secret\n*** End Patch')
+        self.append(main,'patch_apply_end',toolCallId='change',success=True,changes={'src/orders.ts':{'type':'update'}})
+        self.response(main,'custom_tool_call_output',call_id='change',output='private')
+        self.response(main,'function_call',name='exec_command',call_id='run',arguments='{"cmd":"npm test"}')
+        self.response(main,'function_call_output',call_id='run',
+                      output='Chunk ID: abcd\nWall time: 0.1 seconds\nProcess exited with code 2\nOutput:\nsecret')
+        self.response(main,'function_call',name='write_stdin',call_id='poll',arguments='{}')
+        self.response(main,'function_call_output',call_id='poll',output='secret\nProcess exited with code 0\n')
+        self.response(main,'function_call',name='functions.exec',call_id='wrap',arguments='{}')
+        self.response(main,'function_call_output',call_id='wrap',output='{"metadata":{"exit_code":0},"output":"secret"}')
+        self.watch.scan(self.roots)
+        rows=self.watch.operations['Catalog'][key,key]
+        self.assertEqual(len(rows),5)
+        self.assertEqual((rows[0]['label'],rows[0]['code']),('Выполнение сценария Codex',0))
+        self.assertNotIn('code',rows[1])
+        self.assertEqual(rows[1]['label'],'Связь с запущенным процессом')
+        self.assertEqual((rows[2]['label'],rows[2]['code']),('Тесты · npm',2))
+        self.assertFalse(rows[3]['reply'])
+        self.assertEqual(rows[3]['added'],1)
+        self.assertEqual(rows[3]['outcome'],'Правки применены')
+        self.assertNotRegex(str(self.watch.cache),'secret|private|Process exited|src/|npm test')
+
+    def test_only_safe_progress(self):
+        main=self.write()
+        self.assertEqual(sessions.task_details.assignment('Проверь правки в web/src/Toolbar.tsx.'),'Проверь правки в Toolbar.tsx')
+        self.assertFalse(sessions.task_details.assignment('Проверь токен доступа'))
+        def message(phase,role,text):
+            self.response(main,'message',phase=phase,role=role,content=[{'type':'output_text','text':text}])
+            self.watch.scan(self.roots)
+            return self.watch.details['Catalog']
+        self.assertFalse(message('commentary','user','Проверяю сообщения'))
+        self.assertFalse(message('final_answer','assistant','Проверяю итог'))
+        self.assertFalse(message('commentary','assistant','Проверяю пароль 123'))
+        self.assertFalse(message('commentary','assistant','Проверяю https://example.com'))
+        self.assertFalse(message('commentary','assistant','Проверяю /tmp/example/private'))
+        self.assertFalse(message('commentary','assistant','Цель: Проверяю пароль 123'))
+        self.assertFalse(message('final_answer','assistant','Цель: Проверить ограничение'))
+        self.assertFalse(message('commentary','user','Цель: Проверить ограничение'))
+        data=message('commentary','assistant','Проверяю правки в списке. Остальной текст.')
+        latest=next(iter(data.values()))[2]
+        self.assertEqual(latest['progress'],'Проверяю правки в списке')
+        self.assertAlmostEqual(latest['progressAt'],time.time(),delta=5)
+        self.append(main,'task_complete')
+        self.watch.scan(self.roots)
+        self.assertFalse(self.watch.details['Catalog'])
+
+    def test_commentary_finding_replaces_check_and_deduplicates_codex_records(self):
+        main=self.write()
+        key=sessions.observe.anon('parent')
+        def scan():
+            result=self.watch.scan(self.roots)
+            self.assertNotRegex(str(result),'приглашен|проверю|Кнопка|progress')
+            rows=self.watch.operations['Catalog'][key,key]
+            return self.watch.details['Catalog'].get(key,(None,None,{}))[2], [
+                row for row in rows if row['kind']=='commentary']
+        self.append(main,'agent_message',phase='commentary',message='Проверю, что видно в заказе.')
+        self.assertEqual(scan()[0]['progress'],'Проверю, что видно в заказе')
+        first='Нашёл причину. Кнопка видна до подтверждения заказа.'
+        second='Разделю эти состояния.'
+        self.append(main,'item_completed',turn_id='step',item={
+            'type':'AgentMessage','id':'msg1','phase':'commentary',
+            'content':[dict(type='Text',text=first+' '+second)]})
+        current,rows=scan()
+        self.assertEqual(current['progress'],first.rstrip('.'))
+        self.assertEqual(current['progressAt'],rows[0]['stamp'])
+        self.assertEqual(rows[0]['label'],first+' '+second)
+        self.assertEqual(len(rows),2)
+        self.response(main,'message',id='msg1',role='assistant',phase='commentary',
+                      content=[dict(type='output_text',text=x) for x in (first,second)])
+        self.append(main,'exec_command_begin',command='git diff -- Invite.tsx')
+        updated,after=scan()
+        self.assertEqual(after,rows)
+        self.assertEqual(updated['progressAt'],current['progressAt'])
+        self.assertEqual(updated['progress'],current['progress'])
+        self.assertIn('Invite.tsx',updated['activity'])
+        self.response(main,'message',id='msg2',role='assistant',phase='commentary',
+                      content=[dict(type='output_text',text='Всё готово.'),dict(type='output_text',text='Тесты прошли.')])
+        self.assertEqual(scan()[0]['progress'],'Всё готово. Тесты прошли')
+        self.append(main,'item_completed',turn_id='old',item=dict(type='agentMessage',phase='commentary',text='Старое сообщение'))
+        self.assertEqual(len(scan()[1]),3)
+        self.watch=sessions.Scanner(self.home)
+        self.assertEqual(len(scan()[1]),3)
+        self.append(main,'task_complete')
+        self.assertEqual(scan()[0],{})
+        self.assertEqual(len(scan()[1]),3)
+
+    def test_commentary_privacy_and_invalidation(self):
+        main=self.write()
+        key=sessions.observe.anon('parent')
+        def check():
+            self.watch.scan(self.roots)
+            return self.watch.details['Catalog'].get(key,(None,None,{}))[2].get('progress')
+        def comment(text):
+            self.append(main,'agent_message',phase='commentary',message=text)
+            return check()
+        self.assertEqual(comment('Проверяю фильтр.'),'Проверяю фильтр')
+        self.assertFalse(comment('Нашёл пароль. Дальше идёт закрытый текст.'))
+        self.assertFalse(comment('Описание в https://invalid.example'))
+        self.assertEqual(comment('Исправлена сортировка. API key: закрытый текст.'),'Исправлена сортировка')
+        self.assertEqual(comment('Тесты прошли.\n```\nзакрытый текст\n```'),'Тесты прошли')
+        self.response(main,'reasoning',summary='закрытый текст')
+        self.response(main,'message',role='user',phase='commentary',content=[dict(type='output_text',text='закрытый текст')])
+        self.assertEqual(check(),'Тесты прошли')
+        self.response(main,'message',role='assistant',phase='final_answer',content=[dict(type='output_text',text='закрытый текст')])
+        self.assertFalse(check())
+        self.assertNotRegex(str(self.watch.cache),'закрытый|пароль|invalid.example|API key')
+        with patch.dict(os.environ,OFFICE_PLAN_TITLES='0'):
+            self.watch=sessions.Scanner(self.home)
+            self.assertFalse(check())
+            self.assertFalse(self.watch.operations['Catalog'])
+            self.assertNotIn('сортировка',str(self.watch.cache))
+
+    def test_patch_and_pull_request(self):
+        main=self.write()
+        def detail():
+            self.watch.scan(self.roots)
+            return next(iter(self.watch.details['Catalog'].values()))[2]
+        self.response(main,'custom_tool_call',name='apply_patch',
+                      input='*** Update File: app/Product.tsx\n+secret code\n*** Add File: .env')
+        self.assertEqual(detail()['activity'],'Правки · Product.tsx')
+        self.append(main,'patch_apply_begin',changes={'app/List.vue':{'patch':'secret'},'auth/token.json':{}})
+        self.assertEqual(detail()['activity'],'Правки · List.vue')
+        self.append(main,'item_started',item=dict(type='commandExecution',command='gh pr diff 547'))
+        self.assertEqual(detail()['activity'],'Проверка правок · PR #547')
+        self.append(main,'item_completed',item=dict(type='fileChange',changes=[{'path':'src/list.css'}]))
+        self.assertEqual(detail(),{'activity':'Правки · list.css','previous':True})
+        with patch.dict(os.environ,OFFICE_PLAN_TITLES='0'):
+            self.watch.scan(self.roots)
+            self.assertFalse(self.watch.details['Catalog'])
+
+    def test_existing(self):
+        p=self.write()
+        self.append(p,'user_message',message='PIPELINE: DEMO-132 secret text')
+        a=self.write('A','pipeline_qa')
+        self.append(a,'exec_command_begin',command='do not forward')
+        self.write('B','pipeline_reviewer')
+        self.write('C','pipeline_writer',1)
+        self.write('X','pipeline_designer',2)
+        board=self.watch.scan(self.roots)
+        self.assertEqual({e['role'] for e in board['Catalog']['items']},{-1,5,6})
+        self.assertEqual({e['role'] for e in board['Inventory']['items']},{2})
+        self.assertNotRegex(json.dumps(board),'secret|do not forward|parent|Private')
+        self.assertEqual(len(set(x['session'] for x in board['Catalog']['items'])),1)
+        self.assertTrue(all(x['status']=='recent' for x in board['Catalog']['items']))
+        self.assertTrue(any(x['ticket']=='DEMO-132' for x in board['Catalog']['items']))
+        with a.open('a') as f:f.write('{"timestamp":')
+        self.assertEqual(self.watch.scan(self.roots),board)
+        with a.open('a') as f:f.write(str(time.time())+',"type":"event_msg","payload":{"type":"task_complete"}}\n')
+        updated=self.watch.scan(self.roots)
+        self.assertEqual(next(e for e in updated['Catalog']['items'] if e['role']==6)['status'],'idle')
+        again=sessions.Scanner(self.home).scan(self.roots)
+        self.assertEqual(again,updated)
+        old=self.watch.scan(self.roots,time.time()+181)
+        self.assertTrue(all(e['status']!='recent' for e in old['Catalog']['items']))
+        self.assertEqual(self.watch.scan({'new':self.roots['Inventory']})['new']['items'][0]['role'],2)
+    def test_runtime(self):
+        self.write('A','pipeline_qa')
+        live=[dict(id='A',agentRole='pipeline_qa',cwd=self.roots['Catalog'],
+                   status={'type':'active','activeFlags':['waitingOnApproval']},
+                   source={'subAgent':{'thread_spawn':{'parent_thread_id':'parent'}}},preview='secret')]
+        with patch.object(Path,'is_socket',return_value=True),patch.object(sessions,'rpc_threads',return_value=iter(live)):
+            sock=self.home/'app-server-control/app-server-control.sock'
+            sock.parent.mkdir();sock.touch()
+            data=self.watch.scan(self.roots)
+            self.assertTrue(data['Catalog']['runtime'])
+            self.assertEqual(len(data['Catalog']['items']),1)
+            self.assertEqual(data['Catalog']['items'][0]['status'],'approval')
+            self.assertNotIn('secret',json.dumps(data))
+    def test_runtime_state_changes(self):
+        self.write('A','pipeline_qa')
+        live=dict(id='A',agentRole='pipeline_qa',cwd=self.roots['Catalog'],
+                  parentThreadId='parent',status={'type':'active','activeFlags':[]})
+        sock=self.home/'app-server-control/app-server-control.sock'
+        sock.parent.mkdir();sock.touch()
+        t=time.time()
+        with patch.object(Path,'is_socket',return_value=True),patch.object(sessions,'rpc_threads',return_value=[live]) as rpc:
+            def read(dt):return self.watch.scan(self.roots,t+dt)['Catalog']['items'][0]
+            self.assertEqual(read(0)['status'],'active')
+            self.assertEqual(read(1)['session'],sessions.observe.anon('parent'))
+            live['status']={'type':'idle'}
+            self.assertEqual(read(5)['status'],'idle')
+            rpc.side_effect=TimeoutError()
+            self.assertEqual(read(10)['status'],'recent')
+            self.assertEqual(read(200)['status'],'uncertain')
+
+    def test_rpc(self):
+        from contextlib import nullcontext
+        class Socket:
+            calls=[]
+            def send(self,s):
+                data=json.loads(s)
+                self.calls.append(data['method'])
+                self.obj=data
+            def recv(self,timeout):
+                n=self.obj['id']
+                res={1:{'userAgent':'codex'},2:{'data':['A']},10:{'thread':{'id':'A'}}}
+                return json.dumps(dict(id=n,result=res[n]))
+        sock=Socket()
+        with patch('websockets.sync.client.unix_connect',return_value=nullcontext(sock)):
+            self.assertEqual(list(sessions.rpc_threads('example')),[{'id':'A'}])
+        self.assertEqual(sock.calls,['initialize','initialized','thread/loaded/list','thread/read'])
+        self.assertFalse(sock.obj['params']['includeTurns'])
+    def test_discovery(self):
+        conn=sqlite3.connect(self.home/'state_5.sqlite')
+        conn.execute('CREATE TABLE threads(cwd TEXT,updated_at INT,archived INT)')
+        conn.executemany('INSERT INTO threads VALUES(?,2,?)',[(str(p),int(i==2)) for i,p in enumerate(self.folders)])
+        conn.commit();conn.close()
+        self.assertEqual(set(sessions.folders(self.home)),set(self.folders[:2]))
+    def test_toml(self):
+        config=self.home/'config.toml'
+        hooks=self.home/'hooks.json'
+        before='# custom user settings\n[[hooks.SessionStart]]\n[[hooks.SessionStart.hooks]]\ntype="command"\ncommand="echo existing"\n'
+        config.write_text(before)
+        with patch.object(bridge,'hooks',hooks),patch('builtins.print'):
+            _,raw=bridge.config_edit('echo office',None,False);hooks.write_bytes(raw)
+            def change(remove=False):
+                updates=hookconfig.changes(hooks,'echo office','echo office',remove,bridge.config_edit)
+                hookconfig.apply(updates,self.root,bridge.safe_write)
+                return updates
+            change()
+            self.assertFalse(hooks.exists())
+            self.assertEqual(change(),[])
+            self.assertEqual(config.read_text().count('echo office'),7)
+            self.assertEqual(config.read_text().count('echo existing'),1)
+            change(True)
+            self.assertEqual(config.read_text(),before)
+            hooks.write_bytes(bridge.config_edit('another team',None,False)[1])
+            unchanged=hooks.read_bytes()
+            change()
+            self.assertEqual(hooks.read_bytes(),unchanged)
+    def test_local_and_remote(self):
+        qa=self.write('A','pipeline_qa')
+        review=self.write('R','pipeline_reviewer')
+        self.append(review,'exec_command_begin',command='git diff -- src/List.tsx')
+        self.append(review,'exec_command_end',stdout='secret')
+        self.append(review,'agent_message',phase='commentary',message='Проверяю правки в списке.')
+        self.response(qa,'function_call',name='update_plan',arguments='{"plan":[{"step":"Verify the product","status":"in_progress"}]}')
+        parent=self.write()
+        self.append(parent,'collab_agent_spawn_end',new_thread_id='R',prompt='Проверь меню товара.')
+        self.append(qa,'collab_agent_interaction_end',sender_thread_id='A',receiver_thread_id='R',prompt='Сверь панель инструментов.')
+        self.write('writer','pipeline_writer',1)
+        party=self.root/'DemoShop'
+        (party/'.git').mkdir(parents=True)
+        self.folders.append(party)
+        self.write('dev','pipeline_developer',3)
+        (self.home/'config.toml').write_text('[projects.'+json.dumps(str(ROOT))+']\n')
+        with socket.socket() as s:
+            s.bind(('127.0.0.1',0))
+            port=str(s.getsockname()[1])
+        env={'PATH':os.environ['PATH'],'HOME':str(self.root),'CODEX_HOME':str(self.home),'PORT':port}
+        running=[]
+        def launch():
+            proc=subprocess.Popen([sys.executable,'server.py','--headless'],cwd=ROOT,env=env,stdout=subprocess.PIPE,text=True)
+            running.append(proc)
+            self.addCleanup(stop,proc)
+            proc.stdout.readline()
+            url=proc.stdout.readline().strip()
+            for _ in range(60):
+                try:
+                    httpx.get(url.split('/#')[0],timeout=1,trust_env=False).raise_for_status()
+                    return url
+                except httpx.ConnectError:time.sleep(.1)
+            self.fail('no listener')
+        def stop(proc):
+            if proc.poll() is None:proc.terminate();proc.wait(timeout=6)
+            proc.stdout.close()
+        url,iv=launch().split('/#invite=')
+        headers={'Origin':url,'X-Office':'1'}
+        with httpx.Client(base_url=url,headers=headers,trust_env=False) as c:
+            c.post('/api/login',json=dict(name='owner',password='isolated-password',invite=iv)).raise_for_status()
+            me=c.get('/api/me').json()
+            self.assertTrue(me['local'])
+            self.assertEqual(me['projects'],[])
+            left,right=['/api/projects/'+c.post('/api/projects',json={'name':name}).raise_for_status().json()['id']
+                        for name in ('Catalog','Inventory')]
+            me=c.get('/api/me').json()
+            paths=c.get('/api/local/folders').json()
+            self.assertEqual(len(paths),4)
+            def select(name):return next(p['id'] for p in paths if p['name']==name)
+            body={'folder':select('DemoShop')}
+            self.assertEqual(c.post('/api/local/projects',json={'folder':select(ROOT.name)}).status_code,409)
+            portal='/api/projects/'+c.post('/api/local/projects',json=body).raise_for_status().json()['id']
+            self.assertEqual(c.post('/api/local/projects',json={**body,'name':'Duplicate'}).status_code,409)
+            self.assertEqual([x['name'] for x in c.get('/api/me').json()['projects']],['Catalog','Inventory','DemoShop'])
+            for path,name in ((left,ROOT.name),(right,'Inventory')):
+                c.post(path+'/local',json={'folder':select(name)}).raise_for_status()
+            self.assertTrue(c.get(left).json()['folder']['office'])
+            diag=c.get(left+'/diagnostics').raise_for_status().json()
+            self.assertEqual((diag['matched'],diag['recent'],diag['errors']),(0,5,0))
+            self.assertNotIn('secret',json.dumps(diag))
+            self.assertEqual(c.get(left+'/diagnostics',headers={'X-Forwarded-For':'127.0.0.1'}).status_code,403)
+            fix=dict(folder=select('Catalog'),previous=diag['previous'])
+            self.assertEqual(c.post(left+'/local',json={'folder':fix['folder']}).status_code,409)
+            c.post(left+'/local',json=fix).raise_for_status()
+            self.assertEqual(c.post(left+'/local',json=fix).status_code,409)
+            diag=c.get(left+'/diagnostics').json()
+            self.assertFalse(diag['office'])
+            self.assertEqual(diag['matched'],3)
+            self.assertFalse((self.home/'hooks.json').exists())
+            def wait(path,expected):
+                for _ in range(80):
+                    r=c.get(path).raise_for_status().json()
+                    if r['snapshot'] and {x['role'] for x in r['snapshot']['items'] if x['status']=='recent'}==expected:return
+                    time.sleep(.15)
+                self.fail('missing live activity '+str(r))
+            wait(left,{-1,5,6});wait(right,{2});wait(portal,{4})
+            result=c.get(left).json()['snapshot']
+            self.assertEqual(result['links'][0]['kind'],'send')
+            self.assertEqual(next(x for x in result['items'] if x['role']==6)['step'],'Verify the product')
+            review_item=next(x for x in result['items'] if x['role']==5)
+            self.assertEqual(c.get(left).json()['detailMode'],'local')
+            self.assertEqual(review_item['assignment'],'Проверь меню товара')
+            self.assertEqual(review_item['activity'],'Проверка правок · List.tsx')
+            self.assertEqual(review_item['progress'],'Проверяю правки в списке')
+            self.assertTrue(review_item['previous'])
+            suffix='/operations/'+review_item['session']+'/'+review_item['actor']
+            history=c.get(left+suffix).raise_for_status().json()['rows']
+            pair='/chat/'+review_item['actor']+'/'+next(x['actor'] for x in result['items'] if x['role']==6)
+            chats=c.get(left+pair).raise_for_status().json()
+            self.assertEqual(chats['rows'][-1]['text'],'Сверь панель инструментов.')
+            self.assertEqual(c.get(left+pair,params={'version':chats['version']}).json(),{'unchanged':True})
+            self.assertEqual(c.get(right+pair).json()['rows'],[])
+            self.assertEqual(c.get(left+pair,headers={'X-Forwarded-For':'127.0.0.1'}).status_code,403)
+            self.assertEqual(history[0]['dispatch']['text'],'Сверь панель инструментов.')
+            self.assertEqual(history[0]['dispatch']['sender']['role'],6)
+            self.assertEqual(history[0]['dispatch']['recipients'][0]['role'],5)
+            self.assertEqual(history[1],dict(stamp=review_item['progressAt'],kind='commentary',label='Проверяю правки в списке.'))
+            self.assertIn('List.tsx',str(history))
+            self.assertNotRegex(str(history),'secret|private|меню товара|src/|call_id|git diff')
+            self.assertEqual(c.get(left+suffix,headers={'X-Forwarded-For':'127.0.0.1'}).status_code,403)
+            self.assertEqual(c.get(right+suffix).json()['rows'],[])
+            self.assertNotIn('operations',str(result))
+            self.assertNotRegex(c.get(left,headers={'X-Forwarded-For':'127.0.0.1'}).text,
+                                'Verify the product|List.tsx|assignment|меню товара|Проверяю правки|progress|activity|dispatch|Сверь')
+            with sqlite3.connect(self.root/'.local/share/agent-office-server/office.db') as db:
+                self.assertNotRegex(str(db.execute('SELECT payload FROM snapshots').fetchall()),'Verify the product|List.tsx|assignment|меню товара|progress|activity')
+            stop(running[-1])
+            self.assertEqual(launch(),url)
+            wait(left,{-1,5,6});wait(right,{2});wait(portal,{4})
+            self.assertEqual(c.get(left+suffix).json()['rows'],history)
+            self.append(qa,'task_complete')
+            wait(left,{-1,5})
+            iv=c.post('/api/invite',json={}).json()['url'].split('=')[-1]
+            with httpx.Client(base_url=url,headers=headers,trust_env=False) as guest:
+                guest.post('/api/login',json=dict(name='other',password='isolated-password',invite=iv)).raise_for_status()
+                self.assertEqual(guest.get('/api/local/folders').status_code,403)
+                self.assertEqual(guest.post('/api/local/projects',json=body).status_code,403)
+                self.assertEqual(guest.get(left).status_code,404)
+                self.assertEqual(guest.get(left+suffix).status_code,404)
+                self.assertEqual(guest.get(left+'/diagnostics').status_code,403)
+                pids=[guest.post('/api/projects',json=dict(name=name)).json()['id'] for name in ('One','Two')]
+                code=guest.post('/api/mac/pair',json={}).json()['code'].split('#mac-')[-1]
+                mac=bridge.post(url+'/device/exchange',code,{})['token']
+                res=bridge.post(url+'/device/link',mac,{})['projects']
+                self.assertEqual([x['id'] for x in res],pids)
+                keys=[bridge.post(url+'/device/link',mac,dict(pid=pid))['token'] for pid in pids]
+                self.assertNotEqual(keys[0],keys[1])
+                for key in keys:bridge.post(url+'/ingest',key,dict(rows=[]))
+                auth={'Authorization':'Bearer '+keys[0]}
+                snap=json.loads(json.dumps(result))
+                self.assertEqual(c.post('/ingest',headers=auth,json={'rows':[],'snapshot':snap}).status_code,422)
+                for member in snap['items']:
+                    for field in ('step','activity','progress','progressAt','previous','assignment','dispatch'):member.pop(field,None)
+                snap['links'][0]['receiver']='0'*16
+                self.assertEqual(c.post('/ingest',headers=auth,json={'rows':[],'snapshot':snap}).status_code,400)
+                self.assertEqual(c.post('/device/link',headers={'Authorization':'Bearer '+mac},json={'pid':me['projects'][0]['id']}).status_code,409)
+                guest.post('/api/mac/revoke',json={}).raise_for_status()
+                for key in keys:
+                    self.assertEqual(c.post('/ingest',headers={'Authorization':'Bearer '+key},json={'rows':[]}).status_code,403)
+            c.post(left+'/revoke',json={}).raise_for_status()
+            self.assertEqual(c.get(left+suffix).status_code,404)
+            self.assertIsNone(c.get(left).json()['snapshot'])
+if __name__=='__main__':unittest.main()

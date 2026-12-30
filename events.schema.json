@@ -1,0 +1,382 @@
+{
+  "$defs": {
+    "Activity": {
+      "additionalProperties": false,
+      "properties": {
+        "waiting_for": {
+          "items": {
+            "pattern": "^[0-9a-f]{16}$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Waiting For",
+          "type": "array"
+        },
+        "session": {
+          "pattern": "^[0-9a-f]{16}$",
+          "title": "Session",
+          "type": "string"
+        },
+        "actor": {
+          "pattern": "^([0-9a-f]{16})?$",
+          "title": "Actor",
+          "type": "string"
+        },
+        "turn": {
+          "pattern": "^([0-9a-f]{16})?$",
+          "title": "Turn",
+          "type": "string"
+        },
+        "ticket": {
+          "pattern": "^([A-Z][A-Z0-9]{0,9}-[0-9]{1,9})?$",
+          "title": "Ticket",
+          "type": "string"
+        },
+        "pipeline": {
+          "title": "Pipeline",
+          "type": "boolean"
+        },
+        "role": {
+          "maximum": 7,
+          "minimum": -1,
+          "title": "Role",
+          "type": "integer"
+        },
+        "stamp": {
+          "exclusiveMaximum": 100000000000,
+          "minimum": 0,
+          "title": "Stamp",
+          "type": "number"
+        },
+        "source": {
+          "enum": [
+            "runtime",
+            "log"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "approval",
+            "input",
+            "idle",
+            "recent",
+            "uncertain",
+            "systemError"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "action": {
+          "enum": [
+            "unknown",
+            "work",
+            "command",
+            "result",
+            "edit",
+            "tool",
+            "search",
+            "agents",
+            "message",
+            "request",
+            "approval",
+            "input",
+            "delegate",
+            "stopped",
+            "done",
+            "test",
+            "build",
+            "read",
+            "diff",
+            "plan"
+          ],
+          "title": "Action",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "actor",
+        "turn",
+        "ticket",
+        "pipeline",
+        "role",
+        "stamp",
+        "source",
+        "status",
+        "action"
+      ],
+      "title": "Activity",
+      "type": "object"
+    },
+    "Entry": {
+      "additionalProperties": false,
+      "properties": {
+        "eid": {
+          "pattern": "^[0-9a-f]{32}$",
+          "title": "Eid",
+          "type": "string"
+        },
+        "stamp": {
+          "title": "Stamp",
+          "type": "number"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string",
+          "enum": [
+            "mac",
+            "stream",
+            "report"
+          ]
+        },
+        "session": {
+          "pattern": "^[0-9a-f]{16}$",
+          "title": "Session",
+          "type": "string"
+        },
+        "turn": {
+          "pattern": "^([0-9a-f]{16})?$",
+          "title": "Turn",
+          "type": "string"
+        },
+        "actor": {
+          "pattern": "^([0-9a-f]{16})?$",
+          "title": "Actor",
+          "type": "string"
+        },
+        "role": {
+          "maximum": 7,
+          "minimum": -1,
+          "title": "Role",
+          "type": "integer"
+        },
+        "event": {
+          "title": "Event",
+          "type": "string"
+        },
+        "ticket": {
+          "pattern": "^([A-Z][A-Z0-9]{0,9}-[0-9]{1,9})?$",
+          "title": "Ticket",
+          "type": "string"
+        },
+        "pipeline": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Pipeline",
+          "type": "integer"
+        },
+        "target": {
+          "maximum": 7,
+          "minimum": -1,
+          "title": "Target",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "eid",
+        "stamp",
+        "source",
+        "session",
+        "turn",
+        "actor",
+        "role",
+        "event",
+        "ticket",
+        "pipeline",
+        "target"
+      ],
+      "title": "Entry",
+      "type": "object",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "mac"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "event": {
+                "enum": [
+                  "Interrupt",
+                  "SessionEnd",
+                  "SessionStart",
+                  "Stop",
+                  "SubagentStart",
+                  "SubagentStop",
+                  "UserPromptSubmit"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "stream"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "event": {
+                "enum": [
+                  "error",
+                  "item.completed",
+                  "item.started",
+                  "thread.started",
+                  "turn.completed",
+                  "turn.failed",
+                  "turn.started"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "report"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "event": {
+                "enum": [
+                  "done",
+                  "fail",
+                  "fix",
+                  "handoff",
+                  "pass",
+                  "start",
+                  "waiting"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Snapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "links": {
+          "items": {
+            "$ref": "#/$defs/Transfer"
+          },
+          "maxItems": 24,
+          "title": "Links",
+          "type": "array"
+        },
+        "runtime": {
+          "title": "Runtime",
+          "type": "boolean"
+        },
+        "logs": {
+          "title": "Logs",
+          "type": "boolean"
+        },
+        "hooks": {
+          "enum": [
+            "mixed",
+            "optional",
+            "missing",
+            "configured"
+          ],
+          "title": "Hooks",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Activity"
+          },
+          "maxItems": 60,
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "runtime",
+        "logs",
+        "hooks",
+        "items"
+      ],
+      "title": "Snapshot",
+      "type": "object"
+    },
+    "Transfer": {
+      "additionalProperties": false,
+      "properties": {
+        "sender": {
+          "pattern": "^[0-9a-f]{16}$",
+          "title": "Sender",
+          "type": "string"
+        },
+        "receiver": {
+          "pattern": "^[0-9a-f]{16}$",
+          "title": "Receiver",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "delegate",
+            "send",
+            "reply"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "stamp": {
+          "exclusiveMaximum": 100000000000,
+          "minimum": 0,
+          "title": "Stamp",
+          "type": "number"
+        }
+      },
+      "required": [
+        "sender",
+        "receiver",
+        "kind",
+        "stamp"
+      ],
+      "title": "Transfer",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "snapshot": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Snapshot"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "rows": {
+      "items": {
+        "$ref": "#/$defs/Entry"
+      },
+      "maxItems": 100,
+      "title": "Rows",
+      "type": "array"
+    }
+  },
+  "required": [
+    "rows"
+  ],
+  "title": "Batch",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
