@@ -154,7 +154,7 @@ def files(values):
     names=[]
     for value in values:
         if not isinstance(value,str) or len(value)>512 or value.startswith('-') or '://' in value:continue
-        name=PurePosixPath(value.split('::',1)[0]).name
+        name=PurePosixPath(value.split('::',1)[0].replace(chr(92),'/')).name
         if SOURCE.fullmatch(name) and not PRIVATE.search(name) and name not in names:
             names.append(name)
         if len(names)==3:break
@@ -171,7 +171,7 @@ def shell(command,depth=0):
     if depth>2:return ''
     if isinstance(command,str) and len(command)<=8192:
         try:
-            lexer=shlex.shlex(command,posix=True,punctuation_chars=';&|')
+            lexer=shlex.shlex(command.replace(chr(92),'/') if re.search(r'[a-zA-Z]:\\',command) else command,posix=True,punctuation_chars=';&|')
             lexer.whitespace_split=True
             parts=list(lexer)
         except ValueError:
@@ -202,7 +202,11 @@ def shell(command,depth=0):
         end=next((j for j,x in enumerate(parts) if x in ('&&','||',';','|','&')),len(parts))
     if not end:return ''
     cmd,*args=parts[:end]
-    cmd=cmd.split('/')[-1]
+    cmd=cmd.replace(chr(92),'/').split('/')[-1].lower().removesuffix('.exe')
+    if cmd in ('pwsh','powershell'):
+        for index,arg in enumerate(args[:-1]):
+            if arg.lower() in ('-c','-command'):return shell(args[index+1],depth+1)
+    cmd={'get-content':'cat','get-childitem':'ls','select-string':'grep'}.get(cmd,cmd)
     if cmd=='git':
         if args[:1]==['-C']:args=args[2:]
         if not args:return ''

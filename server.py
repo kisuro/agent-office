@@ -130,7 +130,7 @@ def root(): return FileResponse(WEB/'index.html')
 @app.get('/assets/{path}')
 def asset(path:str):
     if path not in ('app.js','chat.js','style.css','room.js','room.webp','people.webp'): fail(404)
-    return FileResponse(WEB/path)
+    return FileResponse(WEB/path,media_type={'.js':'text/javascript','.css':'text/css','.webp':'image/webp'}[Path(path).suffix])
 def update_status():
     if not BUILD:return ''
     status=WEB.parent/'.git'/'agent-office-status'
@@ -147,8 +147,13 @@ def me(r:Request):
         except HTTPException: return dict(chatgpt=LOGIN)
         projects=[dict(x) for x in c.execute('SELECT id,name,device IS NOT NULL AS paired,beat FROM projects WHERE uid=? ORDER BY rowid',(u['id'],))]
         mac=c.execute('SELECT 1 FROM macs WHERE uid=? AND key IS NOT NULL',(u['id'],)).fetchone()
+        local=local_owner(r,u)
+        picker=False
+        if local:
+            import bridge
+            picker=bridge.picker_available()
         return dict(build=BUILD,updates=update_status() if local_owner(r,u) else '',
-                    mac=bool(mac),chatgpt=LOGIN,name=u['name'],admin=u['admin'],linked=bool(u['oid']),projects=projects,local=local_owner(r,u),picker=local_owner(r,u) and sys.platform=='darwin')
+                    mac=bool(mac),chatgpt=LOGIN,name=u['name'],admin=u['admin'],linked=bool(u['oid']),projects=projects,local=local,picker=picker,windows=local and os.name=='nt')
 class Strict(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True,allow_inf_nan=False)
 class Credentials(Strict):
@@ -275,10 +280,10 @@ def check_selection(p,b):
 def selected_root(folder):
     import bridge
     if folder=='finder':
-        if sys.platform!='darwin':fail(400)
+        if not bridge.picker_available():fail(400)
         try:root=Path(bridge.chooser('проекта')).resolve(strict=True)
         except (ValueError,OSError):fail(409,'Папка не выбрана.')
-        if root in (Path.home(),Path('/')) or not root.is_dir():fail(400,'Выберите папку проекта')
+        if root in (Path.home(),root.parent) or not root.is_dir():fail(400,'Выберите папку проекта')
     else:
         root=next((x for x in bridge.sessions.folders(bridge.hooks.parent) if digest(str(x))==folder),None)
         if not root:fail(409,'Не удалось найти выбранную папку. Обновите список.')
@@ -350,7 +355,7 @@ def mac_exchange(r:Request):
         mac=c.execute('SELECT uid FROM macs WHERE code=? AND until>?',(bearer(r),now())).fetchone()
         if not mac:fail(403)
         if c.execute('SELECT key FROM macs WHERE uid=?',(mac['uid'],)).fetchone()['key']:
-            fail(409,'Сначала отключите прежний Mac в профиле')
+            fail(409,'Сначала отключите прежний компьютер в профиле')
         key=token()
         c.execute('UPDATE macs SET code=NULL,key=? WHERE uid=?',(digest(key),mac['uid']))
     return dict(token=key)
@@ -601,7 +606,7 @@ if __name__=='__main__':
         if bridge.hook_status()=='mixed':
             print('Обработчики загружаются из двух файлов. Для проверки и переноса перезапустите с --repair.',flush=True)
     url=bootstrap()
-    print('Agent Office · Откройте в браузере. Первая ссылка приватная и действует 30 минут.\n'+url,flush=True)
+    print('Agent Office · Open in a browser. The first setup link is private and expires in 30 minutes.\n'+url,flush=True)
     if '--headless' not in sys.argv and not SECURE:
         threading.Timer(1,webbrowser.open,args=[url]).start()
     host='0.0.0.0' if os.getenv('OFFICE_CONTAINER')=='1' and SECURE else '127.0.0.1'

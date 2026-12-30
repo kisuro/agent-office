@@ -1,21 +1,30 @@
 # Agent Office
 
-Самостоятельный офис для наблюдения за задачами. Выберите проект, откройте журнал и нажмите на роль или подпись на карте. Параллельные Review и QA отмечаются только у двух открытых стартов с общими сеансом и шагом. Передача в центре офиса воспроизводится по явному отчёту. Стол слева от QA свободен.
+Watch your local Codex sessions in a virtual office. Click an agent to inspect operations and timestamps, or an arrow to read the available conversation. Use **Simulation** to explore the office with fictional tasks. The simulation does not write to your project log.
 
 ## Quick start
 
-Clone this repository separately from your projects. On a Mac with Python 3.11+ copy the HTTPS URL from **Code** and run
+Install [Python 3.11 or newer](https://www.python.org/downloads/). Clone this repository into its own folder, separate from the projects you want to monitor. Alternatively, download the source ZIP and extract it first.
 
-```sh
-git clone <HTTPS-URL> ~/agent-office
-cd ~/agent-office
-python3 start.py
-```
+| Desktop | Start | Terminal alternative |
+| --- | --- | --- |
+| Windows 10/11 | Double-click `start.bat` | `py -3 start.py` or `python start.py` |
+| macOS | Double-click `start.command` | `python3 start.py` |
+| Linux | Open a terminal in the folder | `python3 start.py` |
 
-Replace `<HTTPS-URL>` with the copied URL. Use the private setup link printed in your terminal, create your own account, then use **＋ Проект** to select a local project. No access to the repository owner's Codex sessions, accounts or projects is included. Only share the source repository. Keep setup links, local settings, logs, databases and pairing keys private.
+On Windows, enable the Python launcher or add Python to PATH. On macOS, if the extracted launcher has lost its executable bit, run `chmod +x start.command` in the folder or use the terminal alternative. On Debian/Ubuntu, install `python3-venv` if needed. The optional folder dialog on Windows and Linux uses Tk (on Debian/Ubuntu, `python3-tk` and a graphical session). The list of Codex folders also works without Tk.
+
+1. Keep the terminal open. First launch downloads dependencies into a private virtual environment. Your browser should open automatically. If it does not, use the private setup URL in the terminal within 30 minutes.
+2. Create your own account. The interface starts in English. Use **Русский** at sign-in or **EN ⇄ RU** in the office. Your browser remembers the setting. Messages retain their original language unless you enable translation.
+3. Click **＋ Add project** and select the source folder used by Codex. The local collector serves all your projects. There is no need to change your repositories or install hooks to monitor existing local logs.
+4. Open an existing Codex session or start a task. On Windows the collector uses local session logs. On Unix systems it can additionally read the optional Codex control socket. A recent log entry is evidence of activity, not a guarantee that a process is still running.
+
+Run the office under the same user and operating system as Codex. Set `CODEX_HOME` before launch if you moved your logs. Native Windows and WSL use separate profiles. For WSL sessions use the Linux instructions inside WSL. Network shares are excluded from Windows log discovery. Cloud-only sessions without local events are not discovered.
+
+Only share the source. Keep setup URLs, keys, settings, databases and logs private. To enable optional updates in a trusted Git clone on main, stop the office and append `--auto-update` to the terminal command above. Later double-click launches remember the setting. Use `--no-auto-update` to disable it. On Windows substitute `py -3` for `python3` and `.venv\Scripts\python.exe` for `.venv/bin/python` in the examples below.
 
 - Automatic discovery and live chat use local Codex sessions. Use a project with actual subagents to see messages. Supported roles are listed in [ADAPTERS.md](ADAPTERS.md). Cursor and OpenCode adapters are design notes only. Manual reports are available for other workflows.
-- Click an arrow or a recent conversation under the map. **RU ⇄ EN** switches agent names, statuses and chat labels. Administrative screens remain in Russian. Messages start in the language their authors used. Translation is optional and local.
+- Click an arrow or a recent conversation under the map. **RU ⇄ EN** switches agent names, statuses and chat labels. The same switch changes the full dashboard and account screens. Messages start in the language their authors used. Translation is optional and local.
 - The chat reads available messages and assignments from the two participants’ logs. It is read-only. The remote dashboard never receives transcripts. A handoff or a returned result may have no chat message.
 
 ## Custom agent roles / Свои названия ролей
@@ -36,7 +45,7 @@ The main session works without subagents. If your Codex roles use different name
 
 - На локальном компьютере владельца офис читает журналы участников выбранного проекта с начала файлов, включая записи до последних 100 операций. Доступны обнаруженные журналы Codex с изменениями за сутки в пределах окна сканирования (512 файлов). Сообщения из удалённых, архивных и недоступных файлов не восстанавливаются. События без однозначного адресата не объединяются по роли. Возврат результата, отчёт или старт агента иногда дают стрелку без текста.
 - Видны прямые сообщения и доступный текст поручений. Ошибки и неподтверждённые попытки отмечены отдельно. Чат не включает запросы пользователя, внутренние рассуждения, вывод команд или весь диалог с Codex. Фильтр может скрыть текст полностью или частично. Не рассчитывайте, что он удалит все конфиденциальные данные. Отключение через `OFFICE_PLAN_TITLES=0` закрывает доступ и к чату.
-- **RU ⇄ EN** переключает имена и подписи агентов и чата в этом браузере. Язык исходных сообщений определяется их авторами. Включение перевода не меняет инструкции агентов. Управление аккаунтом и проектами остаётся на русском.
+- **RU ⇄ EN** переключает имена и подписи агентов и чата в этом браузере. Язык исходных сообщений определяется их авторами. Включение перевода не меняет инструкции агентов. Язык интерфейса сохраняется в браузере.
 - Для перевода русских или английских сообщений нажмите «Перевести». Офис сначала пробует встроенный переводчик браузера. Если он недоступен, можно отдельно выбрать локальную Ollama. Нужна запущенная Ollama с установленной языковой моделью на этом компьютере. Офис выбирает наименьшую подходящую локальную модель, не устанавливает модели и не использует облачные модели. При ошибке остаётся исходный текст. Кнопка «Оригинал» позволяет сверить перевод. Перевод может ошибаться. Режим перевода сбрасывается при переключении проекта.
 
 ## Обновление на Mac
@@ -59,11 +68,13 @@ cd ~/agent-office && git pull --ff-only origin main && python3 start.py --auto-u
 
 Если Codex предупреждает о двух источниках хуков, вместо обычного запуска один раз выполните `python3 start.py --repair`. Проверьте перечень изменений и подтвердите буквой y. Если в config.toml уже есть обработчики, офис перенесёт туда только свои команды и сохранит резервные копии изменяемых файлов. Пустой hooks.json после переноса будет удалён. Если в обоих файлах есть другие обработчики или формат не поддержан, предупреждение может остаться. Не удаляйте чужие настройки. Проверьте доверие к перенесённым командам в Settings → Hooks или через /hooks. Автоматический поиск сеансов работает независимо от хуков.
 
-## Первый запуск на Mac
+## Первый запуск на компьютере
 
-1. Установите [Python 3.11 или новее](https://www.python.org/downloads/macos/). Склонируйте AgentOffice отдельно от рабочих проектов. Из папки с файлом start.py выполните `python3 start.py`. Зависимости устанавливаются в .venv при первом запуске и обновлениях.
+Windows — запустите `start.bat`, macOS — `start.command`, Linux — `python3 start.py`. Для русского интерфейса нажмите **Русский** на странице входа. На Windows заменяйте `python3` в командах ниже на `py -3`.
+
+1. Установите [Python 3.11 или новее](https://www.python.org/downloads/). Склонируйте AgentOffice отдельно от рабочих проектов. Из папки с файлом start.py выполните `python3 start.py`. Зависимости устанавливаются в .venv при первом запуске и обновлениях.
 2. Оставьте Терминал открытым. Офис слушает 127.0.0.1 на порту 8787. Если браузер не открылся, перейдите по ссылке из Терминала. Первая ссылка приватная и действует 30 минут. Чтобы получить новую до регистрации, перезапустите офис. Создайте логин и пароль от 12 символов. Сброс по почте не предусмотрен.
-3. Для владельца локального офиса Mac уже подключён. Нажмите «＋ Проект» и выберите папку из списка Codex. Проверьте путь к исходникам и нажмите «Подключить проект». Если Codex знает несколько однозначных совпадений, можно проверить и подтвердить их списком. Также доступен выбор в Finder. Папка AgentOffice нужна для запуска приложения. Выбирайте её только для наблюдения за разработкой самого офиса.
+3. Для владельца локального офиса компьютер уже подключён. Нажмите «＋ Проект» и выберите папку из списка Codex. Проверьте путь к исходникам и нажмите «Подключить проект». Если Codex знает несколько однозначных совпадений, можно проверить и подтвердить их списком. Также доступен выбор через системный диалог, если он доступен. Папка AgentOffice нужна для запуска приложения. Выбирайте её только для наблюдения за разработкой самого офиса.
 4. Для следующего проекта нажмите «＋ Проект», введите название и выберите папку. Один сборщик обслуживает все вкладки, у каждой свой ключ записи. В «Сеансах Codex» можно нажать на сеанс, чтобы отфильтровать его события, и ещё раз для сброса.
 5. Если дополнительно нужны события старта и остановки в журнале, выполните `python3 bridge.py repair` в папке офиса один раз, проверьте команды и доверие в Codex. Новый проект использует те же обработчики. Для проверки хука отправьте обычный запрос и найдите UserPromptSubmit. Режим «Симуляция» работает только в памяти браузера.
 

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head>
+<html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#262421"><title>Agent Office</title>
 <link rel="stylesheet" href="/assets/style.css">
@@ -7,42 +7,42 @@
 <body>
 <header><div class="wrap bar">
 <div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" fill="#eac487" aria-hidden="true"><rect x="1" y="1" width="13" height="13" rx="4"/><rect x="17" y="1" width="13" height="13" rx="4"/><rect x="1" y="17" width="13" height="13" rx="4"/><circle cx="23.5" cy="23.5" r="6.5" fill="#89cabb"/></svg>Agent Office</div>
-<nav id="tabs"></nav><button hidden id="profile"></button>
+<nav id="tabs"></nav><button id="signinLanguage" type="button">Русский</button><button hidden id="profile"></button>
 </div></header>
-<noscript>Для подключения откройте адрес запущенного офиса в браузере с JavaScript.</noscript>
+<noscript>Open the URL printed by Agent Office in a JavaScript-enabled browser. / Для подключения откройте адрес запущенного офиса в браузере с JavaScript.</noscript>
 <section id="auth" class="wrap">
-<div class="welcome"><img src="/assets/room.webp" alt="Вид сверху на офис с девятью рабочими местами"></div>
+<div class="welcome"><img src="/assets/room.webp" alt="Office with nine desks, seen from above" data-ru-alt="Вид сверху на офис с девятью рабочими местами" data-en-alt="Office with nine desks, seen from above"></div>
 <form id="signin" class="panel">
 <small>AGENT OFFICE</small>
-<h1 id="welcome">Вход в офис</h1>
-<p id="intro">Войдите под своей учётной записью офиса.</p>
-<label>Логин<input required id="username" autocomplete="username" placeholder="Например, demo-user" pattern="[a-zA-Z0-9._\-]{3,48}" maxlength="48"></label>
-<label>Пароль<input required type="password" id="password" minlength="12" maxlength="256" placeholder="От 12 символов" autocomplete="current-password"></label>
-<button id="enter" class="primary">Войти</button>
+<h1 id="welcome" data-ru="Вход в офис">Sign in to Agent Office</h1>
+<p id="intro" data-ru="Войдите под своей учётной записью офиса.">Use your office account to sign in.</p>
+<label><span data-ru="Логин">Username</span><input required id="username" autocomplete="username" placeholder="For example, demo-user" data-ru-placeholder="Например, demo-user" data-en-placeholder="For example, demo-user" pattern="[a-zA-Z0-9._\-]{3,48}" maxlength="48"></label>
+<label><span data-ru="Пароль">Password</span><input required type="password" id="password" minlength="12" maxlength="256" placeholder="At least 12 characters" data-ru-placeholder="От 12 символов" data-en-placeholder="At least 12 characters" autocomplete="current-password"></label>
+<button id="enter" class="primary" data-ru="Войти">Sign in</button>
 <button type="button" id="openai" hidden>Continue with ChatGPT</button>
 <p id="notice"></p>
 </form>
 </section>
 <main id="dashboard" class="wrap" hidden>
-<div class="row heading"><div><small id="source">СОБЫТИЯ ПРОЕКТА</small><h1 id="title"></h1></div>
-<div class="buttons"><button id="manage">Выбрать папку</button><button class="primary" id="add">＋ Проект</button></div></div>
+<div class="row heading"><div><small id="source">PROJECT EVENTS</small><h1 id="title"></h1></div>
+<div class="buttons"><button id="manage">Choose folder</button><button class="primary" id="add">＋ Add project</button></div></div>
 <div class="columns"><div>
-<section class="panel scene"><div class="row toolbar"><b id="signal">Ожидание данных</b><div class="buttons"><button id="language" title="Язык агентов и сообщений / Agent language">RU ⇄ EN</button><button id="zoom">Увеличить ↗</button></div></div>
-<div id="languageInfo" hidden></div><div id="map"><canvas width="1536" height="1024" id="room" aria-label="Расположение агентов по ролям"></canvas></div>
-<div class="row foot"><span id="summary"></span><button id="demo">Симуляция</button></div>
-<div id="pairs" hidden></div><div id="playback" hidden><div class="row"><button id="prev" aria-label="Назад">←</button><button id="play">Пауза</button><button id="next" aria-label="Далее">→</button><span id="stage"></span></div></div>
+<section class="panel scene"><div class="row toolbar"><b id="signal">Waiting for data</b><div class="buttons"><button id="language" title="Switch language" data-ru-title="Язык агентов и сообщений / Agent language" data-en-title="Switch language">RU ⇄ EN</button><button id="zoom" data-ru="Увеличить ↗">Expand ↗</button></div></div>
+<div id="languageInfo" hidden></div><div id="map"><canvas width="1536" height="1024" id="room" aria-label="Agent desks by role" data-ru-aria-label="Расположение агентов по ролям" data-en-aria-label="Agent desks by role"></canvas></div>
+<div class="row foot"><span id="summary"></span><button id="demo">Simulation</button></div>
+<div id="pairs" hidden></div><div id="playback" hidden><div class="row"><button id="prev" aria-label="Previous" data-ru-aria-label="Назад" data-en-aria-label="Previous">←</button><button id="play">Pause</button><button id="next" aria-label="Next" data-ru-aria-label="Далее" data-en-aria-label="Next">→</button><span id="stage"></span></div></div>
 </section>
-<section class="panel team"><div class="row"><h2>Команда</h2><span id="active"></span></div><div id="roster"></div></section>
+<section class="panel team"><div class="row"><h2 data-ru="Команда">Team</h2><span id="active"></span></div><div id="roster"></div></section>
 </div>
 <aside class="panel">
-<div class="row"><h2>Журнал</h2><span id="clock"></span></div>
-<div id="filters"><select id="channel" aria-label="Источник"><option value="">Все источники</option><option value="sessions">Сеансы Codex</option><option value="mac">Codex · хуки</option><option value="stream">CLI · JSONL</option><option value="report">Отчёты ролей</option></select>
-<select id="session" aria-label="Сеанс"><option value="">Все сеансы</option></select></div>
+<div class="row"><h2 data-ru="Журнал">Activity log</h2><span id="clock"></span></div>
+<div id="filters"><select id="channel" aria-label="Source" data-ru-aria-label="Источник" data-en-aria-label="Source"><option value="" data-ru="Все источники">All sources</option><option value="sessions" data-ru="Сеансы Codex">Codex sessions</option><option value="mac" data-ru="Codex · хуки">Codex · hooks</option><option value="stream">CLI · JSONL</option><option value="report" data-ru="Отчёты ролей">Role reports</option></select>
+<select id="session" aria-label="Session" data-ru-aria-label="Сеанс" data-en-aria-label="Session"><option value="" data-ru="Все сеансы">All sessions</option></select></div>
 <div id="diagnostic" hidden></div><section id="context"></section><section id="sessions" hidden></section><div id="events"></div>
-<details><summary>Как читать офис</summary><p>Codex подтверждает работу через локальный сервер, когда он доступен. «Недавний сигнал» означает запись в журнале за последние 3 минуты без отметки завершения. Хуки показывают старты без остановки до 15 минут. Основной чат без подтверждённой роли подписан Product owner. Если связь со сборщиком пропала, места освобождаются. Отсутствие событий не доказывает простой.</p><p>Офис даёт каждому агенту вымышленное имя на время сеанса. У тёзок появляются инициалы. Нажмите на стрелку, чтобы открыть чат двух агентов. После исчезновения стрелки используйте кнопку «Переписка» под картой. Переключатель RU / EN меняет язык агентов и сообщений. Для перевода живой переписки нужен локальный переводчик. Нажмите на участника, чтобы увидеть его ID, собеседников, текст и статус отправки в локальной истории. Подтверждение отправки не означает прочтение. Номер у персонажа связывает его с задачей в подсказке и строкой в журнале. Нажмите на персонажа или подпись, чтобы открыть его историю операций с местным временем. После завершения используйте кнопку «История» в карточке сеанса.</p>
-<p>Над головой виден последний доступный комментарий агента, план или поручение. В карточке рядом со словом «Агент» указано время сообщения. Более длинные отрывки доступны в истории локального офиса. Если известен только запуск тестов, сценарий не указан. Нажмите на персонажа, чтобы увидеть исходную формулировку и действие с файлами. «Последнее» отмечает предыдущую операцию. Название команды не подтверждает её успех. Zzzz… означает ожидание. Уход на кухню обозначает недавнее завершение или остановку. Телефон, сон и движения — условные анимации. Если в проекте нет видимых задач, свет в рабочей зоне гаснет. При ожидании он остаётся включённым. Фильтры журнала на свет не влияют.</p>
-<p>Снимок обновляется отдельно от истории. При отсутствии новых событий проверьте доступ к ~/.codex/sessions. Признак PIPELINE фиксирует запрос. Основной агент не занимает место Orchestrator автоматически. Остановка не означает PASS. Старт со слов роли отмечен как отчёт. Встречи показывают явные передачи из отчётов. Отчёты и CLI приходят от подключённого клиента без независимой проверки.</p><p>Показаны до 1000 последних событий за 7 дней. Время местное. Нажмите на роль для фильтра журнала.</p></details>
+<details><summary data-ru="Как читать офис">How to read the office</summary><p data-ru="Codex подтверждает работу через локальный сервер, когда он доступен. «Недавний сигнал» означает запись в журнале за последние 3 минуты без отметки завершения. Хуки показывают старты без остановки до 15 минут. Основной чат без подтверждённой роли подписан Product owner. Если связь со сборщиком пропала, места освобождаются. Отсутствие событий не доказывает простой.">When available, the local Codex server confirms activity. Recent activity means a log entry in the past three minutes without a completion marker. Hooks show starts without a stop for up to 15 minutes. A main chat with no explicit role appears as Product owner. Losing the collector connection clears the desks. A quiet log does not prove that work stopped.</p><p data-ru="Офис даёт каждому агенту вымышленное имя на время сеанса. У тёзок появляются инициалы. Нажмите на стрелку, чтобы открыть чат двух агентов. После исчезновения стрелки используйте кнопку «Переписка» под картой. Переключатель RU / EN меняет язык агентов и сообщений. Для перевода живой переписки нужен локальный переводчик. Нажмите на участника, чтобы увидеть его ID, собеседников, текст и статус отправки в локальной истории. Подтверждение отправки не означает прочтение. Номер у персонажа связывает его с задачей в подсказке и строкой в журнале. Нажмите на персонажа или подпись, чтобы открыть его историю операций с местным временем. После завершения используйте кнопку «История» в карточке сеанса.">Agents have fictional session names. Initials distinguish namesakes. Click an arrow or a conversation under the map to open a two-person chat. Messages keep their original language unless you enable local translation. Sent messages may be unread. Click a person or their label for details and local timestamps. Numbers match people to tasks and activity entries. Open History after they leave.</p>
+<p data-ru="Над головой виден последний доступный комментарий агента, план или поручение. В карточке рядом со словом «Агент» указано время сообщения. Более длинные отрывки доступны в истории локального офиса. Если известен только запуск тестов, сценарий не указан. Нажмите на персонажа, чтобы увидеть исходную формулировку и действие с файлами. «Последнее» отмечает предыдущую операцию. Название команды не подтверждает её успех. Zzzz… означает ожидание. Уход на кухню обозначает недавнее завершение или остановку. Телефон, сон и движения — условные анимации. Если в проекте нет видимых задач, свет в рабочей зоне гаснет. При ожидании он остаётся включённым. Фильтры журнала на свет не влияют.">Balloons show the latest available comment, plan or assignment. History may contain a longer excerpt. A test command alone cannot identify the scenario or confirm success. Latest marks an earlier action. Zzzz indicates waiting. A kitchen visit follows a recent stop or completion. Movement, sleep and phone use are illustrations. Lights stay on during waits and turn off when no tasks are visible, independently of log filters.</p>
+<p data-ru="Снимок обновляется отдельно от истории. При отсутствии новых событий проверьте доступ к ~/.codex/sessions. Признак PIPELINE фиксирует запрос. Основной агент не занимает место Orchestrator автоматически. Остановка не означает PASS. Старт со слов роли отмечен как отчёт. Встречи показывают явные передачи из отчётов. Отчёты и CLI приходят от подключённого клиента без независимой проверки.">Snapshots and history refresh separately. If events stop, check access to ~/.codex/sessions. PIPELINE marks a request. The main agent needs an explicit role to occupy the Orchestrator desk. A stop does not imply a pass. Meetings depict reported handoffs. Reports and CLI events are supplied by the connected client without independent verification.</p><p data-ru="Показаны до 1000 последних событий за 7 дней. Время местное. Нажмите на роль для фильтра журнала.">The log contains up to 1,000 events from the past seven days in local time. Click a role to filter it.</p></details>
 </aside></div>
 </main>
-<dialog id="modal" aria-labelledby="modalTitle"><div class="row"><h2 id="modalTitle"></h2><button id="close" aria-label="Закрыть">✕</button></div><div id="contents"></div></dialog>
+<dialog id="modal" aria-labelledby="modalTitle"><div class="row"><h2 id="modalTitle"></h2><button id="close" aria-label="Close" data-ru-aria-label="Закрыть" data-en-aria-label="Close">✕</button></div><div id="contents"></div></dialog>
 <div id="toast" role="status" hidden></div></body></html>

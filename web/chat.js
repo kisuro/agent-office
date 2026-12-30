@@ -205,6 +205,7 @@ async function translateNext(){
 }
 function changeLanguage(){
  en=!en;
+ syncLanguage();
  try{localStorage.setItem('ao-agent-language',en?'en':'ru')}catch{}
  queueText.clear();translationRevision++;
  if(translateLive&&!demo)enableTranslation();else render();
@@ -241,6 +242,6 @@ const labels={
 'Сообщение агента':'Agent message','Правки применены':'Changes applied','Поиск в коде':'Code search','Правки':'Edits','Тесты':'Tests','Чтение':'Read','Проверка правок':'Review changes','Изменение файла':'File edit','Команда':'Command','Результат инструмента':'Tool result','Действие в браузере':'Browser action','Проверка изменений':'Check changes','План':'Plan','Действие':'Action','Последнее действие':'Last action','Поручение':'Assignment','Агент':'Agent','План команды':'Team plan','Начало шага':'Turn started','Шаг завершён':'Turn completed','Шаг прерван':'Turn interrupted','Запуск тестов':'Test run','Запускаю тесты':'Running tests','В работе':'Working','Старт агента':'Agent started','Проверка кода':'Code review'};
 function agentCopy(text){
  if(!text||!en)return text;
- const [first,...rest]=text.split(' · ');
+ const [first,...rest]=text.replace(/ и др\.$/,' and more').split(' · ');
  return [first,...rest].map(v=>Object.hasOwn(labels,v)?labels[v]:v.replace(/^строки /,'lines ').replace(/^Запуск /,'Running ')).join(' · ')
 }

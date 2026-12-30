@@ -6,7 +6,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 tmp=tempfile.TemporaryDirectory(prefix='office test ')
 HOME=Path(tmp.name).resolve()
-os.environ.update(HOME=str(HOME),CODEX_HOME=str(HOME/'codex'),OFFICE_DATA=str(HOME/'server'))
+os.environ.update(USERPROFILE=str(HOME),HOME=str(HOME),CODEX_HOME=str(HOME/'codex'),OFFICE_DATA=str(HOME/'server'))
 for k in ('OFFICE_ORIGIN','OPENAI_CLIENT_ID','OFFICE_CONTAINER'):os.environ.pop(k,None)
 with socket.socket() as sock:
     sock.bind(('127.0.0.1',0))

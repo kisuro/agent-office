@@ -682,10 +682,10 @@ class Files(unittest.TestCase):
         with socket.socket() as s:
             s.bind(('127.0.0.1',0))
             port=str(s.getsockname()[1])
-        env={'PATH':os.environ['PATH'],'HOME':str(self.root),'CODEX_HOME':str(self.home),'PORT':port}
+        env={**{k:os.environ[k] for k in ('SystemRoot','TEMP','TMP') if k in os.environ},'PYTHONUTF8':'1','USERPROFILE':str(self.root),'PATH':os.environ['PATH'],'HOME':str(self.root),'CODEX_HOME':str(self.home),'PORT':port}
         running=[]
         def launch():
-            proc=subprocess.Popen([sys.executable,'server.py','--headless'],cwd=ROOT,env=env,stdout=subprocess.PIPE,text=True)
+            proc=subprocess.Popen([sys.executable,'server.py','--headless'],cwd=ROOT,env=env,stdout=subprocess.PIPE,text=True,encoding='utf-8')
             running.append(proc)
             self.addCleanup(stop,proc)
             proc.stdout.readline()

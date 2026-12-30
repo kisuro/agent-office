@@ -23,9 +23,17 @@ class Skip(Exception):
     """Only these public, constant messages are shown to the user."""
 
 
+def launch(argv):
+    # Windows execv does not quote arguments or keep the parent console attached.
+    if os.name == 'nt':
+        raise SystemExit(subprocess.call(argv))
+    os.execv(argv[0], argv)
+
+
 def git(root, *args, timeout=15):
-    env = dict(os.environ, GIT_TERMINAL_PROMPT='0', GIT_ASKPASS='/usr/bin/false',
+    env = dict(os.environ, GIT_TERMINAL_PROMPT='0', GCM_INTERACTIVE='Never',
                GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=10')
+    env['GIT_ASKPASS'] = 'false' if os.name == 'nt' else '/usr/bin/false'
     result = subprocess.run(['git', '-c', 'core.hooksPath=/dev/null', *args], cwd=root,
                             stdin=subprocess.DEVNULL, capture_output=True, env=env, timeout=timeout)
     if result.returncode:
@@ -77,7 +85,7 @@ def preflight(root, target, prepare):
                 subprocess.run([node, '--check', script], cwd=stage, check=True, timeout=15,
                                stdin=subprocess.DEVNULL, capture_output=True)
         py = prepare(stage)
-        env = dict(os.environ, HOME=tmp, OFFICE_DATA=str(folder/'db'), CODEX_HOME=str(folder/'codex'))
+        env = dict(os.environ, HOME=tmp, USERPROFILE=tmp, OFFICE_DATA=str(folder/'db'), CODEX_HOME=str(folder/'codex'))
         # No contact with Codex, production databases or a second HTTP listener.
         subprocess.run([py, '-c', 'import server, bridge, updater; assert server.app'],
                        cwd=stage, env=env, check=True, timeout=25,
@@ -189,4 +197,4 @@ def supervise(root, args, expected, prepare):
     print('Agent Office · установлено обновление', target[:8], flush=True)
     # Reload the supervisor too. Do not reopen the browser or repeat the hook repair wizard.
     next_args = [arg for arg in args if arg not in ('--repair', '--auto-update', '--headless', '--private')]
-    os.execv(sys.executable, [sys.executable, str(root/'start.py'), '--headless', *next_args])
+    launch([sys.executable, str(root/'start.py'), '--headless', *next_args])

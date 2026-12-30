@@ -2,7 +2,10 @@
 from pathlib import Path
 import os, subprocess, sys, venv
 if sys.version_info < (3,11):
-    sys.exit('Требуется Python 3.11 или новее. https://www.python.org/downloads/macos/')
+    sys.exit('Python 3.11+ required. https://www.python.org/downloads/')
+if os.name == 'nt':
+    os.environ.setdefault('PYTHONUTF8', '1')
+    sys.stdout.reconfigure(errors='replace')
 if '--private' in sys.argv:
     import shutil,json,re
     cli=shutil.which('tailscale') or '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
@@ -12,9 +15,9 @@ if '--private' in sys.argv:
         if info.get('BackendState')!='Running' or not re.fullmatch(r'[A-Za-z0-9.-]+\.ts\.net',domain):
             raise ValueError()
     except Exception:
-        sys.exit('Проверьте Tailscale на Mac или задайте OFFICE_ORIGIN вручную.')
+        sys.exit('Check Tailscale or set OFFICE_ORIGIN manually.')
     os.environ['OFFICE_ORIGIN']='https://'+domain
-    print('Для частного доступа через Tailscale выполните в отдельном Терминале:',flush=True)
+    print('Run this in another terminal for private access via Tailscale',flush=True)
     print(cli,'serve',os.environ.get('PORT','8787'),flush=True)
 here=Path(__file__).resolve().parent
 def prepare(source):
@@ -28,9 +31,9 @@ def prepare(source):
     if stamp.exists() and stamp.read_bytes() != contents:
         env = env/'releases'/hashlib.sha256(contents).hexdigest()[:16]
         stamp = env/'installed.txt'
-    py = env/'bin/python'
+    py = env/('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
     if not py.exists() or not stamp.exists() or stamp.read_bytes() != contents:
-        print('Подготовка локального окружения .venv и зависимостей из requirements.txt…', flush=True)
+        print('Setting up the local Python environment and dependencies...', flush=True)
         venv.create(env, with_pip=True)
         subprocess.run([py, '-m', 'pip', 'install', '-r', req], check=True, timeout=300)
         stamp.write_bytes(contents)
@@ -45,4 +48,4 @@ try:
 except updater.Skip as error:
     sys.exit(str(error))
 py = prepare(here)
-os.execv(py, [str(py), str(here/'server.py'), *sys.argv[1:]])
+updater.launch([str(py), str(here/'server.py'), *sys.argv[1:]])

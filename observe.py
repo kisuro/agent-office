@@ -33,10 +33,22 @@ def role_index(profile):
         return NAMES.index(mapped) if mapped in NAMES else -1
     except (OSError,ValueError,RecursionError):return -1
 
-def project_for(cwd, projects):
-    if not isinstance(cwd,str) or not cwd.startswith('/'):
+def local_path(value):
+    """Treat log paths as untrusted. Do not follow Windows network/device paths."""
+    if not isinstance(value,str) or not value or chr(0) in value:
         return None
-    d=Path(cwd).resolve()
+    if os.name=='nt':
+        value=value.replace('/',chr(92)).removeprefix('\\\\?\\')
+        if not re.match(r'^[A-Za-z]:\\',value) or ':' in value[2:]:
+            return None
+    path=Path(value)
+    return path if path.is_absolute() else None
+
+def project_for(cwd, projects):
+    path=local_path(cwd)
+    if path is None:
+        return None
+    d=path.resolve()
     for folder in (d,*d.parents):
         for name,root in projects.items():
             if folder==Path(root):
@@ -44,13 +56,13 @@ def project_for(cwd, projects):
         # Worktrees created outside a project root share its .git/worktrees directory.
         marker=folder/'.git'
         if marker.is_file() and not marker.is_symlink() and marker.stat().st_size<4096:
-            line=marker.read_text().strip()
+            line=marker.read_text(encoding='utf-8').strip()
             if line.startswith('gitdir: '):
                 g=(folder/line[8:]).resolve()
                 for name,root in projects.items():
                     if g.parent==(Path(root)/'.git/worktrees').resolve() and g.is_dir():
                         back=g/'gitdir'
-                        if back.is_file() and back.stat().st_size<4096 and (g/back.read_text().strip()).resolve()==marker:
+                        if back.is_file() and back.stat().st_size<4096 and (g/back.read_text(encoding='utf-8').strip()).resolve()==marker:
                             return name
             return None
         if marker.is_dir():

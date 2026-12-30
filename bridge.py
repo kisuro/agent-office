@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Agent Office for Mac. Python 3.11+. Run with --help. No package installation required."""
+"""Agent Office desktop. Python 3.11+. Run with --help. No package installation required."""
 import argparse
 import contextlib
 import hashlib
@@ -50,10 +50,27 @@ def prepare():
     if state.is_symlink():
         raise ValueError('Недопустимый путь папки состояния.')
     state.mkdir(parents=True,exist_ok=True,mode=0o700)
-    if state.stat().st_uid!=os.getuid() or state.stat().st_mode & 0o077:
+    if os.name=='nt':
+        if getattr(state.stat(follow_symlinks=False),'st_file_attributes',0) & 0x400:
+            raise ValueError('Unsafe state directory')
+    elif state.stat().st_uid!=os.getuid() or state.stat().st_mode & 0o077:
         raise ValueError('Папка состояния должна быть доступна только владельцу.')
     if any((state/z).is_symlink() for z in ('queue.sqlite3','settings.json','observe.py','account.json')):
         raise ValueError('Символическая ссылка в папке состояния.')
+
+def picker_available():
+    if sys.platform=='darwin':return True
+    if os.name!='nt' and not os.getenv('DISPLAY'):return False
+    import importlib.util
+    return importlib.util.find_spec('tkinter') is not None
+
+def hook_command():
+    args=[sys.executable,'-I','-B',str(agent)]
+    if os.name=='nt':
+        if any(c in path for path in args for c in '%!&|<>^()'):
+            raise ValueError('Unsupported shell characters in hook path. Use session logs.')
+        return subprocess.list2cmdline(args)
+    return shlex.join(args)
 
 def chooser(name):
     if sys.platform=='darwin':
@@ -62,6 +79,18 @@ def chooser(name):
         if x.returncode==0:
             return x.stdout.strip()
         raise ValueError('Выбор папки отменён. Изменений нет.')
+    if picker_available():
+        # Keep Tk on the main thread of its own process, outside the server.
+        script=("import tkinter as tk;from tkinter import filedialog;"
+                "r=tk.Tk();r.withdraw();r.attributes('-topmost',True);"
+                "print(filedialog.askdirectory(parent=r,mustexist=True,title='Agent Office'));r.destroy()")
+        try:
+            result=subprocess.run([sys.executable,'-I','-X','utf8','-c',script],capture_output=True,
+                                  encoding='utf-8',timeout=270)
+        except subprocess.TimeoutExpired as exc:raise ValueError('Selection timed out') from exc
+        folder=result.stdout.rstrip('\r\n')
+        if result.returncode or lib.local_path(folder) is None:raise ValueError('No folder selected')
+        return folder
     return input('Полный путь к '+name+': ').strip()
 
 def config_edit(command,previous,remove):
@@ -110,14 +139,14 @@ def install(a):
         if not re.fullmatch(r'(https://[a-zA-Z0-9.-]+(:[0-9]+)?|http://127\.0\.0\.1:[0-9]+)',url) or not re.fullmatch(r'[A-Za-z0-9_-]{43}',code):
             raise ValueError('Проверьте код подключения')
         root=Path(a.folder or chooser('проекта')).expanduser().resolve(strict=True)
-        if not root.is_dir() or root in (Path.home(),Path('/')):raise ValueError('Выберите отдельную папку проекта')
-        if agent.exists() and (not old.get('command') or agent.read_text()!=OBSERVER):
+        if not root.is_dir() or root in (Path.home(),root.parent):raise ValueError('Выберите отдельную папку проекта')
+        if agent.exists() and (not old.get('command') or not known_observer()):
             raise ValueError('Другая версия observe.py. Сначала отключите прежнюю установку.')
         print('Сервер:',url,'\nПапка:',root)
         print('Другие привязки этой папки будут сняты. Новый ключ заменит предыдущий ключ проекта.')
         print('В очередь попадут время, тип события, псевдонимы, роль, признак PIPELINE и номер задачи. Текст и код не передаются.')
-    command=shlex.join([sys.executable,'-I','-B',str(agent)])
-    if old.get('command') and agent.exists() and agent.read_text()==OBSERVER:
+    command=hook_command()
+    if old.get('command') and agent.exists() and agent.read_text(encoding='utf-8')==OBSERVER:
         command=old['command']
     updates=[] if remove and not old.get('command') else hookconfig.changes(hooks,command,old.get('command'),remove,config_edit)
     print('Изменения:',[str(x[0]) for x in updates],'\nКоманда:',command,'\nСобытия:',', '.join(lib.EVENTS))
@@ -128,7 +157,7 @@ def install(a):
         pid=rec['id']
         if not re.fullmatch('[a-f0-9]{20}',pid) or not re.fullmatch('[a-zA-Z0-9_-]{43}',rec['token']):raise ValueError('Неверный ответ')
         pid=lib.anon(url)+'-'+pid
-        projects={p:v for p,v in old['projects'].items() if v['root']!=str(root) and p!=pid}
+        projects={p:v for p,v in old['projects'].items() if Path(v['root'])!=root and p!=pid}
         projects[pid]={'name':rec['name'],'url':url,'root':str(root),'key':rec['token']}
     else:projects={}
     hooks.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
@@ -141,18 +170,18 @@ def install(a):
     safe_write(settings,packed(dict(projects=projects,command=None if remove else command,codex_home=str(hooks.parent))))
     if remove:
         (state/'account.json').unlink(missing_ok=True)
-        if agent.exists() and agent.read_text()==OBSERVER:agent.unlink()
+        if agent.exists() and known_observer():agent.unlink()
         print('Сбор отключён. Отзовите ключи в офисе.');return
     print('Проект:',rec['name'],'·',pid,'\nПроверьте доверие в Codex → Settings → Hooks. Для удалённого сервера запустите python3 bridge.py run.')
 def link_account(project=None,folder=None):
     account=state/'account.json'
     if not project:
-        value=getpass.getpass('Код Mac из профиля офиса (ввод скрыт): ').strip()
+        value=getpass.getpass('Код компьютера из профиля офиса (ввод скрыт): ').strip()
         url,_,code=value.partition('#mac-')
         if not re.fullmatch(r'(https://[a-zA-Z0-9.-]+(:[0-9]+)?|http://127\.0\.0\.1:[0-9]+)',url) or not re.fullmatch(r'[A-Za-z0-9_-]{43}',code):
-            raise ValueError('Нужен код Mac из профиля')
-        print('Сервер:',url,'· этот Mac сможет привязывать свободные проекты аккаунта.')
-        if account.exists():print('Заменится сохранённая привязка аккаунта на этом Mac.')
+            raise ValueError('Нужен код компьютера из профиля')
+        print('Сервер:',url,'· этот компьютер сможет привязывать свободные проекты аккаунта.')
+        if account.exists():print('Заменится сохранённая привязка аккаунта на этом компьютере.')
         if input('Продолжить? [y/N] ').strip().lower() not in ('y','yes','да'):return
         key=post(url+'/device/exchange',code,{})['token']
         safe_write(account,packed(dict(url=url,key=key)))
@@ -168,8 +197,8 @@ def link_account(project=None,folder=None):
         elif len(matches)==1:root=matches[0]
         elif project:root=Path(chooser('проекта')).expanduser().resolve(strict=True)
         else:continue
-        if not root.is_dir() or root in (Path.home(),Path('/')):raise ValueError('Нужна папка проекта')
-        if any(v['root']==str(root) and ref!=lib.anon(url)+'-'+p['id'] for ref,v in current()['projects'].items()):
+        if not root.is_dir() or root in (Path.home(),root.parent):raise ValueError('Нужна папка проекта')
+        if any(Path(v['root'])==root and ref!=lib.anon(url)+'-'+p['id'] for ref,v in current()['projects'].items()):
             print('Папка уже связана. Проверьте bridge.py list и при необходимости используйте forget.');continue
         print(root,'→',url,p['name'],'· отправлять метаданные сессий и события')
         if input('Привязать? [y/N] ').strip().lower() not in ('y','yes','да'):continue
@@ -193,20 +222,26 @@ def hook_status():
         return 'configured'
     except (ValueError,OSError,AttributeError,TypeError):return 'missing'
 
+def known_observer():
+    # Allow upgrading only the exact previously shipped observer.
+    if agent.is_symlink():return False
+    text=agent.read_text(encoding='utf-8')
+    return text==OBSERVER or hashlib.sha256(text.encode()).hexdigest()=='bea3c329adb16750557b917944a877874cd9eca4d25ccdd0c5c7d6f9799e2e34'
+
 def repair():
     conf=current()
     if not conf.get('projects'):print('Нет подключённых папок.');return
     if conf.get('codex_home')!=str(hooks.parent):raise ValueError('Проверьте CODEX_HOME')
-    if agent.exists() and agent.read_text()!=OBSERVER:raise ValueError('Проверьте локальный observe.py')
-    cmd=conf.get('command') or shlex.join([sys.executable,'-I','-B',str(agent)])
+    if agent.exists() and not known_observer():raise ValueError('Проверьте локальный observe.py')
+    cmd=conf.get('command') or hook_command()
     changes=hookconfig.changes(hooks,cmd,conf.get('command'),False,config_edit)
-    if not changes and agent.exists():
+    if not changes and agent.exists() and agent.read_text(encoding='utf-8')==OBSERVER:
         print('Хуки офиса уже добавлены. При двух источниках сторонние команды нужно проверить отдельно.');return
     print('Будут настроены только обработчики Agent Office с резервной копией. Команда:',cmd)
     for path,_,new in changes:print('Обновить' if new else 'Убрать пустой файл после переноса',path)
     if input('Продолжить? [y/N] ').strip().lower() not in ('да','y','yes'):return
     hooks.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
-    if not agent.exists():safe_write(agent,OBSERVER.encode())
+    safe_write(agent,OBSERVER.encode())
     hookconfig.apply(changes,state,safe_write)
     conf['command']=cmd
     safe_write(settings,packed(conf))
@@ -217,7 +252,7 @@ def local_link(url,pid,name,root,key,account=False):
     conf=current()
     if conf.get('codex_home',str(hooks.parent))!=str(hooks.parent):raise ValueError('Проверьте CODEX_HOME')
     ref=lib.anon(url)+'-'+pid
-    if any(v['root']==str(root) and p!=ref for p,v in conf['projects'].items()):
+    if any(Path(v['root'])==root and p!=ref for p,v in conf['projects'].items()):
         raise ValueError('Эта папка уже связана с другим проектом.')
     if ref in conf['projects']:
         with contextlib.closing(lib.database(state)) as db,db:
@@ -309,7 +344,7 @@ def stream(project):
         except (ValueError,TypeError,sqlite3.Error,RecursionError):pass
 def main():
     os.umask(0o077)
-    ap=argparse.ArgumentParser(description='Agent Office · подключение Mac')
+    ap=argparse.ArgumentParser(description='Agent Office · подключение компьютера')
     sub=ap.add_subparsers(dest='action',required=True)
     sub.add_parser('connect').add_argument('--folder')
     sub.add_parser('account')

@@ -101,3 +101,4 @@ dialog.chatWindow{max-width:min(560px,95vw);padding:20px}
 .pickProject p{margin:4px 0}
 .pickProject select,.pickProject input{width:100%;min-width:0}
 .pickProject details input{margin:10px 0}
+#signinLanguage{margin-left:auto;border:1px solid #625d55}

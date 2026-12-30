@@ -73,8 +73,8 @@ def project_for(cwd,roots):
     # A Finder path and Codex cwd can spell the same Git root differently on macOS.
     # Require filesystem identity, never match repositories just by name or by case.
     pid=observe.project_for(cwd,roots)
-    if pid or not isinstance(cwd,str) or not cwd.startswith('/'):return pid
-    path=Path(cwd).resolve()
+    if pid or observe.local_path(cwd) is None:return pid
+    path=observe.local_path(cwd).resolve()
     for folder in (path,*path.parents):
         for key,root in roots.items():
             try:
@@ -156,12 +156,13 @@ def folders(home):
         except (OSError,ValueError,RecursionError):pass
     out=[]
     for path in paths:
-        if not isinstance(path,str) or not path.startswith('/'):continue
+        path=observe.local_path(path)
+        if path is None:continue
         try:
             root=Path(path).resolve(strict=True)
-            if not root.is_dir() or root in (Path('/'),Path.home()) or root==home or home in root.parents:continue
+            if not root.is_dir() or root in (root.parent,Path.home()) or root==home or home in root.parents:continue
             root=next((x for x in (root,*root.parents) if (x/'.git').is_dir()),root)
-            if root in (Path('/'),Path.home()) or root in out:continue
+            if root in (root.parent,Path.home()) or root in out:continue
             out.append(root)
         except (OSError,RuntimeError,ValueError):pass
     return out[:64]
@@ -582,7 +583,7 @@ class Scanner:
             self.connected=False
             sock=self.home/'app-server-control/app-server-control.sock'
             try:
-                if sock.is_socket() and not sock.is_symlink() and sock.stat().st_uid==os.getuid():
+                if os.name!='nt' and sock.is_socket() and not sock.is_symlink() and sock.stat().st_uid==os.getuid():
                     for thread in rpc_threads(sock):
                         pid=project_for(thread.get('cwd'),roots)
                         if not pid:continue

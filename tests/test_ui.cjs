@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const ui=fs.readFileSync(__dirname+'/../web/app.js','utf8');
-const env=vm.createContext({});
+const env=vm.createContext({localStorage:{getItem:()=> 'ru'}});
 vm.runInContext(ui.split('// UI')[0],env);
 const start={source:'mac',stamp:100,role:5,actor:'R',session:'S',event:'SubagentStart',turn:'T'};
 const qa={...start,role:6,actor:'Q'};

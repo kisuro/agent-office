@@ -1,19 +1,23 @@
 'use strict';
 const roles=['Orchestrator','Analysis / Plan','Writer','Designer','Developer','Reviewer','QA','Release'];
-const sources={mac:'Codex',report:'Отчёт',stream:'CLI'};
-const descriptions={SessionStart:'Начало сеанса',UserPromptSubmit:'Запрос отправлен',Stop:'Сигнал остановки',SessionEnd:'Сеанс закрыт',Interrupt:'Прерывание',SubagentStart:'Старт',SubagentStop:'Сигнал остановки','thread.started':'Новый поток','turn.started':'Начало шага','turn.completed':'Шаг завершён','turn.failed':'Ошибка шага','item.started':'Начало действия','item.completed':'Действие завершено',error:'Ошибка',start:'В работе',done:'Завершено',waiting:'Ожидание',pass:'PASS',fail:'FAIL',fix:'Исправления →',handoff:'Передача →'};
-const demoSteps=[
- ['plan','План и критерии приёмки',[0,1]],['prep','Тексты и макет',[1,2,3]],['design','Передача в разработку',[2,3,4]],
- ['alone','Четыре разработчика за одним столом',[4]],['review','Review и QA параллельно',[4,5,6]],['wait','Review готов · ждём QA',[0,5,6]],
- ['issue','QA обнаружил ошибку',[0,6]],['fix','Возврат на исправление',[0,4]],['alone','Вторая версия',[4]],
- ['review','Повторные Review и QA',[4,5,6]],['reports','Обе проверки пройдены',[0,5,6]],['release','Передача в Release',[0,7]],
- ['alone','Релиз завершён · перерыв на кухне',[]]];
+let sources,descriptions,demoSteps;
+function localizeEvents(){
+sources={mac:'Codex',report:tr('Отчёт','Report'),stream:'CLI'};
+descriptions={SessionStart:tr('Начало сеанса','Session started'),UserPromptSubmit:tr('Запрос отправлен','Request sent'),Stop:tr('Сигнал остановки','Stop signal'),SessionEnd:tr('Сеанс закрыт','Session closed'),Interrupt:tr('Прерывание','Interrupted'),SubagentStart:tr('Старт','Start'),SubagentStop:tr('Сигнал остановки','Stop signal'),'thread.started':tr('Новый поток','New thread'),'turn.started':tr('Начало шага','Turn started'),'turn.completed':tr('Шаг завершён','Turn completed'),'turn.failed':tr('Ошибка шага','Turn failed'),'item.started':tr('Начало действия','Action started'),'item.completed':tr('Действие завершено','Action completed'),error:tr('Ошибка','Error'),start:tr('В работе','Working'),done:tr('Завершено','Completed'),waiting:tr('Ожидание','Waiting'),pass:'PASS',fail:'FAIL',fix:tr('Исправления →','Fixes →'),handoff:tr('Передача →','Handoff →')};
+demoSteps=[
+ ['plan',tr('План и критерии приёмки','Plan and acceptance criteria'),[0,1]],['prep',tr('Тексты и макет','Copy and design'),[1,2,3]],['design',tr('Передача в разработку','Handoff to development'),[2,3,4]],
+ ['alone',tr('Четыре разработчика за одним столом','Four developers sharing one desk'),[4]],['review',tr('Review и QA параллельно','Parallel review and QA'),[4,5,6]],['wait',tr('Review готов · ждём QA','Review complete · waiting for QA'),[0,5,6]],
+ ['issue',tr('QA обнаружил ошибку','QA found a bug'),[0,6]],['fix',tr('Возврат на исправление','Returned for fixes'),[0,4]],['alone',tr('Вторая версия','Second version'),[4]],
+ ['review',tr('Повторные Review и QA','Review and QA rerun'),[4,5,6]],['reports',tr('Обе проверки пройдены','Both checks passed'),[0,5,6]],['release',tr('Передача в Release','Handoff to Release'),[0,7]],
+ ['alone',tr('Релиз завершён · перерыв на кухне','Release complete · kitchen break'),[]]];
+}
 const actions={test:'Тесты',build:'Сборка',read:'Чтение файлов',diff:'Проверка изменений',plan:'План',command:'Команда',result:'Получен результат',edit:'Изменение файлов',tool:'Инструмент',search:'Поиск',agents:'Ожидание агентов',message:'Ответ',request:'Получен запрос',approval:'Запрос разрешения',input:'Запрос ответа',delegate:'Делегирование',stopped:'Прервано',done:'Шаг завершён',work:'Обработка'};
 const statuses={active:'В работе',approval:'Ждёт разрешения',input:'Ждёт ответа',idle:'Нет активного шага',systemError:'Ошибка сеанса',recent:'Недавний сигнал',uncertain:'Нет свежих данных'};
 const taskNames={command:'Выполняет команду',result:'Получен результат',edit:'Правит файлы',tool:'Вызов инструмента',search:'Ищет информацию',message:'Готовит ответ',request:'Читает запрос',delegate:'Передаёт задачу',work:'Обрабатывает задачу',read:'Изучает файлы',test:'Запускает тесты',build:'Собирает проект',diff:'Проверяет изменения',plan:'Обновляет план'};
-let en=false;
-try{en=localStorage.getItem('ao-agent-language')==='en'}catch{}
+let en=true;
+try{en=localStorage.getItem('ao-agent-language')!=='ru'}catch{}
 const tr=(ru,eng)=>en?eng:ru;
+localizeEvents();
 const englishNames=('Michael Anna Alex Lisa Mark Dasha Luca Eva David Karina Daniel Mila Nick Vera Tom Lena '+
  'Eric Nina Leo Alice Jack Sasha Sam Inna Ivan Elena James Marina Roman Emma Ben Olga '+
  'Adam Kira Edward Sofia Andrew Lina Victor Julia Max Yana Peter Nadia Oscar Clara Martin Diana '+
@@ -138,7 +142,7 @@ function describe(e,members){
  }
  if(e.progressAt){
   const comment=details.find(([source])=>source==='Агент');
-  if(comment)comment[0]+=' · '+new Date(e.progressAt*1000).toLocaleTimeString('ru-RU',{hour12:false})
+  if(comment)comment[0]+=' · '+new Date(e.progressAt*1000).toLocaleTimeString((en?'en-GB':'ru-RU'),{hour12:false})
  }
  if(e.activity)details.push([e.previous?'Последнее действие':'Действие',e.activity]);
  for(const row of details){
@@ -193,8 +197,8 @@ function overlays(active,sessionRows,reports,rows,links,now,connected){
    if(!['handoff','fix'].includes(kind))continue;
    const report=rows.find(e=>e.source==='report'&&e.stamp===stamp&&e.role===a&&e.target===b&&e.event===kind);
    const ref={source:'report',ticket:report?.ticket,session:report?.session};
-   if(!notes[a].length)notes[a].push({...ref,text:kind==='fix'?'Возврат на доработку':'Передаёт задачу'});
-   if(!notes[b].length)notes[b].push({...ref,text:kind==='fix'?'Получает замечания':'Получает задачу'})
+   if(!notes[a].length)notes[a].push({...ref,text:kind==='fix'?tr('Возврат на доработку','Returning for fixes'):tr('Передаёт задачу','Handing off work')});
+   if(!notes[b].length)notes[b].push({...ref,text:kind==='fix'?tr('Получает замечания','Receiving feedback'):tr('Получает задачу','Receiving work')})
  }
  // The snapshot is sorted by latest activity. Keep seat assignments stable across polls.
  for(const group of notes)group.sort((a,b)=>Number(!!b.waiting)-Number(!!a.waiting)||String(a.id).localeCompare(String(b.id)));
@@ -345,13 +349,47 @@ function checkBuild(build){
  }catch{}
  reloading=true;location.reload()
 }
+const systemMessages={
+ "Проверьте данные": "Check the entered values.",
+ "Название до 48 знаков без спецсимволов": "Use up to 48 characters without special symbols.",
+ "Проект с таким именем уже есть": "A project with this name already exists.",
+ "Войдите в офис": "Sign in to your office.",
+ "Проект не найден": "Project not found.",
+ "Слишком много попыток. Подождите минуту.": "Too many attempts. Wait a minute.",
+ "Логин 3–48 знаков латиницей. Пароль от 12 до 256 знаков.": "Use 3–48 ASCII letters, numbers, dots, underscores or hyphens and a password of 12–256 characters.",
+ "Приглашение истекло или использовано": "The invitation expired or has already been used.",
+ "Логин занят": "Username already taken.",
+ "Проверьте логин и пароль": "Check your username and password.",
+ "Проверьте настройки OpenAI": "Check your OpenAI settings.",
+ "Привязка изменилась. Обновите страницу и проверьте папку.": "The connection changed. Refresh and check the folder.",
+ "Папка не выбрана.": "No folder selected.",
+ "Выберите папку проекта": "Select a project folder.",
+ "Не удалось найти выбранную папку. Обновите список.": "Folder not found. Refresh the list.",
+ "Выберите исходники проекта. Для самого офиса создайте вкладку вручную.": "Select the project source folder. To monitor Agent Office itself, create a tab manually.",
+ "Папка уже подключена или недоступна.": "Folder already connected or unavailable.",
+ "Проверьте, что папка свободна и доступна для подключения.": "Check that the folder is accessible and not linked elsewhere.",
+ "Сначала отключите прежний компьютер в профиле": "Disconnect the previous computer in your profile first.",
+ "Код недействителен": "Invalid code.",
+ "Local translation unavailable": "Local translation unavailable",
+ "Автообновление выключено.": "Automatic updates are off.",
+ "Автообновление включено · проверка main каждую минуту.": "Automatic updates enabled · checking main every minute.",
+ "Обновление на паузе. В папке AgentOffice есть локальные изменения.": "Updates paused. Local changes detected.",
+ "Обновление на паузе. Нужна ветка main без расхождений с GitHub.": "Updates paused. Switch to a main branch that has not diverged from GitHub.",
+ "Обновление на паузе. Проверьте адрес origin и доступ к GitHub.": "Updates paused. Check origin and GitHub access.",
+ "Новая версия не прошла проверку. Текущий офис продолжает работать.": "Update validation failed. The current version is still running."
+};
+function systemMessage(text){
+ if(!en||!text)return text;
+ if(Object.hasOwn(systemMessages,text))return systemMessages[text];
+ return text.replace(/^Проверяю новую версию /,'Checking version ')
+}
 async function api(url,body){
  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),body?.folder==='finder'?300000:url==='/api/local/translate'?55000:15000);
  try{
  const r=await fetch(url,{cache:'no-store',signal:ctrl.signal,...(body===undefined?{}:{method:'POST',headers:{'X-Office':'1','Content-Type':'application/json'},body:JSON.stringify(body)})});
- if(r.status===401){location.replace('/');throw Error('Сеанс истёк')}
+ if(r.status===401){location.replace('/');throw Error(tr('Сеанс истёк','Session expired'))}
  if(r.ok)checkBuild(r.headers?.get('X-Office-Build'));
- const data=await r.json();if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:'Не удалось выполнить запрос');
+ const data=await r.json();if(!r.ok)throw Error(typeof data.detail==='string'?systemMessage(data.detail):tr('Не удалось выполнить запрос','Request failed'));
  return data
  }finally{clearTimeout(timer)}
 }
@@ -366,10 +404,38 @@ $('close').onclick=()=>$('modal').close();
 $('modal').onclose=()=>{openedAgent=null;openedChat=null;$('modal').classList.toggle('chatWindow',false);$('contents').replaceChildren()};
 function share(title,text,info){
  const input=el('input');input.readOnly=true;input.value=text;input.onclick=()=>input.select();
- modal(title,el('p',info),input,button('Скопировать',async e=>{try{await navigator.clipboard.writeText(text);e.target.textContent='Скопировано'}catch{input.select();notify('Скопируйте выделенный код вручную')}},'primary'));
+ modal(title,el('p',info),input,button(tr('Скопировать','Copy'),async e=>{try{await navigator.clipboard.writeText(text);e.target.textContent=tr('Скопировано','Copied')}catch{input.select();notify(tr('Скопируйте выделенный код вручную','Copy the selected code manually'))}},'primary'));
 }
 const params=new URLSearchParams(location.hash.slice(1)),invite=params.get('invite')||'',authError=location.hash==='#auth-error';
 if(location.hash)history.replaceState(null,'','/');
+function syncLanguage(){
+ localizeEvents();
+ if(!document.documentElement)return;
+ document.documentElement.lang=en?'en':'ru';
+ for(const node of document.querySelectorAll('[data-ru]')){
+  node.dataset.en ??= node.textContent;
+  node.textContent=tr(node.dataset.ru,node.dataset.en)
+ }
+ for(const attr of ['aria-label','placeholder','alt','title']){
+  for(const node of document.querySelectorAll('[data-ru-'+attr+']')){
+   node.setAttribute(attr,tr(node.getAttribute('data-ru-'+attr),node.getAttribute('data-en-'+attr)))
+  }
+ }
+ $('signinLanguage').textContent=en?'Русский':'English';
+ if(invite){
+  $('welcome').textContent=tr('Создайте офис','Create your office');
+  $('intro').textContent=tr('Задайте отдельный логин и пароль для входа. Приглашение одноразовое.','Set a username and password for this office. The invitation works once.');
+  $('enter').textContent=tr('Создать аккаунт','Create account')
+ }
+ if(authError)$('notice').textContent=tr('Вход не выполнен. Сначала привяжите ChatGPT в профиле.','Sign-in failed. Link ChatGPT in your profile first.');
+ if(account?.name){
+  if(!projectId)$('title').textContent=tr('Ваш офис','Your office');
+  $('manage').textContent=project()?.paired?tr('Подключение','Connection'):tr('Выбрать папку','Choose folder');
+  if($('map').classList.contains('large'))$('zoom').textContent=tr('Уместить ↙','Fit ↙');
+  const first=$('session').options[0];
+  if(first&&!first.value)first.textContent=tr('Все сеансы','All sessions')
+ }
+}
 let account,projectId='',data=null,rev=0,roleFilter=-1,demo=false,step=0,playing=false,deadline=0,pending=false;
 const project=()=>account.projects.find(p=>p.id===projectId);
 function connectGPT(){return api('/api/oidc',{}).then(d=>location.assign(d.url))}
@@ -380,30 +446,30 @@ $('signin').onsubmit=act(async()=>{
  catch(e){$('notice').textContent=e.message}finally{$('enter').disabled=false}
 });
 $('profile').onclick=act(()=>{
- const items=[el('p','Ваши проекты доступны только в вашей учётной записи. Приглашённые пользователи создают свои офисы.')];
- if(account.local)items.push(el('p','Mac подключён локально. Для нового проекта выберите его папку.'));
- if(account.admin)items.push(button('Пригласить пользователя',async()=>share('Личная ссылка',(await api('/api/invite',{})).url,'Действует 30 минут для одной регистрации. Передайте её лично.')));
- if(!account.local||account.mac)items.push(account.mac?button('Отключить Mac',async()=>{if(confirm('Отключить Mac и проекты, связанные через него?')){await api('/api/mac/revoke',{});$('modal').close();await init()}}):button('Подключить Mac один раз',pairMac));
- if(account.chatgpt)items.push(account.linked?el('p','ChatGPT подключён для входа.'):button('Привязать ChatGPT',connectGPT));
- items.push(button('Выйти',async()=>{await api('/api/logout',{});location.replace('/')},'danger'));
+ const items=[el('p',tr('Ваши проекты доступны только в вашей учётной записи. Приглашённые пользователи создают свои офисы.','Only your account can access your projects. Invited users create their own offices.'))];
+ if(account.local)items.push(el('p',tr('Компьютер подключён локально. Для нового проекта выберите его папку.','This computer is connected. Select a folder for the new project.')));
+ if(account.admin)items.push(button(tr('Пригласить пользователя','Invite a user'),async()=>share(tr('Личная ссылка','Private link'),(await api('/api/invite',{})).url,tr('Действует 30 минут для одной регистрации. Передайте её лично.','Valid for one registration within 30 minutes. Share privately.'))));
+ if(!account.local||account.mac)items.push(account.mac?button(tr('Отключить компьютер','Disconnect computer'),async()=>{if(confirm(tr('Отключить компьютер и проекты, связанные через него?','Disconnect this computer and all its linked projects?'))){await api('/api/mac/revoke',{});$('modal').close();await init()}}):button(tr('Подключить компьютер один раз','Connect computer once'),pairMac));
+ if(account.chatgpt)items.push(account.linked?el('p',tr('ChatGPT подключён для входа.','ChatGPT sign-in is connected.')):button(tr('Привязать ChatGPT','Link ChatGPT'),connectGPT));
+ items.push(button(tr('Выйти','Sign out'),async()=>{await api('/api/logout',{});location.replace('/')},'danger'));
  modal(account.name,...items);
  if(account.local){
-  const info=el('p',account.build?'main · '+account.build.slice(0,8):'Автообновление выключено.','hint');
+  const info=el('p',account.build?'main · '+account.build.slice(0,8):tr('Автообновление выключено.','Automatic updates are off.'),'hint');
   $('contents').append(info);
-  if(account.build)api('/api/me').then(m=>{info.textContent='main · '+m.build.slice(0,8)+' · '+m.updates}).catch(()=>{})
+  if(account.build)api('/api/me').then(m=>{info.textContent='main · '+m.build.slice(0,8)+' · '+systemMessage(m.updates)}).catch(()=>{})
  }
 });
 async function init(prefer){
  account=await api('/api/me');
  if(!account.name){
-  if(invite){$('welcome').textContent='Создайте офис';$('intro').textContent='Задайте отдельный логин и пароль для входа. Приглашение одноразовое.';$('enter').textContent='Создать аккаунт';$('password').autocomplete='new-password'}
+  if(invite){$('welcome').textContent=tr('Создайте офис','Create your office');$('intro').textContent=tr('Задайте отдельный логин и пароль для входа. Приглашение одноразовое.','Set a username and password for this office. The invitation works once.');$('enter').textContent=tr('Создать аккаунт','Create account');$('password').autocomplete='new-password'}
   $('openai').hidden=!account.chatgpt||!!invite;
-  $('notice').textContent=authError?'Вход не выполнен. Сначала привяжите ChatGPT в профиле.':'';
+  $('notice').textContent=authError?tr('Вход не выполнен. Сначала привяжите ChatGPT в профиле.','Sign-in failed. Link ChatGPT in your profile first.'):'';
   return
  }
- $('auth').hidden=true;$('dashboard').hidden=false;$('profile').hidden=false;$('profile').textContent=account.name+' ▾';
- if(authError)notify('Не удалось привязать ChatGPT');
- if(invite)notify('Для регистрации по приглашению откройте ссылку в отдельном приватном окне.');
+ if(document.documentElement)$('signinLanguage').hidden=true;$('auth').hidden=true;$('dashboard').hidden=false;$('profile').hidden=false;$('profile').textContent=account.name+' ▾';
+ if(authError)notify(tr('Не удалось привязать ChatGPT','Could not link ChatGPT'));
+ if(invite)notify(tr('Для регистрации по приглашению откройте ссылку в отдельном приватном окне.','Open the invitation in a private window to register.'));
  let chosen=prefer,restore;
  try{
   const key='ao-reload-'+account.name;
@@ -418,12 +484,12 @@ function choose(id,restore){
  if(openedAgent||openedChat)$('modal').close();
  cacheText.clear();queueText.clear();translateLive=false;localModel=false;translationFailure=false;
  rev++;projectId=id;data=null;demo=playing=false;roleFilter=-1;
- $('session').value='';$('session').replaceChildren(new Option('Все сеансы',''));$('channel').value='';
+ $('session').value='';$('session').replaceChildren(new Option(tr('Все сеансы','All sessions'),''));$('channel').value='';
  try{localStorage.setItem('ao-'+account.name,id)}catch{}
  $('tabs').replaceChildren(...account.projects.map(p=>button(p.name,()=>choose(p.id),p.id===id?'on':'')));
  $('tabs').querySelector('.on')?.scrollIntoView({block:'nearest',inline:'nearest'});
- $('title').textContent=project()?.name||'Ваш офис';$('manage').hidden=!id;
- $('manage').textContent=project()?.paired?'Подключение':'Выбрать папку';
+ $('title').textContent=project()?.name||tr('Ваш офис','Your office');$('manage').hidden=!id;
+ $('manage').textContent=project()?.paired?tr('Подключение','Connection'):tr('Выбрать папку','Choose folder');
  if(restore){
   $('channel').value=restore.channel||'';roleFilter=restore.roleFilter;
   if(restore.session){
@@ -469,13 +535,17 @@ $('add').onclick=act(async()=>{
  list.append(el('p',tr('Выберите папку исходников. Офис прочитает локальные журналы Codex для этого проекта.','Choose the source folder. The office will read local Codex logs for this project.')));
  if(choices.some(f=>!f.office))list.append(folders,path,input,connect);
  else list.append(el('p',tr('Откройте проект в Codex, затем снова нажмите «＋ Проект».','Open your project in Codex, then click Add project again.')));
- if(account.picker)list.append(button(tr('Подключить папку через Finder…','Connect folder in Finder…'),()=>link('finder')));
+ if(account.picker)list.append(button(tr('Подключить папку вручную…','Browse for a folder…'),()=>link('finder')));
  const manual=el('details'),name=el('input');name.placeholder=input.placeholder;name.maxLength=48;
  manual.append(el('summary',tr('Создать вкладку вручную','Create a tab manually')),name,add);
  list.append(manual);modal(title,list)
 });
+function cli(text){
+ const windows=account.local?account.windows:typeof navigator!=='undefined'&&/Win/.test(navigator.platform);
+ return windows?text.replaceAll('python3 bridge.py','py -3 bridge.py'):text
+}
 async function pairMac(){
- share('Подключение Mac',(await api('/api/mac/pair',{})).code,'Код одноразовый, действует 10 минут. На Mac выполните python3 bridge.py account, вставьте код и подтвердите предложенные папки. Для удалённого офиса оставьте python3 bridge.py run запущенным.')
+ share(tr('Подключение компьютера','Connect computer'),(await api('/api/mac/pair',{})).code,tr(cli('Код одноразовый, действует 10 минут. На компьютере выполните python3 bridge.py account, вставьте код и подтвердите предложенные папки. Для удалённого офиса оставьте python3 bridge.py run запущенным.'),cli('This code works once within 10 minutes. Run python3 bridge.py account on your computer, paste the code and confirm the folders. For a remote office, keep python3 bridge.py run running.')))
 }
 function folderKey(name){return name.toLowerCase().replace(/[ _.-]+/g,'')}
 function isOfficeMismatch(p,f){return f?.office&&folderKey(p.name)!=='agentoffice'}
@@ -485,30 +555,30 @@ function folderSelector(list,p,folders,info){
  const options=folders.filter(f=>f.id!==info?.previous);
  options.sort((a,b)=>Number(matches(p,b))-Number(matches(p,a)));
  if(info){
-  list.push(el('b','Текущая папка'),el('div',info.path,'folderPath'));
-  const detail=!info.exists?'Папка не найдена на диске.':isOfficeMismatch(p,info)?'Выбрана папка самого Agent Office. Укажите исходники проекта '+p.name+'.':!info.logDir?'Не найден каталог сеансов Codex.':!info.recent?'Нет локальных журналов за последние сутки.':!info.matched?'За сутки нет совпадений с этой папкой. Проверьте путь к исходникам.':'Последнее изменение журнала · '+new Date(info.last*1000).toLocaleString('ru-RU');
-  list.push(el('p',detail,info.matched?'hint':'danger'),el('p','Журналы за 24 часа · '+info.recent+' / В этой папке · '+info.matched+' / Ошибки чтения · '+info.errors,'hint'));
- }else list.push(el('p','Mac уже подключён. Выберите папку исходников из проектов Codex. Офис начнёт читать метаданные сеансов этой папки и связанных worktree.'));
+  list.push(el('b',tr('Текущая папка','Current folder')),el('div',info.path,'folderPath'));
+  const detail=!info.exists?tr('Папка не найдена на диске.','Folder not found on disk.'):isOfficeMismatch(p,info)?tr('Выбрана папка самого Agent Office. Укажите исходники проекта ','This is the Agent Office folder. Select the source folder for ')+p.name+'.':!info.logDir?tr('Не найден каталог сеансов Codex.','Codex session directory not found.'):!info.recent?tr('Нет локальных журналов за последние сутки.','No local logs in the last 24 hours.'):!info.matched?tr('За сутки нет совпадений с этой папкой. Проверьте путь к исходникам.','No matches for this folder in the last 24 hours. Check the source path.'):tr('Последнее изменение журнала · ','Last log update · ')+new Date(info.last*1000).toLocaleString((en?'en-GB':'ru-RU'));
+  list.push(el('p',detail,info.matched?'hint':'danger'),el('p',tr('Журналы за 24 часа · ','Logs in 24 hours · ')+info.recent+tr(' / В этой папке · ',' / In this folder · ')+info.matched+tr(' / Ошибки чтения · ',' / Read errors · ')+info.errors,'hint'));
+ }else list.push(el('p',tr('Компьютер уже подключён. Выберите папку исходников из проектов Codex. Офис начнёт читать метаданные сеансов этой папки и связанных worktree.','This computer is connected. Select a Codex project folder to read session metadata for it and its worktrees.')));
  async function link(folder){
-  if(!folder)return notify('Выберите папку');
+  if(!folder)return notify(tr('Выберите папку','Select a folder'));
   const chosen=options.find(f=>f.id===folder);
-  if(isOfficeMismatch(p,chosen)&&!confirm('Вы выбрали сам Agent Office. Отслеживать разработку офиса во вкладке '+p.name+'?'))return;
+  if(isOfficeMismatch(p,chosen)&&!confirm(tr('Вы выбрали сам Agent Office. Отслеживать разработку офиса во вкладке ','You selected Agent Office itself. Track its development in the tab ')+p.name+'?'))return;
   await api(path+'/local',{folder,previous:info?.previous});
-  $('modal').close();await init(pid);notify('Папка связана. Ищем сеансы Codex…')
+  $('modal').close();await init(pid);notify(tr('Папка связана. Ищем сеансы Codex…','Folder linked. Looking for Codex sessions…'))
  }
  if(options.length){
-  const select=el('select');select.id='roots';select.ariaLabel='Папка исходников';
-  if(options.filter(f=>matches(p,f)).length!==1)select.append(new Option('Выберите папку…',''));
-  for(const f of options)select.append(new Option(f.path+(f.office?' · сам офис':''),f.id));
-  list.push(select,button(info?'Сменить папку':'Связать папку',()=>link(select.value),'primary'));
- }else if(!info)list.push(el('p','Папок в локальном профиле Codex пока нет. Откройте проект в Codex или выберите папку вручную.'));
- if(account.picker)list.push(button('Выбрать в Finder…',()=>link('finder')));
+  const select=el('select');select.id='roots';select.ariaLabel=tr('Папка исходников','Source folder');
+  if(options.filter(f=>matches(p,f)).length!==1)select.append(new Option(tr('Выберите папку…','Choose a folder…'),''));
+  for(const f of options)select.append(new Option(f.path+(f.office?tr(' · сам офис',' · Agent Office itself'):''),f.id));
+  list.push(select,button(info?tr('Сменить папку','Change folder'):tr('Связать папку','Link folder'),()=>link(select.value),'primary'));
+ }else if(!info)list.push(el('p',tr('Папок в локальном профиле Codex пока нет. Откройте проект в Codex или выберите папку вручную.','No folders found in your local Codex profile. Open a project in Codex first.')));
+ if(account.picker)list.push(button(tr('Выбрать вручную…','Browse for a folder…'),()=>link('finder')));
  if(info)return;
  const pairs=account.projects.filter(x=>!x.paired).map(x=>[x,folders.filter(f=>matches(x,f))]).filter(([,fs])=>fs.length===1);
  if(pairs.length>1&&new Set(pairs.map(([,fs])=>fs[0].id)).size===pairs.length){
-  const group=el('details');group.append(el('summary','Связать сразу несколько проектов · '+pairs.length));
+  const group=el('details');group.append(el('summary',tr('Связать сразу несколько проектов · ','Link multiple projects · ')+pairs.length));
   for(const [x,fs] of pairs)group.append(el('p',x.name+' → '+fs[0].path));
-  group.append(button('Подключить перечисленные папки',async()=>{
+  group.append(button(tr('Подключить перечисленные папки','Connect listed folders'),async()=>{
    try{for(const [x,fs] of pairs)await api('/api/projects/'+x.id+'/local',{folder:fs[0].id})}
    finally{$('modal').close();await init(pid)}
   }));
@@ -524,10 +594,10 @@ async function manage(){
    if(projectId!==pid)return;
    folderSelector(list,p,folders,null);
   }else if(account.mac){
-   list.push(el('p','Mac уже подключён. Для привязки папки выполните в каталоге AgentOffice на этом Mac'),el('code','python3 bridge.py link "'+p.name+'"'));
-  }else list.push(el('p','Один код для Mac. При подключении вы сможете выбрать сразу несколько проектов.'),button('Подключить Mac один раз',pairMac,'primary'));
+   list.push(el('p',tr('Компьютер уже подключён. Для привязки папки выполните в каталоге AgentOffice на этом компьютере','This computer is connected. To link a folder, run this from the Agent Office directory on that computer.')),el('code',cli('python3 bridge.py link "')+p.name+'"'));
+  }else list.push(el('p',tr('Один код для компьютера. При подключении вы сможете выбрать сразу несколько проектов.','One code connects your computer. You can select multiple projects during setup.')),button(tr('Подключить компьютер один раз','Connect computer once'),pairMac,'primary'));
   const details=el('details');
-  details.append(el('summary','Ручной выбор через Finder и установка хуков'),el('p','Для отдельного ключа проекта выполните python3 bridge.py connect, вставьте код и выберите папку. Проверьте доверие к командам в Settings → Hooks.'),button('Разовый код проекта',async()=>share('Подключение проекта',(await api(path+'/pair',{})).code,'Выполните python3 bridge.py connect и вставьте код. Он действует 10 минут.')));
+  details.append(el('summary',tr('Ручной выбор папки и установка хуков','Manual folder selection and hooks')),el('p',tr(cli('Для отдельного ключа проекта выполните python3 bridge.py connect, вставьте код и выберите папку. Проверьте доверие к командам в Settings → Hooks.'),cli('Run python3 bridge.py connect, paste the code and choose a folder. Check trusted commands in Settings → Hooks.'))),button(tr('Разовый код проекта','Single-use project code'),async()=>share(tr('Подключение проекта','Connect project'),(await api(path+'/pair',{})).code,tr(cli('Выполните python3 bridge.py connect и вставьте код. Он действует 10 минут.'),cli('Run python3 bridge.py connect and paste the code within 10 minutes.')))));
   list.push(details);
  }else{
   if(account.local){
@@ -535,13 +605,13 @@ async function manage(){
    if(projectId!==pid)return;
    if(info.previous)folderSelector(list,p,folders,info)
   }
-  if(!list.length)list.push(el('p','Проверьте папку в Терминале на подключённом Mac.'),el('code','python3 bridge.py list'));
+  if(!list.length)list.push(el('p',tr('Проверьте папку в Терминале на подключённом компьютере.','Check the folder in a terminal on the connected computer.')),el('code',cli('python3 bridge.py list')));
   const help=el('details');
-  help.append(el('summary','Настройка хуков'),el('p','Выполните python3 bridge.py repair и проверьте Settings → Hooks. Поиск сеансов работает отдельно.'));
+  help.append(el('summary',tr('Настройка хуков','Configure hooks')),el('p',tr(cli('Выполните python3 bridge.py repair и проверьте Settings → Hooks. Поиск сеансов работает отдельно.'),cli('Run python3 bridge.py repair and check Settings → Hooks. Session discovery works independently.'))));
   list.push(help);
  }
- if(data?.paired||p.paired)list.push(button('Отозвать ключ',async()=>{if(confirm('Остановить приём событий? История сохранится.')){await api(path+'/revoke',{});$('modal').close();await init(pid)}}));
- list.push(button('Удалить проект из офиса',async()=>{if(confirm('Удалить проект и его журнал из офиса? Локальные файлы проекта сохранятся.')){await api(path+'/delete',{});$('modal').close();await init()}},'danger'));
+ if(data?.paired||p.paired)list.push(button(tr('Отозвать ключ','Revoke key'),async()=>{if(confirm(tr('Остановить приём событий? История сохранится.','Stop receiving events? History will be kept.'))){await api(path+'/revoke',{});$('modal').close();await init(pid)}}));
+ list.push(button(tr('Удалить проект из офиса','Remove project from office'),async()=>{if(confirm(tr('Удалить проект и его журнал из офиса? Локальные файлы проекта сохранятся.','Remove this project and its office history? Local project files will be kept.'))){await api(path+'/delete',{});$('modal').close();await init()}},'danger'));
  modal(p.name,list[0],...list.slice(1))
 }
 $('manage').onclick=act(manage);
@@ -601,7 +671,7 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
 bg.onload=photo.onload=()=>{if(account?.name)render()};
 bg.src='/assets/room.webp';photo.src='/assets/people.webp';
 window.addEventListener('resize',()=>{if(account?.name)render()});
-$('zoom').onclick=()=>{let on=$('map').classList.toggle('large');$('zoom').textContent=on?'Уместить ↙':'Увеличить ↗';$('map').scrollLeft=($('map').scrollWidth-$('map').clientWidth)/2};
+$('zoom').onclick=()=>{let on=$('map').classList.toggle('large');$('zoom').textContent=on?tr('Уместить ↙','Fit ↙'):tr('Увеличить ↗','Expand ↗');$('map').scrollLeft=($('map').scrollWidth-$('map').clientWidth)/2};
 function filterRole(i){if(demo)return;roleFilter=roleFilter===i?-1:i;render()}
 function agentAt(x,y){
  const hits=marks.hits||[];
@@ -625,11 +695,11 @@ function activityRows(view,board){
  const events=board.rows.filter(e=>n.source==='report'
   ?e.source==='report'&&e.ticket===n.ticket&&(e.role===i||e.target===i)
   :e.source==='mac'&&e.session===n.session&&identity(e)===n.id);
- const rows=events.map(e=>({stamp:e.stamp,kind:'event',source:e.source==='mac'?'Хук Codex':'Отчёт',
+ const rows=events.map(e=>({stamp:e.stamp,kind:'event',source:e.source==='mac'?tr('Хук Codex','Codex hook'):tr('Отчёт','Report'),
    label:(e.role>=0&&e.target>=0?roles[e.role]+' · ':'')+(descriptions[e.event]||e.event)+(e.target>=0?' '+roles[e.target]:'')}));
  if(n.source!=='report'&&!view.localRows.length){
   const e=board.snapshot?.items.find(e=>e.session===n.session&&identity(e)===n.id);
-  if(e&&e.stamp&&actions[e.action])rows.push({kind:'event',stamp:e.stamp,label:e.activity||actions[e.action],source:'Последний сигнал'})
+  if(e&&e.stamp&&actions[e.action])rows.push({kind:'event',stamp:e.stamp,label:e.activity||(en?actionEN:actions)[e.action],source:tr('Последний сигнал','Last signal')})
  }
  return [...view.localRows,...rows].filter(r=>r.stamp>board.now-86400).sort((a,b)=>b.stamp-a.stamp).slice(0,100)
 }
@@ -642,15 +712,15 @@ function drawOperations(view,rows,message){
  const key=JSON.stringify([message,view.busy,translationRevision,rows]);
  if(view.key===key)return;
  view.key=key;
- const parts=[],time=t=>new Date(t*1000).toLocaleTimeString('ru-RU',{hour12:false});
+ const parts=[],time=t=>new Date(t*1000).toLocaleTimeString((en?'en-GB':'ru-RU'),{hour12:false});
  let date='';
  for(const op of rows){
-  const day=view.demo?tr('Симуляция · от начала сценария','Simulation · elapsed'):new Date(op.stamp*1000).toLocaleDateString(en?'en-GB':'ru-RU',{day:'numeric',month:'long',year:'numeric'});
+  const day=view.demo?tr('Симуляция · от начала сценария','Simulation · elapsed'):new Date(op.stamp*1000).toLocaleDateString((en?'en-GB':'ru-RU'),{day:'numeric',month:'long',year:'numeric'});
   if(day!==date){parts.push(el('div',day,'opDate'));date=day}
   const send=op.dispatch&&messageView(op.dispatch);
   const comment=op.kind==='commentary'||!!send;
   const row=el('div',null,comment?'opRow opComment':'opRow'),info=el('div');
-  row.append(el('time',view.demo?'+'+op.stamp.toLocaleString('ru-RU')+' с':time(op.stamp)),info);
+  row.append(el('time',view.demo?'+'+op.stamp.toLocaleString((en?'en-GB':'ru-RU'))+tr(' с',' s'):time(op.stamp)),info);
   if(send)info.append(el('b',send.route),el('div',send.body));
   else if(comment)info.append(el('b',tr('Сообщение агента','Agent message')),el('div',prose(op.label)));
   else info.append(el('b',agentCopy(op.label)+(op.added!=null?' · +'+op.added+' −'+op.removed:'')));
@@ -658,7 +728,7 @@ function drawOperations(view,rows,message){
   if(op.kind==='call'){
    if(op.end!=null){
     const midnight=new Date(op.stamp*1000).toDateString()!==new Date(op.end*1000).toDateString();
-    const day=midnight?new Date(op.end*1000).toLocaleDateString('ru-RU')+' ':'';
+    const day=midnight?new Date(op.end*1000).toLocaleDateString((en?'en-GB':'ru-RU'))+' ':'';
     detail=(op.reply?tr('Ответ в ','Reply at '):tr('Окончание в ','Ended at '))+day+time(op.end)+' · '+duration(op.end-op.stamp)
    }else detail=tr('Зафиксировано начало','Start recorded')
   }else if(op.kind==='result'&&!send)detail=op.label==='Ответ без данных о вызове'?tr('Известно только время ответа','Only response time known'):tr('Начало не найдено в журнале','Start missing in log');
@@ -678,7 +748,7 @@ function drawOperations(view,rows,message){
  }
  view.count.textContent=String(rows.length);
  view.message.textContent=message;
- if(!parts.length)parts.push(el('p',view.busy?'Загрузка истории…':'Для этого агента пока нет записей.','opEmpty'));
+ if(!parts.length)parts.push(el('p',view.busy?tr('Загрузка истории…','Loading history…'):tr('Для этого агента пока нет записей.','No entries for this agent yet.'),'opEmpty'));
  const offset=view.list.scrollTop||0;
  view.list.replaceChildren(...parts);
  view.list.scrollTop=offset
@@ -697,14 +767,14 @@ async function refreshAgent(state){
  const view=openedAgent;
  if(!view||view.demo||!$('modal').open||view.project!==projectId||view.busy)return;
  const n=view.note;
- if(!data){view.key=null;view.message.textContent='Связь прервана. Показаны последние данные.';return}
+ if(!data){view.key=null;view.message.textContent=tr('Связь прервана. Показаны последние данные.','Connection lost. Showing the last available data.');return}
  if(state){
   const current=state.overlay.notes.flat().find(v=>v.session===n.session&&v.id===n.id&&
    (n.source!=='report'||v.ticket===n.ticket&&state.overlay.notes[view.i].includes(v)));
   showAgentState(view,current)
  }
  const local=data.detailMode==='local'&&n.source!=='report'&&n.session&&n.id;
- let status=en?'Local time · up to 100 events in 24 hours':local?'Местное время · до 100 записей за 24 часа':'Местное время · доступные события за 24 часа';
+ let status=en?'Local time · up to 100 events in 24 hours':local?tr('Местное время · до 100 записей за 24 часа','Local time · up to 100 entries in 24 hours'):tr('Местное время · доступные события за 24 часа','Local time · available events in 24 hours');
  if(local){
   view.busy=true;
   if(!view.key)drawOperations(view,activityRows(view,data),status);
@@ -712,7 +782,7 @@ async function refreshAgent(state){
    const result=await api('/api/projects/'+view.project+'/operations/'+encodeURIComponent(n.session)+'/'+encodeURIComponent(n.id));
    if(openedAgent!==view||!$('modal').open||projectId!==view.project||!data)return;
    view.localRows=result.rows
-  }catch{status='Не удалось обновить историю. Повторим автоматически.'}
+  }catch{status=tr('Не удалось обновить историю. Повторим автоматически.','Could not refresh history. Retrying automatically.')}
   finally{view.busy=false}
  }else view.localRows=[];
  if(openedAgent===view&&$('modal').open)drawOperations(view,activityRows(view,data),status)
@@ -721,14 +791,14 @@ function openAgent({label,i,note,index=0}){
  const meta=el('div',null,'agentMeta'),focus=el('div',null,'agentFocus'),head=el('div',null,'row opHead');
  const count=el('span','0'),list=el('div',null,'opList'),message=el('div','','opHint');
  list.tabIndex=0;
- meta.append(dot(i),demo?'Симуляция':note.source==='report'?'Отчёт · '+note.ticket:
+ meta.append(dot(i),demo?tr('Симуляция','Simulation'):note.source==='report'?tr('Отчёт · ','Report · ')+note.ticket:
    [project()?.name,note.id&&'ID '+note.id.slice(0,6)].filter(Boolean).join(' · '));
  head.append(el('b',tr('История операций','Operation history')),count);
  modal(label,meta,focus,head,message,list);
  $('modal').classList.toggle('agentWindow',true);
  const view=openedAgent={i,note,index,project:projectId,demo,step,count,message,list,focus,localRows:[]};
  showAgentState(view,note);
- if(demo)drawOperations(view,activityRows(view), 'Пример · шаг '+(step+1)+' из '+demoSteps.length);
+ if(demo)drawOperations(view,activityRows(view), tr('Пример · шаг ','Example · step ')+(step+1)+tr(' из ',' of ')+demoSteps.length);
  else refreshAgent()
 }
 function canvasHit(e){
@@ -742,26 +812,26 @@ canvas.onclick=e=>{
  const edge=arrowAt(x,y);
  if(edge)return openChat(endpoints(edge));
  const i=marks.findIndex(([a,d,w,h])=>Math.abs(x-a)<w/2&&Math.abs(y-d)<h/2);
- if(i===0&&mainOnMap)return notify('Product owner · основной сеанс Codex');
- if(i>=0)filterRole(i);else{let j=people.findIndex(([,,,[a,d,w,h]])=>x>a&&x<a+w&&y>d&&y<d+h);if(j===0&&mainOnMap)return notify('Product owner · основной сеанс Codex');if(j>=0)filterRole(j)}
+ if(i===0&&mainOnMap)return notify(tr('Product owner · основной сеанс Codex','Product owner · main Codex session'));
+ if(i>=0)filterRole(i);else{let j=people.findIndex(([,,,[a,d,w,h]])=>x>a&&x<a+w&&y>d&&y<d+h);if(j===0&&mainOnMap)return notify(tr('Product owner · основной сеанс Codex','Product owner · main Codex session'));if(j>=0)filterRole(j)}
 };
 function showTeam(visible,counts=[],latest=new Map(),reported=new Set(),current=[],notes=[]){
  $('roster').replaceChildren(...roles.map((name,i)=>{
   const owner=i===0&&mainOnMap,group=notes[i]||[];
-  const b=button('',()=>owner?notify('Product owner · основной сеанс Codex'):filterRole(i),(visible.has(i)||group.length?'hot ':'')+(roleFilter===i?'selected':''));
+  const b=button('',()=>owner?notify(tr('Product owner · основной сеанс Codex','Product owner · main Codex session')):filterRole(i),(visible.has(i)||group.length?'hot ':'')+(roleFilter===i?'selected':''));
   const live=current.find(e=>owner?e.role===-1&&!e.actor:e.role===i);
   const title=(owner?'Product owner':name)+(group.length===1&&group[0].nickname?' · '+group[0].nickname:'');
-  b.append(dot(i),title,el('span',demo?(visible.has(i)?'Сценарий':'—'):live?describeStatus(live.status)+(counts[i]>1?' × '+counts[i]:''):counts[i]?'Старт × '+counts[i]:reported.has(i)?'Старт · отчёт':visible.has(i)?'Передача':latest.get(i)?.event==='SubagentStop'?'Стоп получен':'Нет сигнала'));
-  if(group.length>1)group.forEach((note,n)=>b.append(el('span',(n+1)+'. '+(note.nickname?note.nickname+' · ':'')+(note.waiting?'Zzzz… ':note.previous?'Последнее · ':'')+note.text)));
+  b.append(dot(i),title,el('span',demo?(visible.has(i)?tr('Сценарий','Scenario'):'—'):live?describeStatus(live.status)+(counts[i]>1?' × '+counts[i]:''):counts[i]?tr('Старт × ','Started × ')+counts[i]:reported.has(i)?tr('Старт · отчёт','Started · reported'):visible.has(i)?tr('Передача','Handoff'):latest.get(i)?.event==='SubagentStop'?tr('Стоп получен','Stop received'):tr('Нет сигнала','No signal')));
+  if(group.length>1)group.forEach((note,n)=>b.append(el('span',(n+1)+'. '+(note.nickname?note.nickname+' · ':'')+(note.waiting?'Zzzz… ':note.previous?tr('Последнее · ','Latest · '):'')+note.text)));
   return b
  }))
 }
 function entry(e){
  const row=el('div',null,'entry'),top=el('div',null,'row'),name=el('b');
  const who=e.source==='mac'&&e.actor?named(e):roles[e.role];
- name.append(dot(e.role),(who?who+' · ':'')+(e.pipeline?'Запрос PIPELINE':descriptions[e.event])+(e.target>=0?' '+roles[e.target]:''));
- const date=new Date(e.stamp*1000),time=el('time',date.toLocaleTimeString('ru-RU'));time.title=date.toLocaleString('ru-RU');
- top.append(name,time);row.append(top,el('div',[sources[e.source],e.ticket||e.session.slice(0,6),date.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'}),e.event].join(' · '),'meta'));
+ name.append(dot(e.role),(who?who+' · ':'')+(e.pipeline?tr('Запрос PIPELINE','PIPELINE request'):descriptions[e.event])+(e.target>=0?' '+roles[e.target]:''));
+ const date=new Date(e.stamp*1000),time=el('time',date.toLocaleTimeString((en?'en-GB':'ru-RU')));time.title=date.toLocaleString((en?'en-GB':'ru-RU'));
+ top.append(name,time);row.append(top,el('div',[sources[e.source],e.ticket||e.session.slice(0,6),date.toLocaleDateString((en?'en-GB':'ru-RU'),{day:'2-digit',month:'2-digit'}),e.event].join(' · '),'meta'));
  return row
 }
 function showSessions(state,online){
@@ -769,7 +839,7 @@ function showSessions(state,online){
  wrap.hidden=!state.sessionRows.length;
  if(wrap.hidden)return;
  const title=el('div',null,'row');
- title.append(el('b','Сеансы Codex'),el('span','С сигналом · '+state.current.length,'hint'));
+ title.append(el('b',tr('Сеансы Codex','Codex sessions')),el('span',tr('С сигналом · ','Recent signals · ')+state.current.length,'hint'));
  const out=[title],members=new Map(state.sessionRows.map(e=>[e.actor||e.session,e]));
  for(const e of state.sessionRows){
    if(roleFilter>=0&&roleFilter!==e.role)continue;
@@ -783,7 +853,7 @@ function showSessions(state,online){
    const first=el('div',null,'row'),label=el('b');
    label.append(dot(!e.actor&&e.role===-1?0:e.role),name);first.append(label,flag);
    const source=e.source==='runtime'?'Codex API':tr('Журнал','Log');
-   const time=new Date(e.stamp*1000).toLocaleTimeString('ru-RU');
+   const time=new Date(e.stamp*1000).toLocaleTimeString((en?'en-GB':'ru-RU'));
    const note=describe(e,members);
    const more=live&&note.details.length>0;
    node.append(first);
@@ -799,47 +869,56 @@ function showSessions(state,online){
     i:e.role<0&&!e.actor?0:e.role,label:name,index:Math.max(index??0,0),
     note:live?note:{...note,text:'',details:[]}
    }),'historyButton');
-   historyButton.title='История операций · '+name;
+   historyButton.title=tr('История операций · ','Operation history · ')+name;
    card.append(node,historyButton);out.push(card)
  }
  wrap.replaceChildren(...out)
 }
 $('language').onclick=changeLanguage;
+if(document.documentElement){
+ syncLanguage();
+ $('signinLanguage').onclick=()=>{
+  en=!en;
+  try{localStorage.setItem('ao-agent-language',en?'en':'ru')}catch{}
+  $('notice').textContent='';
+  syncLanguage()
+ }
+}
 function render(){
  $('add').textContent=tr('＋ Проект','＋ Add project');
  $('language').textContent=en?'EN ⇄ RU':'RU ⇄ EN';
  translationInfo();
  document.body.classList.toggle('sim',demo);
- $('playback').hidden=!demo;$('filters').hidden=demo;$('demo').textContent=demo?'К событиям':'Симуляция';
- $('source').textContent=demo?'СИМУЛЯЦИЯ · ПРИМЕР':'СОБЫТИЯ ПРОЕКТА';
+ $('playback').hidden=!demo;$('filters').hidden=demo;$('demo').textContent=demo?tr('К событиям','Back to events'):tr('Симуляция','Simulation');
+ $('source').textContent=demo?tr('СИМУЛЯЦИЯ · ПРИМЕР','SIMULATION · EXAMPLE'):tr('СОБЫТИЯ ПРОЕКТА','PROJECT EVENTS');
  const box=$('context'),log=$('events'),signal=$('signal');
  $('sessions').hidden=$('diagnostic').hidden=true;
  if(demo){
   const [party,label,cast]=demoSteps[step],set=new Set(cast);
-  signal.textContent='Симуляция · без записи';signal.className='mock';
-  $('play').textContent=playing?'Пауза':'Старт';$('stage').textContent=(step+1)+' / '+demoSteps.length;
-  $('summary').textContent=label;$('active').textContent='Пример';$('clock').textContent='Сценарий';
-  box.replaceChildren(el('b',label),'Это вымышленная задача. Журнал проекта не изменяется.');
+  signal.textContent=tr('Симуляция · без записи','Simulation · not recorded');signal.className='mock';
+  $('play').textContent=playing?tr('Пауза','Pause'):tr('Старт','Start');$('stage').textContent=(step+1)+' / '+demoSteps.length;
+  $('summary').textContent=label;$('active').textContent=tr('Пример','Example');$('clock').textContent=tr('Сценарий','Scenario');
+  box.replaceChildren(el('b',label),tr('Это вымышленная задача. Журнал проекта не изменяется.','This is a fictional task. Your project log stays unchanged.'));
   log.replaceChildren(...demoSteps.slice(0,step+1).reverse().map(([p,l],j)=>el('div',(step+1-j)+'. '+l,'entry')));
   const sample=demoOverlay(step);rememberPairs(sample.arrows);sample.lightsOff=!set.size;scene(set,party,step,false,[],sample);showTeam(set,[],new Map(),new Set(),[],sample.notes);return
  }
  const online=data?.paired&&data.beat&&data.now-data.beat<40;
- signal.textContent=!projectId?'Создайте первый проект':!data?'Связь не установлена':!data.paired?(account.local||account.mac?'Папка не выбрана':'Mac не подключён'):online?'Сборщик на связи':'Нет связи со сборщиком';
+ signal.textContent=!projectId?tr('Создайте первый проект','Create your first project'):!data?tr('Связь не установлена','Not connected'):!data.paired?(account.local||account.mac?tr('Папка не выбрана','No folder selected'):tr('Компьютер не подключён','Computer not connected')):online?tr('Сборщик на связи','Collector online'):tr('Нет связи со сборщиком','Collector offline');
  signal.className=online?'up':'';
- $('clock').textContent=data?new Date(data.now*1000).toLocaleTimeString('ru-RU'):'—';
+ $('clock').textContent=data?new Date(data.now*1000).toLocaleTimeString((en?'en-GB':'ru-RU')):'—';
  const snap=data?.snapshot;
  distinguish([...(snap?.items||[]),...(data?.rows||[]).filter(e=>e.source==='mac'&&e.actor)]);
  const items=(!$('channel').value||$('channel').value==='sessions')?(snap?.items||[]):[];
  if(snap?.hooks==='mixed'||snap?.hooks==='missing'){
    $('diagnostic').hidden=false;
-   $('diagnostic').textContent=(snap.hooks==='mixed'?'Два источника хуков. ':'Проверьте хуки. ')+'На Mac в папке офиса выполните python3 bridge.py repair. Сеансы читаются отдельно.'
+   $('diagnostic').textContent=(snap.hooks==='mixed'?tr('Два источника хуков. ','Two hook sources. '):tr('Проверьте хуки. ','Check your hooks. '))+tr(cli('На компьютере в папке офиса выполните python3 bridge.py repair. Сеансы читаются отдельно.'),cli('Run python3 bridge.py repair from the office directory. Session logs are read independently.'))
  }
  const all=(data?.rows||[]).filter(e=>!$('channel').value||e.source===$('channel').value);
  const sessions=new Map();
  for(const e of [...items,...all]){if(!sessions.has(e.session)||(e.ticket&&!sessions.get(e.session).includes(' · ')))sessions.set(e.session,(e.ticket?e.ticket+' · ':'')+e.session.slice(0,6))}
  const select=$('session'),prev=select.value;
  if(data&&(select.options.length!==sessions.size+1||select.dataset.list!==JSON.stringify([...sessions]))){
-  select.dataset.list=JSON.stringify([...sessions]);select.replaceChildren(new Option('Все сеансы',''),...[...sessions].map(([s,l])=>new Option(l,s)));
+  select.dataset.list=JSON.stringify([...sessions]);select.replaceChildren(new Option(tr('Все сеансы','All sessions'),''),...[...sessions].map(([s,l])=>new Option(l,s)));
   if(sessions.has(prev))select.value=prev
  }
  const rows=all.filter(e=>!select.value||e.session===select.value);
@@ -866,43 +945,43 @@ function render(){
    return name+(list.length>1&&j>=0?' №'+(j+1):'')
  };
  const total=[...new Set([...visible,...(state.main?[0]:[])])].reduce((n,i)=>n+Math.max(1,state.overlay.notes[i].length),0);
- $('active').textContent='У столов · '+total+(state.overlay.away.length?' · Перерыв · '+state.overlay.away.length:'');
- $('summary').textContent=state.overlay.lightsOff?'Активных задач не видно · свет выключен':meeting?'По отчёту · '+roles[meeting.role]+' → '+roles[meeting.target]:state.overlay.arrows.length?state.overlay.arrows.map(({a,b,sender,receiver})=>peer(a,sender)+' → '+peer(b,receiver)).join(' · '):state.reported.size?'По отчётам · '+[...state.reported].map(i=>roles[i]).join(', '):parallel?'Review и QA · старты в одном шаге':state.current.length?'Сеансов с активностью · '+state.current.length:online?'По событиям · 1 свободный стол':'Офис · 8 ролей и 1 свободный стол';
+ $('active').textContent=tr('У столов · ','At desks · ')+total+(state.overlay.away.length?tr(' · Перерыв · ',' · On break · ')+state.overlay.away.length:'');
+ $('summary').textContent=state.overlay.lightsOff?tr('Активных задач не видно · свет выключен','No visible tasks · lights off'):meeting?tr('По отчёту · ','Reported · ')+roles[meeting.role]+' → '+roles[meeting.target]:state.overlay.arrows.length?state.overlay.arrows.map(({a,b,sender,receiver})=>peer(a,sender)+' → '+peer(b,receiver)).join(' · '):state.reported.size?tr('По отчётам · ','Reports · ')+[...state.reported].map(i=>roles[i]).join(', '):parallel?tr('Review и QA · старты в одном шаге','Review and QA · started in the same turn'):state.current.length?tr('Сеансов с активностью · ','Sessions with activity · ')+state.current.length:online?tr('По событиям · 1 свободный стол','Events · 1 free desk'):tr('Офис · 8 ролей и 1 свободный стол','Office · 8 roles and 1 free desk');
  const shown=rows.filter(e=>roleFilter<0||e.role===roleFilter||e.target===roleFilter);
- let headline=roleFilter>=0?roles[roleFilter]:!projectId?'Добавьте проект':!data?'Получение событий':!data.paired?'Выберите папку проекта':!online?'Нет свежего сигнала':!rows.length?'Ожидаем первое событие':parallel?'Review и QA параллельно':active.length?'Получен старт агента':state.reported.size?'Отчёт агента':'Последние события';
- let hint=!projectId?'Нажмите «＋ Проект» и укажите название.':!data?'Проверяем соединение с сервером.':!data.paired?(account.local||account.mac)?'Mac уже подключён. Укажите папку этого проекта.':'Откройте настройки подключения.':!online?'Проверьте сборщик на Mac. Здесь показана только история.':!rows.length?'Проверьте /hooks в Codex и откройте новый диалог. Также проверьте фильтры.':(shown.length?'Событий в выборке · '+shown.length:'Нет событий по фильтру')+(data.rows.length===1000?' · окно ограничено':'');
+ let headline=roleFilter>=0?roles[roleFilter]:!projectId?tr('Добавьте проект','Add a project'):!data?tr('Получение событий','Loading events'):!data.paired?tr('Выберите папку проекта','Choose a project folder'):!online?tr('Нет свежего сигнала','No recent signal'):!rows.length?tr('Ожидаем первое событие','Waiting for the first event'):parallel?tr('Review и QA параллельно','Parallel review and QA'):active.length?tr('Получен старт агента','Agent started'):state.reported.size?tr('Отчёт агента','Agent report'):tr('Последние события','Recent events');
+ let hint=!projectId?tr('Нажмите «＋ Проект» и укажите название.','Click “＋ Add project” and enter a name.'):!data?tr('Проверяем соединение с сервером.','Checking the server connection.'):!data.paired?(account.local||account.mac)?tr('Компьютер уже подключён. Укажите папку этого проекта.','Your computer is connected. Choose a folder for this project.'):tr('Откройте настройки подключения.','Open connection settings.'):!online?tr('Проверьте сборщик на компьютере. Здесь показана только история.','Check the collector on your computer. Only history is available.'):!rows.length?tr('Проверьте /hooks в Codex и откройте новый диалог. Также проверьте фильтры.','Check /hooks in Codex, open a new chat and check the filters.'):(shown.length?tr('Событий в выборке · ','Matching events · ')+shown.length:tr('Нет событий по фильтру','No matching events'))+(data.rows.length===1000?tr(' · окно ограничено',' · limited window'):'');
  if(online&&snap&&roleFilter<0&&(!$('channel').value||$('channel').value==='sessions')){
-   headline=parallel?'Review и QA параллельно':state.current.length?'Обнаружена активность':active.length?'Получен старт агента':state.sessionRows.length?'Последние сеансы':'Ищем сеансы Codex';
-   hint=(snap.runtime?'Доступен локальный сервер Codex. ':snap.logs?'Доступны локальные журналы. ':'Нет доступа к локальным сеансам. ')+(state.sessionRows.length?'Обновляется автоматически.':'Проверьте папку и выбранный сеанс.');
+   headline=parallel?tr('Review и QA параллельно','Parallel review and QA'):state.current.length?tr('Обнаружена активность','Activity detected'):active.length?tr('Получен старт агента','Agent started'):state.sessionRows.length?tr('Последние сеансы','Recent sessions'):tr('Ищем сеансы Codex','Looking for Codex sessions');
+   hint=(snap.runtime?tr('Доступен локальный сервер Codex. ','Local Codex server available. '):snap.logs?tr('Доступны локальные журналы. ','Local logs available. '):tr('Нет доступа к локальным сеансам. ','Local sessions unavailable. '))+(state.sessionRows.length?tr('Обновляется автоматически.','Updates automatically.'):tr('Проверьте папку и выбранный сеанс.','Check the folder and selected session.'));
    if(account.local&&state.current.length){
     const total=state.current.length;
     const count=state.current.filter(e=>e.dispatch||e.assignment||e.progress||e.step||e.teamStep||e.activity).length;
-    hint=data.detailMode==='disabled'?'Детали отключены через OFFICE_PLAN_TITLES=0.':
-      data.detailMode==='unavailable'?'Проверьте локальную привязку проекта в разделе «Подключение».':
-      'Детали задач · '+count+' из '+total+(count<total?'. Если описания нет, показан тип события.':'')
+    hint=data.detailMode==='disabled'?tr('Детали отключены через OFFICE_PLAN_TITLES=0.','Details disabled by OFFICE_PLAN_TITLES=0.'):
+      data.detailMode==='unavailable'?tr('Проверьте локальную привязку проекта в разделе «Подключение».','Check the local project folder under Connection.'):
+      tr('Детали задач · ','Task details · ')+count+tr(' из ',' of ')+total+(count<total?tr('. Если описания нет, показан тип события.','. Event type shown when the description is missing.'):'')
    }
  }
  const wrong=isOfficeMismatch(project(),data?.folder);
  const missing=data?.folder&&!data.folder.exists;
  if(wrong||missing){
-   headline=missing?'Папка не найдена':'Выбрана папка Agent Office';
-   hint='Сейчас отслеживается «'+data.folder.name+'». Выберите папку исходников '+project().name+'.'
+   headline=missing?tr('Папка не найдена','Folder not found'):tr('Выбрана папка Agent Office','Agent Office folder selected');
+   hint=tr('Сейчас отслеживается «','Currently tracking “')+data.folder.name+tr('». Выберите папку исходников ','”. Choose the source folder for ')+project().name+'.'
  }else if(online&&snap&&!snap.items.length&&data.folder&&roleFilter<0&&!$('channel').value){
-   headline='Сеансов в «'+data.folder.name+'» не найдено';
-   hint=snap.logs?'Проверьте, где Codex открыл проект.':'Проверьте доступ к локальным журналам Codex.'
+   headline=tr('Сеансов в «','No sessions in “')+data.folder.name+tr('» не найдено','”');
+   hint=snap.logs?tr('Проверьте, где Codex открыл проект.','Check which folder Codex opened.'):tr('Проверьте доступ к локальным журналам Codex.','Check access to local Codex logs.')
  }
  box.replaceChildren(el('b',headline),hint);
- if(data?.folder&&(wrong||missing||!snap?.items.length))box.append(el('br'),button(wrong||missing?'Сменить папку':'Проверить папку',manage));
+ if(data?.folder&&(wrong||missing||!snap?.items.length))box.append(el('br'),button(wrong||missing?tr('Сменить папку','Change folder'):tr('Проверить папку','Check folder'),manage));
  if(!projectId)box.append(el('br'),button(tr('Подключить первый проект','Connect first project'),()=>$('add').onclick(),'primary'));
- if(projectId&&data&&!data.paired)box.append(el('br'),button('Выбрать папку',manage));
- if(roleFilter>=0)box.append(el('br'),button('Снять фильтр',()=>filterRole(roleFilter)));
- log.replaceChildren(...shown.slice(0,100).map(entry));if(shown.length>100)log.append(el('p','Показаны 100 последних событий. Выберите сеанс для уточнения.'));
+ if(projectId&&data&&!data.paired)box.append(el('br'),button(tr('Выбрать папку','Choose folder'),manage));
+ if(roleFilter>=0)box.append(el('br'),button(tr('Снять фильтр','Clear filter'),()=>filterRole(roleFilter)));
+ log.replaceChildren(...shown.slice(0,100).map(entry));if(shown.length>100)log.append(el('p',tr('Показаны 100 последних событий. Выберите сеанс для уточнения.','Showing the latest 100 events. Choose a session to narrow the results.')));
 }
 async function poll(){
  if(!projectId||demo||pending||!account?.name)return;
  pending=true;const id=rev;
- try{const update=await api('/api/projects/'+projectId);if(rev===id&&!demo){data=update;project().paired=data.paired;$('manage').textContent=data.paired?'Подключение':'Выбрать папку';render()}}
- catch(e){if(rev===id&&!demo){data=null;render();$('signal').textContent='Сервер недоступен'}}
+ try{const update=await api('/api/projects/'+projectId);if(rev===id&&!demo){data=update;project().paired=data.paired;$('manage').textContent=data.paired?tr('Подключение','Connection'):tr('Выбрать папку','Choose folder');render()}}
+ catch(e){if(rev===id&&!demo){data=null;render();$('signal').textContent=tr('Сервер недоступен','Server unavailable')}}
  finally{pending=false;if(rev!==id&&!demo)poll()}
 }
 $('channel').onchange=()=>{$('session').value='';roleFilter=-1;render()};$('session').onchange=render;
@@ -915,4 +994,4 @@ setInterval(poll,2300);
 setInterval(()=>{
  if(pageBuild&&account?.name&&(demo||!projectId))api('/api/me').catch(()=>{})
 },10000);
-init().catch(()=>notify('Сервер не отвечает. Обновите страницу.'));
+init().catch(()=>notify(tr('Сервер не отвечает. Обновите страницу.','Server is not responding. Refresh the page.')));

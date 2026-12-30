@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const web=__dirname+'/../web/';
 class Element{
- constructor(tag){this.tag=tag;this.children=[];this.value='';this.dataset={};this.style={};this.classList={toggle(){}}}
+ constructor(tag){this.tag=tag;this.children=[];this.value='';this.dataset={};this.style={};this.classList={contains:()=>false,toggle(){}}}
  get options(){return this.children}
  append(...nodes){this.children.push(...nodes)}
  replaceChildren(...nodes){this.children=nodes}
@@ -15,7 +15,7 @@ class Element{
 const nodes=Object.fromEntries([...fs.readFileSync(web+'index.html','utf8').matchAll(/id="(\w+)"/g)].map(m=>[m[1],new Element(m[1])]));
 const projects=[{id:'one',name:'Catalog',paired:true},{id:'two',name:'Inventory',paired:false}];
 const event={source:'mac',stamp:100,role:5,actor:'R',session:'S',event:'SubagentStart',turn:'T',target:-1};
-const ctx=vm.createContext({document:{createElement:t=>new Element(t),body:new Element(),getElementById:id=>nodes[id]},window:{addEventListener(){}},
+const ctx=vm.createContext({document:{documentElement:{},querySelectorAll:()=>[],createElement:t=>new Element(t),body:new Element(),getElementById:id=>nodes[id]},window:{addEventListener(){}},
   URLSearchParams,location:{hash:''},Image:class {},AbortController,Option:class{},localStorage:{getItem(){},setItem(){}},
   clearTimeout,setTimeout,innerWidth:390,setInterval(){},
   fetch:async url=>({ok:true,status:200,json:async()=>url==='/api/me'?{projects,name:'owner',admin:1,local:true}:url.endsWith('diagnostics')?{office:true,exists:true,previous:'O',path:'/demo/AgentOffice',matched:0,recent:327,errors:0}:url==='/api/local/folders'?[{id:'L',name:'catalog',path:'/demo/catalog'},{id:'D',name:'Inventory',path:'/demo/Inventory'}]:url.endsWith('one')?{paired:true,snapshot:{runtime:true,hooks:'mixed',items:[{...event,status:'active',source:'runtime',action:'command'}]},beat:101,now:102,rows:[event,{...event,role:6,actor:'Q'}]}:{paired:false,now:103,rows:[]}})});
@@ -24,6 +24,24 @@ const alias=actor=>ctx.nickname({actor});
 const card=i=>nodes.sessions.children[i].children[0];
 const flush=()=>new Promise(r=>setImmediate(r));
 (async()=>{
+ await flush();await flush();
+ assert.equal(ctx.document.documentElement.lang,'en');
+ assert.equal(nodes.add.textContent,'＋ Add project');
+ assert.equal(nodes.signal.textContent,'Collector online');
+ assert.equal(ctx.systemMessage('Логин занят'),'Username already taken.');
+ nodes.demo.onclick();
+ for(let i=0;i<13;i++){
+   assert.doesNotMatch(nodes.summary.textContent,/[а-яё]/i);
+   nodes.next.onclick();
+ }
+ nodes.demo.onclick();await flush();await flush();
+ nodes.language.onclick();
+ assert.equal(ctx.document.documentElement.lang,'ru');
+ assert.equal(nodes.signal.textContent,'Сборщик на связи');
+ nodes.language.onclick();
+ assert.equal(nodes.manage.textContent,'Connection');
+ nodes.language.onclick();
+
  await flush();
  assert.equal(nodes.title.textContent,'Catalog');assert.match(nodes.signal.textContent,/на связи/);
  assert.equal(nodes.roster.children.length,8);assert.match(nodes.summary.textContent,/Review и QA/);
@@ -162,7 +180,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.match(nodes.signal.textContent,/Папка не выбрана/);
  assert.equal(nodes.sessions.hidden,true);
  await nodes.manage.onclick();
- assert.match(nodes.contents.children[0].textContent,/Mac уже подключён/);
+ assert.match(nodes.contents.children[0].textContent,/Компьютер уже подключён/);
  assert.equal(nodes.contents.children[2].textContent,'Связать папку');
  nodes.close.onclick();
  await nodes.add.onclick();assert.equal(nodes.modal.open,true);nodes.close.onclick();
