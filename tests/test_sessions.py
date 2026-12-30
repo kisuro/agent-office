@@ -26,11 +26,16 @@ class Files(unittest.TestCase):
         path.write_text(json.dumps(dict(type='session_meta',payload=meta))+'\n')
         self.append(path,'task_started',turn_id='step',root_turn_id='root')
         return path
+    def event_time(self):
+        if not hasattr(self,'clock'):return time.time()
+        self.clock+=0.01
+        return self.clock
+
     def append(self,path,event,**kwargs):
-        with path.open('a') as f:f.write(json.dumps(dict(timestamp=time.time(),type='event_msg',payload=dict(type=event,**kwargs)))+'\n')
+        with path.open('a') as f:f.write(json.dumps(dict(timestamp=self.event_time(),type='event_msg',payload=dict(type=event,**kwargs)))+'\n')
     def response(self,path,kind,**payload):
         with path.open('a') as f:
-            f.write(json.dumps(dict(timestamp=time.time(),type='response_item',payload={'type':kind,**payload}))+'\n')
+            f.write(json.dumps(dict(timestamp=self.event_time(),type='response_item',payload={'type':kind,**payload}))+'\n')
 
     def test_local_aliases(self):
         with patch.object(Path,'home',return_value=self.root):
@@ -664,6 +669,9 @@ class Files(unittest.TestCase):
             change()
             self.assertEqual(hooks.read_bytes(),unchanged)
     def test_local_and_remote(self):
+        # The assertions below check order across separate files. Windows wall
+        # clock ticks may otherwise give delegation and the following send identical times.
+        self.clock=time.time()-1
         qa=self.write('A','pipeline_qa')
         review=self.write('R','pipeline_reviewer')
         self.append(review,'exec_command_begin',command='git diff -- src/List.tsx')
