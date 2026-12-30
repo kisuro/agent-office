@@ -118,6 +118,31 @@ def messages(fp, size, meta, actor, peer, aliases, files):
     return rows.values()
 
 
+def open_log(path, flags):
+    """Open the file itself, never a symlink target. The caller also checks file identity."""
+    if os.name != 'nt':
+        return os.open(path, flags | os.O_NOFOLLOW)
+    import ctypes
+    from ctypes import wintypes
+    import msvcrt
+
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    create = kernel.CreateFileW
+    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    create.restype = wintypes.HANDLE
+    # GENERIC_READ, share read/write/delete with Codex, OPEN_EXISTING,
+    # FILE_FLAG_OPEN_REPARSE_POINT. Transfer handle ownership to the file descriptor.
+    handle = create(path, 0x80000000, 7, None, 3, 0x00200000, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except OSError:
+        kernel.CloseHandle(wintypes.HANDLE(handle))
+        raise
+
+
 def read(source, roots, project, a, b, version=''):
     root, files, aliases = source
     if a == b or a not in files or b not in files or root.is_symlink():
@@ -131,16 +156,17 @@ def read(source, roots, project, a, b, version=''):
                 st = path.stat()
                 if not stat.S_ISREG(st.st_mode):
                     raise ValueError()
-                inputs.append((actor, peer, path, st.st_ino, st.st_size, st.st_mtime_ns))
+                inputs.append((actor, peer, path, (st.st_dev, st.st_ino), st.st_size, st.st_mtime_ns))
             except (OSError, ValueError, RuntimeError):
                 partial = True
     mark = hashlib.sha256(repr((inputs, aliases, partial)).encode()).hexdigest()
     if version == mark and not partial:
         return dict(unchanged=True)
-    for actor, peer, path, inode, size, _ in inputs:
+    for actor, peer, path, identity, size, _ in inputs:
         try:
-            with open(path, 'rb', opener=lambda p,flags: os.open(p,flags|os.O_NOFOLLOW)) as fp:
-                if os.fstat(fp.fileno()).st_ino != inode:
+            with open(path, 'rb', opener=open_log) as fp:
+                opened = os.fstat(fp.fileno())
+                if (opened.st_dev, opened.st_ino) != identity or not stat.S_ISREG(opened.st_mode):
                     raise ValueError()
                 meta = sessions.header(fp)
                 if (meta.get('actor') or meta.get('session')) != actor or sessions.project_for(meta['cwd'], roots) != project:
