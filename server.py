@@ -255,7 +255,7 @@ def candidates(r:Request):
         if not local_owner(r,user(c,r)):fail(403)
     import bridge
     return [{'id':digest(str(p)),'name':p.name,'path':str(p),'office':office_folder(p)}
-            for p in bridge.sessions.folders(bridge.hooks.parent)]
+            for p in bridge.sessions.folders(bridge.hooks.parent,opencode=True)]
 
 @app.get('/api/projects/{pid}/diagnostics')
 def local_diagnostics(pid:str,r:Request):
@@ -266,7 +266,7 @@ def local_diagnostics(pid:str,r:Request):
     if not binding:return {}
     import bridge
     ref,roots=binding
-    result=bridge.sessions.diagnostics(bridge.hooks.parent,roots,ref)
+    result=bridge.sessions.diagnostics(bridge.hooks.parent,roots,ref,opencode=True)
     result['previous']=digest(roots[ref])
     result['office']=office_folder(roots[ref])
     return result
@@ -286,7 +286,7 @@ def selected_root(folder):
         except (ValueError,OSError):fail(409,'Папка не выбрана.')
         if root in (Path.home(),root.parent) or not root.is_dir():fail(400,'Выберите папку проекта')
     else:
-        root=next((x for x in bridge.sessions.folders(bridge.hooks.parent) if digest(str(x))==folder),None)
+        root=next((x for x in bridge.sessions.folders(bridge.hooks.parent,opencode=True) if digest(str(x))==folder),None)
         if not root:fail(409,'Не удалось найти выбранную папку. Обновите список.')
     return root
 
@@ -587,9 +587,11 @@ def feed(r:Request,pid:str):
                     for item in snapshot['items']:
                         saved=data.details.get(item['actor'] or item['session'])
                         # Never attach context from another turn or a newer, undelivered snapshot.
-                        if (saved and saved[:2]==(item['turn'],item['stamp'])
-                                and item['status'] in ('active','recent')):
-                            item.update(saved[2])
+                        if saved and saved[:2]==(item['turn'],item['stamp']):
+                            if item['status'] in ('active','recent'):
+                                item.update(saved[2])
+                            elif 'chatLink' in saved[2]:
+                                item['chatLink']=saved[2]['chatLink']
                         if not item['actor']:
                             title=data.titles.get(item['session'])
                             if title and title[:2]==(item['turn'],item['stamp']):

@@ -6,6 +6,8 @@ import os
 import re
 import stat
 import time
+import sqlite3
+from contextlib import closing
 
 import observe
 import sessions
@@ -14,11 +16,11 @@ import task_details
 
 def indexes(scanner, projects):
     """Group allowed files in one pass, keeping aliases local to each project."""
-    sources = {pid: (scanner.home / 'sessions', {}, {}) for pid in projects}
+    sources = {pid: (scanner.home / 'sessions', {}, {}, scanner.oc_chats.get(pid, {})) for pid in projects}
     for path, (_, _, state) in scanner.cache.items():
         if not state or state['pid'] not in sources:
             continue
-        _, files, aliases = sources[state['pid']]
+        _, files, aliases, _ = sources[state['pid']]
         actor = state['actor'] or state['session']
         files.setdefault(actor, []).append(path)
         for alias in state.get('aliases', []):
@@ -258,8 +260,44 @@ def open_log(path, flags):
         raise
 
 
+def read_opencode(parent, child, roots, project, version):
+    rows = []
+    try:
+        with closing(sessions.opencode_db()) as db:
+            db.execute('BEGIN')
+            members = {sid: (owner, sessions.project_for(cwd, roots)) for sid, owner, cwd in db.execute(
+                'SELECT id,parent_id,directory FROM session_v2 WHERE id IN (?,?) AND time_archived IS NULL',
+                (parent, child))}
+            if members.get(child) != (parent, project) or parent not in members or members[parent][1] != project:
+                return dict(rows=[], partial=True)
+            for stamp, sender, _, kind, text in sessions.oc_exchanges(db, parent, {child}, time.time(), True):
+                if kind == 'reply':
+                    # Strip only the known OpenCode envelope. Never display a raw notification.
+                    header, _, body = text.partition('\n') if isinstance(text, str) else ('', '', '')
+                    if not (header.startswith(f'<background-result kind="subagent" sessionID="{child}" state="completed" ')
+                            and header.endswith('>') and body.endswith('\n</background-result>')):
+                        text = None
+                    else:
+                        text = body.removesuffix('\n</background-result>')
+                body = message_body(text) if isinstance(text, str) and len(text) <= 65536 else dict(text='', hidden=True)
+                rows.append(dict(sender=observe.anon('opencode:'+sender), stamp=stamp, status='sent',
+                                 kind='delegate' if kind == 'delegate' else 'message', **body))
+    except (sqlite3.Error, OSError, RuntimeError, ValueError):
+        return dict(rows=[], partial=True)
+    rows.sort(key=lambda row: row['stamp'])
+    mark = hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
+    if version == mark:
+        return dict(unchanged=True)
+    return dict(rows=rows, partial=False, version=mark)
+
+
 def read(source, roots, project, a, b, version=''):
-    root, files, aliases = source
+    root, files, aliases, chats = source
+    for key in (a, b):
+        if key in chats:
+            parent, child, edge = chats[key]
+            if {a, b} == {edge['sender'], edge['receiver']}:
+                return read_opencode(parent, child, roots, project, version)
     if a == b or a not in files or b not in files or root.is_symlink():
         return dict(rows=[], partial=True)
     inputs, result, partial = [], [], False

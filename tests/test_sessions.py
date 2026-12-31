@@ -946,6 +946,126 @@ class Files(unittest.TestCase):
             unchanged=hooks.read_bytes()
             change()
             self.assertEqual(hooks.read_bytes(),unchanged)
+    def opencode_fixture(self,folder):
+        path=self.root/'opencode.db'
+        now=int(time.time()*1000)
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript('''
+                CREATE TABLE session_v2(id,parent_id,directory,agent,time_busy,time_idle,time_updated,time_archived);
+                CREATE TABLE session_message(id,session_id,type,seq,time_updated,time_created,data);
+                CREATE TABLE session_part(session_id,message_id,type,ordinal,time_updated,data);
+            ''')
+            db.execute("INSERT INTO session_v2 VALUES ('parent',NULL,?,'build',?,NULL,?,NULL)",
+                       (str(folder),now-1000,now))
+            db.execute("INSERT INTO session_message VALUES ('m','parent','assistant',1,?,?,'{}')",(now,now-900))
+            db.execute("INSERT INTO session_part VALUES ('parent','m','tool',0,?,?)",
+                       (now,'{"name":"patch","output":"secret"}'))
+            db.commit()
+        return path
+
+    def test_opencode(self):
+        self.write()
+        path=self.opencode_fixture(self.folders[0])
+        with patch.dict(os.environ,OPENCODE_DB=str(path)),closing(sqlite3.connect(path)) as db:
+            for sid,folder in [('child',0),('other',1)]:
+                db.execute("INSERT INTO session_v2 VALUES (?,'parent',?,'qa',?,NULL,?,NULL)",
+                           (sid,str(self.folders[folder]),int(time.time()*1000),int(time.time()*1000)))
+            db.commit()
+            self.assertIn(self.folders[1],sessions.folders(self.home,opencode=True))
+            now=time.time()
+            def scan(delay=0):
+                return self.watch.scan(self.roots,now+delay,local={'Catalog'})
+            board=scan()
+            self.assertEqual(board['Inventory']['items'],[])
+            items=board['Catalog']['items']
+            self.assertEqual(len(items),3)
+            main=next(x for x in items if x['action']=='edit')
+            key=main['session']
+            self.assertNotEqual(key,sessions.observe.anon('parent'))
+            self.assertEqual(next(x for x in items if x['actor'])['session'],key)
+            self.assertNotRegex(str((board,self.watch.operations)),'secret|parent|child')
+            self.assertEqual(len(self.watch.scan(self.roots)['Catalog']['items']),1)
+            self.assertTrue(all(x['status']=='uncertain' for x in scan(181)['Catalog']['items']))
+            db.execute("UPDATE session_v2 SET time_idle=?",(int(now*1000)+1,))
+            db.commit()
+            self.watch=sessions.Scanner(self.home)
+            self.assertEqual(sum(x['status']=='idle' for x in scan(1)['Catalog']['items']),2)
+            self.assertFalse(scan(86402)['Catalog']['items'])
+            db.execute('DROP TABLE session_message')
+            db.commit()
+            self.assertEqual(len(scan()['Catalog']['items']),1)
+
+    def test_opencode_timing(self):
+        path=self.opencode_fixture(self.folders[0])
+        with patch.dict(os.environ,OPENCODE_DB=str(path)),closing(sqlite3.connect(path)) as db:
+            t=db.execute('SELECT time_updated FROM session_v2').fetchone()[0]
+            db.execute('UPDATE session_v2 SET time_idle=?',(t-5000,))
+            for seq,start,end in [(-2,-20000,-12000),(-1,-14000,-10000),(0,-8000,-6000)]:
+                db.execute("INSERT INTO session_message VALUES (?,'parent','assistant',?,?,?,?)",
+                           (str(seq),seq,t+end,t+start,json.dumps(dict(time=dict(completed=t+end)))))
+            db.execute("INSERT INTO session_part VALUES ('parent','-2','tool',1,?,?)",
+                       (t-15000,json.dumps(dict(name='question',time=dict(ran=t-18000,completed=t-15000)))))
+            db.commit()
+            def item(delay=0):
+                return sessions.Scanner(self.home).scan(self.roots,t/1000+delay,local={'Catalog'})['Catalog']['items'][0]
+            running=item()
+            self.assertEqual(running['status'],'recent')
+            self.assertAlmostEqual(running['workSeconds'],9.9)
+            self.assertEqual(running['workSince'],t/1000)
+            self.assertNotIn('workSince',item(181))
+            db.execute("INSERT INTO session_part VALUES ('parent','m','tool',1,?,?)",
+                       (t,json.dumps(dict(name='question',time=dict(ran=t-400)))))
+            db.commit()
+            self.assertEqual(item()['action'],'input')
+            self.assertNotIn('workSince',item())
+            db.execute("UPDATE session_part SET data=? WHERE message_id='m' AND ordinal=1",
+                       (json.dumps(dict(name='question',time=dict(ran=t-400,completed=t+500))),))
+            db.execute("UPDATE session_message SET data=?,time_updated=? WHERE id='m'",
+                       (json.dumps(dict(time=dict(completed=t+2000))),t+2000))
+            db.execute('UPDATE session_v2 SET time_idle=?',(t+2100,))
+            db.commit()
+            self.assertAlmostEqual(item(3)['workSeconds'],11)
+            self.assertNotIn('workSince',item(3))
+
+    def oc_pair(self,db,folder):
+        t=db.execute('SELECT time_updated FROM session_v2 WHERE id="parent"').fetchone()[0]
+        db.execute("INSERT INTO session_v2 VALUES ('child','parent',?,'general',?,?,?,NULL)",
+                   (str(folder),t-800,t-100,t-100))
+        for i,who,status in [(1,None,'completed'),(2,'child','completed'),(3,'child','error'),(4,'other','completed')]:
+            args=dict(prompt=f'Task {i}\npassword: secret')
+            if who:args['sessionID']=who
+            state=dict(status=status,input=args,metadata=dict(sessionID='child'),content=['private output'])
+            db.execute("INSERT INTO session_part VALUES ('parent','m','tool',?,?,?)",
+                       (i,t-900+i*100,json.dumps(dict(name='subagent',state=state))))
+        text='<background-result kind="subagent" sessionID="child" state="completed" description="Example">\nDone\n</background-result>'
+        for i,source in enumerate(['shell','subagent'],2):
+            message=dict(metadata=dict(source=source,state='completed',childID='child'),text=text)
+            db.execute("INSERT INTO session_message VALUES (?,'parent','synthetic',?,?,?,?)",
+                       (str(i),i,t-50,t-50,json.dumps(message)))
+        db.commit()
+
+    def test_opencode_chat(self):
+        import conversations
+        path=self.opencode_fixture(self.folders[0])
+        with patch.dict(os.environ,OPENCODE_DB=str(path)),closing(sqlite3.connect(path)) as db:
+            self.oc_pair(db,self.folders[0])
+            snap=self.watch.scan(self.roots,local={'Catalog'})['Catalog']
+            self.assertNotRegex(str(snap),'Task|Done|secret|private')
+            edge=snap['links'][0]
+            self.assertEqual(edge['kind'],'reply')
+            a,b=edge['sender'],edge['receiver']
+            source=conversations.index(self.watch,'Catalog')
+            def read(version=''):
+                return conversations.read(source,self.roots,'Catalog',b,a,version)
+            result=read()
+            self.assertEqual([(r['sender'],r['text']) for r in result['rows']],[(b,'Task 1'),(b,'Task 2'),(a,'Done')])
+            self.assertTrue(result['rows'][0]['hidden'])
+            self.assertEqual(read(result['version']),dict(unchanged=True))
+            db.execute("UPDATE session_v2 SET directory=? WHERE id='child'",(str(self.folders[1]),))
+            db.commit()
+            self.assertEqual(read(),dict(rows=[],partial=True))
+            self.assertFalse(self.watch.scan(self.roots,local=set(self.roots))['Catalog']['links'])
+
     def test_local_and_remote(self):
         # The assertions below check order across separate files. Windows wall
         # clock ticks may otherwise give delegation and the following send identical times.
@@ -973,6 +1093,9 @@ class Files(unittest.TestCase):
             s.bind(('127.0.0.1',0))
             port=str(s.getsockname()[1])
         env={**{k:os.environ[k] for k in ('SystemRoot','TEMP','TMP') if k in os.environ},'PYTHONUTF8':'1','USERPROFILE':str(self.root),'PATH':os.environ['PATH'],'HOME':str(self.root),'CODEX_HOME':str(self.home),'PORT':port}
+        env['OPENCODE_DB']=str(self.opencode_fixture(party))
+        with closing(sqlite3.connect(env['OPENCODE_DB'])) as ocdb:
+            self.oc_pair(ocdb,party)
         running=[]
         def launch():
             proc=subprocess.Popen([sys.executable,'server.py','--headless'],cwd=ROOT,env=env,stdout=subprocess.PIPE,text=True,encoding='utf-8')
@@ -1029,7 +1152,18 @@ class Files(unittest.TestCase):
                         return r['snapshot']['items']
                     time.sleep(.15)
                 self.fail('missing live activity '+str(r))
-            wait(left,{-1,5,6});wait(right,{2});wait(portal,{4})
+            wait(left,{-1,5,6});wait(right,{2})
+            combined=wait(portal,{-1,4})
+            oc=next(x for x in combined if not x['actor'])
+            self.assertEqual((oc['sessionTitle'],oc['action']),('OpenCode','edit'))
+            self.assertAlmostEqual(oc['workSeconds'],0.9,places=3)
+            edge=next(x['chatLink'] for x in combined if 'chatLink' in x)
+            route=portal+'/chat/'+edge['sender']+'/'+edge['receiver']
+            self.assertEqual(c.get(route).raise_for_status().json()['rows'][-1]['text'],'Done')
+            self.assertEqual(c.get(route,headers={'X-Forwarded-For':'127.0.0.1'}).status_code,403)
+            self.assertNotIn('chatLink',c.get(portal,headers={'X-Forwarded-For':'127.0.0.1'}).text)
+            route=portal+'/operations/'+oc['session']+'/'+oc['session']
+            self.assertEqual(c.get(route).raise_for_status().json()['rows'][0]['label'],'Изменение файла')
             self.assertEqual(c.get(right).json()['folder']['deskLabels'],{'1':'Planning','2':'Copy desk'})
             self.assertNotIn('deskLabels',c.get(left).text)
             remote=c.get(right,headers={'X-Forwarded-For':'127.0.0.1'}).json()
@@ -1067,13 +1201,13 @@ class Files(unittest.TestCase):
             self.assertNotRegex(c.get(left,headers={'X-Forwarded-For':'127.0.0.1'}).text,
                                 'Verify the product|List.tsx|assignment|меню товара|Проверяю правки|progress|activity|dispatch|Сверь|sessionTitle|Товары в каталоге')
             with closing(sqlite3.connect(self.root/'.local/share/agent-office-server/office.db')) as db:
-                self.assertNotRegex(str(db.execute('SELECT payload FROM snapshots').fetchall()),'Verify the product|List.tsx|assignment|меню товара|progress|activity')
+                self.assertNotRegex(str(db.execute('SELECT payload FROM snapshots').fetchall()),'Verify the product|List.tsx|assignment|меню товара|progress|activity|chatLink|Task 1|Done|secret')
             stop(running[-1])
             # The persisted snapshot can predate the restarted collector and
             # its in-memory operation history. Wait for a fresh scan.
             restart=time.time()
             self.assertEqual(launch(),url)
-            wait(left,{-1,5,6},restart);wait(right,{2});wait(portal,{4})
+            wait(left,{-1,5,6},restart);wait(right,{2});wait(portal,{-1,4})
             self.assertEqual(c.get(left+suffix).json()['rows'],history)
             self.append(qa,'task_complete')
             items=wait(left,{-1,5})

@@ -209,7 +209,22 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.match(read(nodes.chatBody),/Check search.*Translated/);
  await nodes.chatBody.children[0].children[1].onclick();await flush();
  assert.match(read(nodes.chatBody),/Проверь поиск/);
- nodes.closeChat.onclick();nodes.language.onclick();ctx.fetch=savedFetch;
+ nodes.closeChat.onclick();nodes.language.onclick();
+ // Historical OpenCode pairs remain available without a live arrow or a mapped role.
+ vm.runInContext(`{
+   const original=data;
+   data={...data,rows:[],snapshot:{...data.snapshot,links:[],items:[
+    {session:'PS',actor:'',role:-1,stamp:101,status:'recent',source:'log',sessionTitle:'OpenCode'},
+    {session:'PS',actor:'D',role:-1,stamp:70,status:'idle',source:'log',
+     chatLink:{sender:'D',receiver:'PS',stamp:70,kind:'reply'}}
+   ]}};
+   pairs.clear();render();globalThis.restoreChat=original
+ }`,ctx);
+ assert.equal(nodes.pairs.children.length,1);
+ nodes.pairs.children[0].onclick();await flush();
+ assert.equal(chats.at(-1).split('?')[0],'/api/projects/one/chat/D/PS');
+ nodes.closeChat.onclick();ctx.fetch=savedFetch;
+ vm.runInContext('data=restoreChat;render()',ctx);
  console.log('Arrow targeting, original, translation and two-way chat passed');
  // Session selection precedes source and role filters and survives missing snapshots.
  const labels=()=>Array.from(nodes.session.options,o=>o.textContent);
@@ -324,7 +339,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assertCleared();
  nodes.clearFilters.onclick();
  assertCleared();
- assert.match(read(nodes.context),/Чат Codex/);
+ assert.match(read(nodes.context),/списке «Чат»/);
  assert.equal(labels().length,3);
  nodes.session.value='Alpha';nodes.session.onchange();
  ctx.render();

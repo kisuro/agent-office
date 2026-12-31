@@ -801,7 +801,7 @@ $('add').onclick=act(async()=>{
  }
  const list=el('div',null,'pickProject'),folders=el('select');
  folders.ariaLabel=tr('Папка проекта','Project folder');
- folders.append(new Option(tr('Выберите папку Codex…','Choose a Codex folder…'),''));
+ folders.append(new Option(tr('Выберите папку проекта…','Choose a project folder…'),''));
  let failed=false;
  const choices=await api('/api/local/folders').catch(()=>{failed=true;return []});
  for(const f of choices)if(!f.office)folders.append(new Option(f.path,f.id));
@@ -818,13 +818,13 @@ $('add').onclick=act(async()=>{
   connect.disabled=true;
   try{
    const created=await api('/api/local/projects',{folder,name:folder==='finder'?'':input.value});
-   $('modal').close();await init(created.id);notify(tr('Папка подключена. Ищем сеансы Codex…','Connected. Looking for Codex sessions…'))
+   $('modal').close();await init(created.id);notify(tr('Папка подключена. Ищем сеансы…','Connected. Looking for sessions…'))
   }finally{connect.disabled=false}
  }
- list.append(el('p',tr('Выберите папку, которую открыли в Codex. Офис прочитает локальные журналы Codex для этого проекта.','Choose the folder you opened in Codex. The office will read local Codex logs for this project.')));
+ list.append(el('p',tr('Выберите папку, которую открыли в Codex или OpenCode. Офис прочитает метаданные локальных сеансов проекта.','Choose the folder you opened in Codex or OpenCode. The office will read local session metadata for this project.')));
  if(choices.some(f=>!f.office))list.append(folders,path,input,connect);
  else if(failed)list.append(el('p',tr('Не удалось загрузить папки. Закройте окно и повторите попытку.','Could not load folders. Close this window and try again.'),'danger'));
- else list.append(el('p',tr('Откройте проект в Codex, затем снова нажмите «＋ Проект».','Open your project in Codex, then click Add project again.')));
+ else list.append(el('p',tr('Откройте проект в Codex или OpenCode, затем снова нажмите «＋ Проект».','Open your project in Codex or OpenCode, then click Add project again.')));
  if(account.picker)list.append(button(tr('Подключить папку вручную…','Browse for a folder…'),()=>link('finder')));
  const manual=el('details'),name=el('input');name.placeholder=input.placeholder;name.maxLength=48;
  manual.append(el('summary',tr('Создать вкладку вручную','Create a tab manually')),name,add);
@@ -848,20 +848,20 @@ function folderSelector(list,p,folders,info){
   list.push(el('b',tr('Текущая папка','Current folder')),el('div',info.path,'folderPath'));
   const detail=!info.exists?tr('Папка не найдена на диске.','Folder not found on disk.'):isOfficeMismatch(p,info)?tr('Выбрана папка самого Agent Office. Укажите исходники проекта ','This is the Agent Office folder. Select the source folder for ')+p.name+'.':!info.logDir?tr('Не найден каталог сеансов Codex.','Codex session directory not found.'):!info.recent?tr('Нет локальных журналов за последние сутки.','No local logs in the last 24 hours.'):!info.matched?tr('За сутки нет совпадений с этой папкой. Проверьте путь к исходникам.','No matches for this folder in the last 24 hours. Check the source path.'):tr('Последнее изменение журнала · ','Last log update · ')+new Date(info.last*1000).toLocaleString((en?'en-GB':'ru-RU'));
   list.push(el('p',detail,info.matched?'hint':'danger'),el('p',tr('Журналы за 24 часа · ','Logs in 24 hours · ')+info.recent+tr(' / В этой папке · ',' / In this folder · ')+info.matched+tr(' / Ошибки чтения · ',' / Read errors · ')+info.errors,'hint'));
- }else list.push(el('p',tr('Компьютер уже подключён. Выберите папку исходников из проектов Codex. Офис начнёт читать метаданные сеансов этой папки и связанных worktree.','This computer is connected. Select a Codex project folder to read session metadata for it and its worktrees.')));
+ }else list.push(el('p',tr('Компьютер уже подключён. Выберите папку проекта в Codex или OpenCode. Офис начнёт читать метаданные сеансов этой папки и связанных worktree.','This computer is connected. Select a Codex or OpenCode project folder to read session metadata for it and its worktrees.')));
  async function link(folder){
   if(!folder)return notify(tr('Выберите папку','Select a folder'));
   const chosen=options.find(f=>f.id===folder);
   if(isOfficeMismatch(p,chosen)&&!confirm(tr('Вы выбрали сам Agent Office. Отслеживать разработку офиса во вкладке ','You selected Agent Office itself. Track its development in the tab ')+p.name+'?'))return;
   await api(path+'/local',{folder,previous:info?.previous});
-  $('modal').close();await init(pid);notify(tr('Папка связана. Ищем сеансы Codex…','Folder linked. Looking for Codex sessions…'))
+   $('modal').close();await init(pid);notify(tr('Папка связана. Ищем сеансы…','Folder linked. Looking for sessions…'))
  }
  if(options.length){
   const select=el('select');select.id='roots';select.ariaLabel=tr('Папка исходников','Source folder');
   if(options.filter(f=>matches(p,f)).length!==1)select.append(new Option(tr('Выберите папку…','Choose a folder…'),''));
   for(const f of options)select.append(new Option(f.path+(f.office?tr(' · сам офис',' · Agent Office itself'):''),f.id));
   list.push(select,button(info?tr('Сменить папку','Change folder'):tr('Связать папку','Link folder'),()=>link(select.value),'primary'));
- }else if(!info)list.push(el('p',tr('Папок в локальном профиле Codex пока нет. Откройте проект в Codex или выберите папку вручную.','No folders found in your local Codex profile. Open a project in Codex first.')));
+ }else if(!info)list.push(el('p',tr('Папки не найдены. Откройте проект в Codex или OpenCode.','No folders found. Open a project in Codex or OpenCode.')));
  if(account.picker)list.push(button(tr('Выбрать вручную…','Browse for a folder…'),()=>link('finder')));
  if(info)return;
  const pairs=account.projects.filter(x=>!x.paired).map(x=>[x,folders.filter(f=>matches(x,f))]).filter(([,fs])=>fs.length===1);
@@ -1526,7 +1526,7 @@ function showSessions(state,online,chatId){
  wrap.hidden=!state.sessionRows.length;
  if(wrap.hidden){wrap.replaceChildren();return}
  const title=el('div',null,'row');
- title.append(el('b',tr('Сеансы Codex','Codex sessions')),el('span',tr('Участники · ','Members · ')+state.sessionRows.filter(e=>roleFilter<0||roleFilter===e.role).length,'hint'));
+ title.append(el('b',tr('Сеансы','Sessions')),el('span',tr('Участники · ','Members · ')+state.sessionRows.filter(e=>roleFilter<0||roleFilter===e.role).length,'hint'));
  const out=[title],members=new Map(state.sessionRows.map(e=>[e.actor||e.session,e]));
  for(const e of state.sessionRows){
    if(roleFilter>=0&&roleFilter!==e.role)continue;
@@ -1692,7 +1692,10 @@ function renderBoard(fromPoll){
  sessionState=new Map(state.sessionRows.map(e=>[memberKey(e),e]));
  showWorkTimes(workTimes(state,rows,data?.now,live,hookEvidence),cleared);
  showOverview(state,online);
- rememberPairs(state.overlay.arrows);
+ const participantsInView=new Set(state.sessionRows.map(identity));
+ const chatLinks=state.sessionRows.map(e=>e.chatLink).filter(edge=>edge&&
+   participantsInView.has(edge.sender)&&participantsInView.has(edge.receiver));
+ rememberPairs([...chatLinks,...state.overlay.arrows]);
  showSessions(state,online,chatId);
  refreshChat();
  refreshAgent(state);
@@ -1710,8 +1713,8 @@ function renderBoard(fromPoll){
  const total=[...new Set([...visible,...(state.main?[0]:[])])].reduce((n,i)=>n+Math.max(1,state.overlay.notes[i].length),0);
  $('active').textContent=tr('У столов · ','At desks · ')+total+(state.overlay.away.length?tr(' · Перерыв · ',' · On break · ')+state.overlay.away.length:'');
  const report=meeting&&!meeting.edge.sender?meeting.edge:null;
- const folderHint=tr('Выберите папку, которую открыли в Codex.','Choose the folder you opened in Codex.');
- const startHint=tr('Проверьте папку проекта и запустите задачу в Codex.','Check the project folder and start a task in Codex.');
+ const folderHint=tr('Выберите папку, которую открыли в Codex или OpenCode.','Choose the folder you opened in Codex or OpenCode.');
+ const startHint=tr('Проверьте папку проекта и запустите задачу в Codex или OpenCode.','Check the project folder and start a task in Codex or OpenCode.');
  let summary='';
  if(!projectId&&account.local)summary=folderHint;
  else if(failedPoll)summary=tr('Текущий статус неизвестен','Current status unknown');
@@ -1748,7 +1751,7 @@ function renderBoard(fromPoll){
   hint=tr('Событий в выборке · ','Matching events · ')+shown.length+(data.rows.length===1000?tr(' · окно ограничено',' · limited window'):'')
  }
  if(online&&snap&&(!channel||channel==='sessions')&&(!selected||items.length)){
-   headline=state.sessionRows.length?tr('Участники сеансов','Session members'):active.length?tr('Получен старт агента','Agent started'):tr('Сеансы Codex не найдены','No Codex sessions found');
+   headline=state.sessionRows.length?tr('Участники сеансов','Session members'):active.length?tr('Получен старт агента','Agent started'):tr('Сеансы не найдены','No sessions found');
    hint=(snap.runtime?tr('Доступен локальный сервер Codex. ','Local Codex server available. '):snap.logs?tr('Доступны локальные журналы. ','Local logs available. '):tr('Нет доступа к локальным сеансам. ','Local sessions unavailable. '))+(state.sessionRows.length?tr('Обновляется автоматически.','Updates automatically.'):tr('Проверьте папку и выбранный сеанс.','Check the folder and selected session.'));
    const matching=state.current.filter(e=>roleFilter<0||roleFilter===e.role);
    if(account.local&&matching.length){
@@ -1772,10 +1775,10 @@ function renderBoard(fromPoll){
    hint=tr('Сейчас отслеживается «','Currently tracking “')+data.folder.name+tr('». Выберите папку исходников ','”. Choose the source folder for ')+project().name+'.'
  }else if(online&&cleared){
    headline=tr('Нет активных задач','No active tasks');
-   hint=tr('Чтобы посмотреть команду, время работы и журнал, выберите задачу в списке «Чат Codex».','Choose a task in Codex chat to see its team, work time and activity log.')
+   hint=tr('Чтобы посмотреть команду, время работы и журнал, выберите задачу в списке «Чат».','Choose a task in Chat to see its team, work time and activity log.')
  }else if(online&&snap&&!snap.items.length&&data.folder&&roleFilter<0&&!channel&&!selected){
    headline=tr('Сеансов в «','No sessions in “')+data.folder.name+tr('» не найдено','”');
-   hint=snap.logs||snap.runtime?startHint:tr('Проверьте доступ к локальным журналам Codex.','Check access to local Codex logs.')
+   hint=snap.logs||snap.runtime?startHint:tr('Проверьте доступ к локальным сеансам Codex или OpenCode.','Check access to local Codex or OpenCode sessions.')
  }
  box.replaceChildren(el('b',headline),hint);
  if(online&&data?.folder&&(wrong||missing||!selected&&!cleared&&!snap?.items.length))box.append(el('br'),button(wrong||missing?tr('Сменить папку','Change folder'):tr('Проверить папку','Check folder'),manage));
@@ -1796,7 +1799,7 @@ async function poll(){
   // if an older server or cached response accidentally includes them.
   if(!account.local||update.detailMode!=='local'){
    for(const e of update.snapshot?.items||[]){
-    for(const key of ['dispatch','assignment','step','progress','progressAt','activity','previous','teamStep','sessionTitle'])delete e[key]
+    for(const key of ['dispatch','assignment','step','progress','progressAt','activity','previous','teamStep','sessionTitle','chatLink'])delete e[key]
    }
   }
   if((data?.paired&&!update.paired)||(localAccess()&&update.detailMode!=='local')||(offline&&data?.snapshot))clearDetails();

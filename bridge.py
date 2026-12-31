@@ -294,6 +294,10 @@ def collect_local(scanner,projects,roots,snaps,origin):
     histories={p:scanner.operations[p] for p in scanner.details if projects[p]['url']==origin}
     chats=conversations.indexes(scanner,histories)
     titles=sessions.chat_titles(scanner.home,snaps,histories)
+    for pid in titles:
+        for item in snaps[pid]['items']:
+            if not item['actor'] and item['session'] in scanner.opencode[pid]:
+                titles[pid][item['session']]=(item['turn'],item['stamp'],'OpenCode')
     result={}
     for pid,operations in histories.items():
         device=hashlib.sha256(projects[pid]['key'].encode()).hexdigest()
@@ -318,7 +322,9 @@ def run(remote=False,local_origin=None):
                 home=Path(conf.get('codex_home',str(hooks.parent)))
                 if not scanner or scanner.home!=home:scanner=sessions.Scanner(home)
                 try:
-                    snaps=scanner.scan(roots)
+                    local={p for p in roots if local_origin and local_origin.startswith('http://127.0.0.1:')
+                           and projects[p]['url']==local_origin}
+                    snaps=scanner.scan(roots,local=local)
                     if local_origin and local_origin.startswith('http://127.0.0.1:'):
                         local_projects=collect_local(scanner,projects,roots,snaps,local_origin)
                     status=hook_status()
