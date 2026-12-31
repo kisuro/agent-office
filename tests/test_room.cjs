@@ -124,6 +124,18 @@ for(const compact of [false,true]){
  for(const note of notes[4])assert.ok(labels.includes(note.nickname+' · '+note.text));
 }
 console.log('Named map labels, grouped agents and kitchen click targets passed');
+for(const scale of [.25,.7]){
+ calls.length=0;
+ const deskLabels={0:'Coordinator',1:'Editor',4:'Web team',5:'Очень длинная подпись рабочего места для тестирования'};
+ const scene=env.paint(c,{}, {},visible,'alone',1,scale<.44,true,[],{notes,scale,deskLabels},0);
+ const captions=calls.filter(([op])=>op==='fillText').map(v=>v[1]);
+ assert.ok(captions.includes('EDITOR'));
+ assert.ok(captions.includes(scale<.33?'WEB TEAM':'WEB TEAM ×4'));
+ assert.ok(captions.some(s=>s.startsWith('ОЧЕНЬ')&&s.endsWith('…')));
+ assert.equal(scene.hits.filter(h=>h.label.startsWith('WEB TEAM №')).length,4);
+ assert.ok(scene.hits.some(h=>h.label.startsWith('Product owner')));
+ assert.ok(!captions.includes('COORDINATOR'))
+}
 const guests=env.meetingSeats([{i:4,id:'D1'},{i:4,id:'D3'}]);
 const seats=vm.runInContext('seats',env);
 const discussion=t=>env.paint(c,{}, {},visible,'explicit',t,false,true,[],{notes,arrows,guests},t);

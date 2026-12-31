@@ -277,10 +277,11 @@ def flush(pid,v,snapshot=None):
 # In-process only. Never include task details in HTTP ingestion or the disk queue.
 local_details={}
 local_titles={}
+local_profiles={}
 local_operations={}
 local_chats={}
 def run(remote=False,local_origin=None):
-    global local_details,local_titles,local_operations,local_chats
+    global local_details,local_titles,local_profiles,local_operations,local_chats
     prepare()
     nextbeat={};retry={};last={};keys={}
     scanner=None
@@ -303,6 +304,7 @@ def run(remote=False,local_origin=None):
                         local_details={p:details for p,details in scanner.details.items() if projects[p]['url']==local_origin}
                         local_operations={(p,roots[p],hashlib.sha256(projects[p]['key'].encode()).hexdigest()):scanner.operations[p]
                                           for p in local_details}
+                        local_profiles={key:scanner.profiles[key[0]] for key in local_operations}
                         titles=sessions.chat_titles(home,snaps,{p:scanner.operations[p] for p in local_details})
                         local_titles={key:titles.get(key[0],{}) for key in local_operations}
                     status=hook_status()

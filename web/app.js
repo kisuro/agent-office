@@ -1,6 +1,6 @@
 'use strict';
-const roles=['Orchestrator','Analysis / Plan','Writer','Designer','Developer','Reviewer','QA','Release'];
-let sources,descriptions,demoSteps;
+const defaultRoles=['Orchestrator','Analysis / Plan','Writer','Designer','Developer','Reviewer','QA','Release'];
+let roles=defaultRoles,sources,descriptions,demoSteps;
 function localizeEvents(){
 sources={mac:'Codex',report:tr('Отчёт','Report'),stream:'CLI'};
 descriptions={SessionStart:tr('Начало сеанса','Session started'),UserPromptSubmit:tr('Запрос отправлен','Request sent'),Stop:tr('Сигнал остановки','Stop signal'),SessionEnd:tr('Сеанс закрыт','Session closed'),Interrupt:tr('Прерывание','Interrupted'),SubagentStart:tr('Старт','Start'),SubagentStop:tr('Сигнал остановки','Stop signal'),'thread.started':tr('Новый поток','New thread'),'turn.started':tr('Начало шага','Turn started'),'turn.completed':tr('Шаг завершён','Turn completed'),'turn.failed':tr('Ошибка шага','Turn failed'),'item.started':tr('Начало действия','Action started'),'item.completed':tr('Действие завершено','Action completed'),error:tr('Ошибка','Error'),start:tr('В работе','Working'),done:tr('Завершено','Completed'),waiting:tr('Ожидание','Waiting'),pass:'PASS',fail:'FAIL',fix:tr('Исправления →','Fixes →'),handoff:tr('Передача →','Handoff →')};
@@ -99,7 +99,11 @@ function nickname(e,dative=false){
 }
 const named=e=>nickname(e)+' ('+memberName(e)+')';
 function messageView(send){
- const names=send.recipients.map(e=>en?'To '+named(e):(toRole[e.role]||(e.actor?'Агенту':'Владельцу продукта'))+' '+nickname(e,true));
+ const names=send.recipients.map(e=>{
+  if(en)return 'To '+named(e);
+  if(roles[e.role]!==defaultRoles[e.role])return 'Кому · '+named(e);
+  return (toRole[e.role]||(e.actor?'Агенту':'Владельцу продукта'))+' '+nickname(e,true)
+ });
  const peers=send.recipients.map(named);
  if(!names.length||send.unresolved){const missing=tr('Адресат не определён','Unknown recipient');names.push(missing);peers.push(missing)}
  const target=names.join(', '),route=named(send.sender)+' → '+peers.join(', ');
@@ -953,6 +957,7 @@ function planJourneys(away,notes,start,still){
  journeys=next
 }
 function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows:[]}){
+ overlay={...overlay,deskLabels:roles};
  mainOnMap=main||!!overlay.away?.some(a=>a.owner)&&!visible.has(0);
  if(main)visible=new Set([...visible,0]);
  const key=[rev,detailEpoch,projectId,$('session').value,$('channel').value,[...visible],which,stamp,innerWidth,demo,main,...counts,JSON.stringify(overlay),playing].join('|');
@@ -1557,6 +1562,8 @@ function render(fromPoll=false){
  if(before&&!before.isConnected)focusControl(before.dataset?.focus)
 }
 function renderBoard(fromPoll){
+ const desks=!demo&&localAccess()&&data.folder?.deskLabels;
+ roles=desks?defaultRoles.map((name,i)=>desks[i]||name):defaultRoles;
  $('add').textContent=tr('＋ Проект','＋ Add project');
  $('language').textContent=en?'EN ⇄ RU':'RU ⇄ EN';
  translationInfo();
@@ -1654,7 +1661,8 @@ function renderBoard(fromPoll){
   summary=arrows.slice(0,3).map(({a,b,sender,receiver})=>peer(a,sender)+' → '+peer(b,receiver)).join(' · ');
   if(arrows.length>3)summary+=' · +'+(arrows.length-3)
  }else if(state.reported.size)summary=tr('По отчётам · ','Reports · ')+[...state.reported].map(i=>roles[i]).join(', ');
- else if(parallel)summary=tr('Review и QA · старты в одном шаге','Review and QA · started in the same turn');
+ else if(parallel)summary=(roles[5]===defaultRoles[5]?'Review':roles[5])+tr(' и ',' and ')+roles[6]+
+   tr(' · старты в одном шаге',' · started in the same turn');
  else if(active.length)summary=tr('Нажмите на агента, чтобы открыть историю, или на стрелку, чтобы открыть чат.','Select an agent for history or an arrow for chat.');
  $('summary').textContent=summary;
  const shown=rows.filter(e=>roleFilter<0||e.role===roleFilter||e.target===roleFilter);

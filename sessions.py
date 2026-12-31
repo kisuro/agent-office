@@ -57,7 +57,7 @@ def identity(v):
     aid=observe.anon(v.get('id'))
     if not aid:raise ValueError('Missing Codex thread ID')
     return dict(session=observe.anon(parent) or aid,actor=aid if parent or sub or idx>=0 else '',
-                role=idx,turn='',ticket='',pipeline=False)
+                role=idx,profile=observe.anon(role),turn='',ticket='',pipeline=False)
 
 def recent_paths(home):
     # Bound discovery to the active sessions tree. Never follow symlinks or paths supplied in records.
@@ -608,6 +608,7 @@ class Scanner:
         self.refresh=0
         self.paths=[]
         self.live={}
+        self.profiles={}
         self.rpc_due=0
         self.connected=False
         self.details={}
@@ -633,6 +634,8 @@ class Scanner:
         turns={}
         self.details={pid:{} for pid in roots}
         self.operations={pid:{} for pid in roots}
+        self.profiles={pid:{} for pid in roots}
+        profiles={}
         for path in self.paths:
             try:
                 if not path.resolve().is_relative_to(self.home/'sessions'):continue
@@ -653,6 +656,7 @@ class Scanner:
             if not s['actor']:
                 aliases[s['pid']].setdefault((s['session'],observe.anon('/root')),set()).add(key)
             if key not in d or d[key]['stamp']<s['stamp']:
+                profiles[s['pid'],key]=s['profile']
                 turns[s['pid'],key]=(s.get('began'),s.get('own_turn'))
                 if s.get('began')==s.get('first_start'):
                     started[s['pid'],key]=s.get('began')
@@ -686,13 +690,14 @@ class Scanner:
                         if mode=='active':
                             mode='approval' if 'waitingOnApproval' in flags else 'input' if 'waitingOnUserInput' in flags else mode
                         info.update(stamp=min(when(thread.get('updatedAt')) or now,now),action='unknown')
-                        self.live[(pid,info['actor'] or info['session'])]=public(info,mode,'runtime')
+                        self.live[(pid,info['actor'] or info['session'])]=(public(info,mode,'runtime'),info['profile'])
                     self.connected=True
             except Exception:
                 # A missing optional transport, incompatible server or timeout must not stop hooks.
                 self.live={}
             self.rpc_due=now+(4 if self.connected else 10)
-        for (pid,key),value in self.live.items():
+        for (pid,key),(value,profile) in self.live.items():
+            if profile:profiles[pid,key]=profile
             entry=value.copy()
             last=rows[pid].get(key)
             if last:
@@ -743,6 +748,10 @@ class Scanner:
                 return None
             local_messages(group,self.operations[pid],self.details[pid],resolve,now)
             for item in items:
+                # The profile fingerprint stays in process, outside the ingest allowlist.
+                profile=profiles.get((pid,item['actor']))
+                if profile and item['role']==-1:
+                    self.profiles[pid][item['session'],item['actor']]=(item['turn'],item['stamp'],profile)
                 if 'waiting_for' in item:
                     item['waiting_for']=[actor for v in item['waiting_for'] if (actor:=resolve(v,item)) in known]
             links=[]

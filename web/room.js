@@ -115,8 +115,14 @@ function upper(c,photo,i,p){
  c.beginPath();mask.forEach(([mx,my],n)=>n?c.lineTo(mx,my):c.moveTo(mx,my));c.closePath();c.clip();c.drawImage(photo,x-40,y-35,80,94,-40,-35,80,94);
  c.restore()
 }
-function badge(c,i,p,small=false,placed=[],main=false,count=0){
- const name=main&&i===0?'Product owner':tags[i]+(count>1?' ×'+count:''),col=palette[i],a=people[i];
+function fitRole(c,name,limit){
+ if(c.measureText(name).width<=limit)return name;
+ let end=name.length;
+ while(end>1&&c.measureText(name.slice(0,end)+'…').width>limit)end--;
+ return name.slice(0,end).trimEnd()+'…'
+}
+function badge(c,i,p,small,placed,role,count=0){
+ const col=palette[i],a=people[i];
  let by=a[5]+(p.y-a[1])+((p.y-a[5]-(p.y-a[1]))-86)*p.w;
  let dx=p.x,dy=by;
  if(p.s>0){
@@ -128,7 +134,10 @@ function badge(c,i,p,small=false,placed=[],main=false,count=0){
  let size=small?34:21;
  if(small&&i===0&&p.w===0)dy+=3;
 
- setFont(c,size);let tw=c.measureText(name).width+57,h=small?50:34;
+ setFont(c,size);
+ const suffix=count>1&&role!=='Product owner'?' ×'+count:'';
+ const name=fitRole(c,role,400-c.measureText(suffix).width)+suffix;
+ const tw=c.measureText(name).width+57,h=small?50:34;
  for(const [x,y,width,height] of placed){
    let gap=(width+tw)/2+7;
    if(Math.abs(y-dy)<(height+h)/2+4 && Math.abs(dx-x)<gap)dx=x+(dx>x?gap:-gap)
@@ -463,11 +472,11 @@ function transfer(c,p,q,edge,t,small,blocks){
  return Array.from({length:33},(_,i)=>curve(i/32))
 }
 
-function balloon(c,i,p,list,small,main,count,t,placed,number=0){
+function balloon(c,i,p,list,small,role,count,t,placed,number=0){
  const n=list[0],z=n.waiting;
  const origin=n.previous?(n.en?'latest':'последнее'):n.origin?.toLowerCase();
  const suffix=number?' №'+number+' / '+count:count>1?' ×'+count:'';
- const title=(i===0&&main?'Product owner':tags[i])+suffix+(n.nickname?' · '+n.nickname:'')+(origin?' · '+origin:'');
+ const detail=suffix+(n.nickname?' · '+n.nickname:'')+(origin?' · '+origin:'');
  const bottom=p.y-(p.w?41:46)-(z?28:0);
  const high=i===0&&bottom<145&&!z;
  const head=small?(high?26:29):22,margin=small?17:15,top=small?(high?37:42):34;
@@ -509,7 +518,9 @@ function balloon(c,i,p,list,small,main,count,t,placed,number=0){
  }
  const bodyWidth=Math.max(...lines.map(width));
  setFont(c,head);
- const zz=small?96:74,w=Math.ceil(Math.max(bodyWidth,Math.min(limit,width(title)+26+(z?zz:0)))+2*margin);
+ const zz=small?96:74;
+ const title=(role===tags[i]?role:fitRole(c,role,Math.max(160,limit-26-(z?zz:0)-width(detail))))+detail;
+ const w=Math.ceil(Math.max(bodyWidth,Math.min(limit,width(title)+26+(z?zz:0)))+2*margin);
  const h=top+line*lines.length+(high?10:small?13:12);
  // Bottom-row captions would otherwise cover the people in the top chairs.
  const below=p.s>.5&&p.y>510;
@@ -612,23 +623,29 @@ function placePlate(cx,top,w,h,obstacles){
 // On a small overview show names instead of shrinking task text to a few
 // pixels. Each visible name has its own hit box, even at a shared desk.
 // Expand restores the full captions without changing the underlying notes.
-function namePlate(c,i,p,group,total,scale,t,main,obstacles){
+function namePlate(c,i,p,group,total,scale,t,role,obstacles){
  const size=Math.min(56,Math.round(11/scale)),line=size+14;
  const start=4*(Math.floor(t/4)%Math.ceil(group.length/4));
  const shown=group.slice(start,start+4),cols=Math.min(2,shown.length);
- const role=main&&i===0?'Product owner':tags[i];
  const names=shown.map(({n})=>(n.nickname||role)+(n.waiting?' Zzzz…':''));
  c.save();setFont(c,size);
  const numbered=total>1,pad=numbered?size+16:40;
- const cell=Math.min(cols===2?244:394,Math.ceil(Math.max(...names.map(s=>c.measureText(s).width)))+pad+14);
- const w=cols*cell,h=line*Math.ceil(shown.length/cols);
+ const header=role!==tags[i]&&role!=='Product owner'&&shown.every(({n})=>n.nickname)?size+6:0;
+ const nameWidth=Math.ceil(Math.max(...names.map(s=>c.measureText(s).width)))+pad+14;
+ const roleWidth=header?(c.measureText(role).width+24)/cols:0;
+ const cell=Math.min(cols===2?244:394,Math.max(nameWidth,roleWidth));
+ const w=cols*cell,h=line*Math.ceil(shown.length/cols)+header;
  const center=p.x+(p.x<770?-1:1)*p.s*w*.42;
  const below=p.s>.5&&p.y>510;
  const desired=below?p.y+52:Math.max(6,p.y-52-(shown[0].n.waiting?26:0)-h);
  const [x,top]=placePlate(center,desired,w,h,obstacles),left=x-w/2;
  rect(c,left,top,w,h,16,graphite,'#fffefa');
+ if(header){
+  setFont(c,Math.round(size*.8));c.fillStyle='#fffefa';c.textAlign='center';c.textBaseline='middle';
+  c.fillText(fitRole(c,role,w-24),x,top+header/2+2)
+ }
  for(const [j,{n,hit}] of shown.entries()){
-  const a=left+(j%cols)*cell,b=top+(Math.floor(j/cols)+.5)*line;
+  const a=left+(j%cols)*cell,b=top+header+(Math.floor(j/cols)+.5)*line;
   if(numbered)marker(c,a+pad/2,b,i,hit.index+1,size*.46);
   else orb(c,a+20,b,11,palette[i]);
   setFont(c,size);c.textAlign='left';c.textBaseline='middle';
@@ -640,7 +657,7 @@ function namePlate(c,i,p,group,total,scale,t,main,obstacles){
  return [x,top+h/2,w,h]
 }
 
-function groupBalloon(c,i,p,group,small,t,main,placed,total){
+function groupBalloon(c,i,p,group,small,t,role,placed,total){
  const list=group.map(p=>p.n);
  // A clipped prefix can hide the actual requirement or its negation.
  // Page through full captions when the compact list cannot fit them.
@@ -649,7 +666,7 @@ function groupBalloon(c,i,p,group,small,t,main,placed,total){
  if(list.some(n=>n.origin||c.measureText(caption(n)).width>(small?390:354))){
   const index=Math.floor(t/5)%list.length;
   const number=group[index].j;
-  const box=balloon(c,i,p,[list[index]],small,main,total,t,placed,number+1);
+  const box=balloon(c,i,p,[list[index]],small,role,total,t,placed,number+1);
   box.number=number;return box
  }
  const step=4,page=Math.floor(t/4)%Math.ceil(list.length/step);
@@ -660,7 +677,7 @@ function groupBalloon(c,i,p,group,small,t,main,placed,total){
  rect(c,left,y,w,h,11,graphite,'#fff9ec');c.shadowColor='transparent';
  rect(c,left+1,y+top,w-2,h-top-1,[0,0,11,11],'#fffefa');
  orb(c,left+19,y+top/2,7,palette[i]);c.fillStyle='#fff';c.textAlign='left';c.textBaseline='middle';
- setFont(c,small?26:22);c.fillText((main&&i===0?'Product owner':tags[i])+' ×'+total,left+35,y+top/2+1);
+ setFont(c,small?26:22);c.fillText(fitRole(c,role,w-45-c.measureText(' ×'+total).width)+' ×'+total,left+35,y+top/2+1);
  shown.forEach((note,j)=>{
   const cy=y+top+(j+.5)*line;
   marker(c,left+20,cy,i,group[start+j].j+1,line*.39);
@@ -713,6 +730,7 @@ function night(c,level,breakRoom){
 function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=false,counts=[],overlay={},time=0){
  c.save();c.drawImage(bg,0,0,1536,1024);
  const notes=overlay.notes||[],arrows=overlay.arrows||[];
+ const deskRole=(i,owner=main&&i===0)=>owner?'Product owner':overlay.deskLabels?.[i]?.toUpperCase()||tags[i];
  const away=overlay.away||[],actors=new Set(visible);
  const poses=people.map((_,i)=>{
   const group=notes[i]||[];
@@ -755,7 +773,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
    if(p.n.id)peers.set(p.n.id,p);
    if(p.j&&p.guest&&p.w>0)upper(c,photo,i,p);
    else if(p.j)coworker(c,photo,i,p,time);
-   const name=p.n.owner||main&&i===0?'Product owner':tags[i];
+   const name=deskRole(i,p.n.owner||main&&i===0);
    p.hit={x:p.x,y:p.y,posture:{s:p.s,angle:p.angle,j:p.j},r:52*p.size,i,index:p.j,label:name+(group.length>1?' №'+(p.j+1):'')+(p.n.nickname?' · '+p.n.nickname:''),note:p.n};
    hits.push(p.hit)
   }
@@ -783,9 +801,10 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  for(const i of outerFirst){
    const desk=groups[i].filter(p=>!p.guest);
    if(!desk.length)continue;
-   const box=mini?namePlate(c,i,poses[i],desk,groups[i].length,overlay.scale,time,main,occupied)
-     :groups[i].length>1?groupBalloon(c,i,poses[i],desk,compact,time,main,occupied,groups[i].length)
-     :balloon(c,i,poses[i],notes[i],compact,main,counts[i],time,occupied);
+   const role=deskRole(i);
+   const box=mini?namePlate(c,i,poses[i],desk,groups[i].length,overlay.scale,time,role,occupied)
+     :groups[i].length>1?groupBalloon(c,i,poses[i],desk,compact,time,role,occupied,groups[i].length)
+     :balloon(c,i,poses[i],notes[i],compact,role,counts[i],time,occupied);
    if(!mini)for(const [index,{hit}] of desk.entries()){
     if(box.rows){
      const {start,count,top,line}=box.rows,j=index-start;
@@ -796,8 +815,9 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  }
  for(const {i,p} of guests){
    const total=groups[i].length;
-   const box=mini?namePlate(c,i,p,[p],total,overlay.scale,time,p.n.owner,occupied)
-     :balloon(c,i,p,[p.n],compact,p.n.owner,total,time,occupied,total>1?p.j+1:0);
+   const role=deskRole(i,!!p.n.owner);
+   const box=mini?namePlate(c,i,p,[p],total,overlay.scale,time,role,occupied)
+     :balloon(c,i,p,[p.n],compact,role,total,time,occupied,total>1?p.j+1:0);
    p.hit.cap=box;
    badges[i]??=box;placed.push(box);occupied.push(box)
  }
@@ -821,7 +841,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  }
  for(const {i,p:v,owner,index=0,route,returning,exiting,slot,...rest} of trips){
    if(exiting&&v.y>=1024)continue;
-   const label=(owner?'Product owner':tags[i])+(rest.nickname?' · '+rest.nickname:'');
+   const label=deskRole(i,!!owner)+(rest.nickname?' · '+rest.nickname:'');
    const badge=rest.nickname||label;
    const x=Math.min(fullWidth-101,Math.max(100,v.x)),y=v.phone>.8?v.y+52:Math.max(28,v.y-75);
    c.save();if(exiting)c.globalAlpha=clamp((1000-v.y)/52);
@@ -836,7 +856,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  for(const i of [0,1,2,3,4,5,6,7].sort((a,b)=>poses[a].u-poses[b].u)){
    if(badges[i])continue;
    c.save();if(!visible.has(i))c.globalAlpha=.86-.08*(overlay.darkness||0);
-   badges[i]=badge(c,i,poses[i],compact,badges.filter(Boolean),main,counts[i]);c.restore()
+   badges[i]=badge(c,i,poses[i],compact,badges.filter(Boolean),deskRole(i),counts[i]);c.restore()
  }
  c.restore();badges.hits=hits;badges.routes=routes;return badges
 }

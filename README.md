@@ -37,9 +37,19 @@ Only share the source. Keep setup URLs, keys, settings, databases and logs priva
 
 ## Custom agent roles / Свои названия ролей
 
-The main session works without subagents. If your Codex roles use different names, map the exact profile IDs to desks in `~/.local/share/agent-office-bridge/roles.json` after the first launch. Restart the office to rescan logs. Use the same format on your own machine and keep this file out of Git.
+The local office uses the project's role names on the map and in Team. A table in the root `AGENTS.md` can pair a **Role** or **Stage** with a **Profile** or **Native agent profile**. The office also reads profile names from `.codex/agents/*.toml` and `[agents.<name>]` in `.codex/config.toml`. Table labels take priority. Desks without a project role keep their usual names. Simulation always uses the standard roles.
 
-Основной сеанс виден и без подагентов. Чтобы рассадить исполнителей с другими названиями ролей, после первого подключения создайте личный файл `~/.local/share/agent-office-bridge/roles.json`. Слева укажите точные имена профилей Codex, справа выберите места из списка ниже. Перезапустите офис. Пример файла
+На карте и в «Команде» локальный офис показывает роли проекта. Например, если в корневом `AGENTS.md` есть такая таблица, стол разработчика получит подпись «Инженер интерфейсов».
+
+| Роль | Профиль |
+| --- | --- |
+| Инженер интерфейсов | `pipeline_developer` |
+
+Офис также читает имена профилей из `.codex/agents/*.toml` и секций `[agents.<имя>]` в `.codex/config.toml`. Подписи из таблицы имеют приоритет. Остальные столы и симуляция сохраняют стандартные названия.
+
+To reserve a specific desk, map exact profile IDs in `~/.local/share/agent-office-bridge/roles.json` after first launch. Restart the office to rescan logs. Keep this file out of Git.
+
+Чтобы закрепить роли за конкретными столами, после первого подключения создайте личный файл `~/.local/share/agent-office-bridge/roles.json`. Слева укажите точные имена профилей Codex, справа выберите места из списка ниже. Перезапустите офис. Пример файла
 
 ```json
 {"app_builder":"developer","proofreader":"reviewer","test_runner":"qa"}

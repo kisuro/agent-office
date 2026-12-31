@@ -6,7 +6,7 @@ from unittest.mock import patch
 import httpx
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-import sessions, hookconfig, bridge
+import sessions, hookconfig, bridge, project_roles
 
 class Files(unittest.TestCase):
     def setUp(self):
@@ -51,6 +51,51 @@ class Files(unittest.TestCase):
             roles.write_text('bad')
             self.assertEqual(sessions.identity(meta)['role'],-1)
             self.assertEqual(sessions.observe.role_index('pipeline_qa'),6)
+
+    def test_project_desks(self):
+        project=self.folders[0]
+        (project/'AGENTS.md').write_text(
+            '| Stage | Native agent profile | Example task name |\n|---|---|---|\n'
+            '| Editorial | `pipeline_writer` | private |\n| Проверка | `checker` | hidden |\n'
+            '| <script> | `qa` | ignored |\n',encoding='utf-8')
+        agents=project/'.codex/agents'
+        agents.mkdir(parents=True)
+        (agents/'alpha.toml').write_text('name="sound_artist"\ndeveloper_instructions="private"')
+        (agents/'bad.toml').write_text('not toml')
+        (project/'.codex/config.toml').write_text('[agents.art_lead]\nconfig_file="ignored"')
+        with patch.object(Path,'home',return_value=self.root):
+            self.write('A','checker')
+            self.write('B','checker')
+            self.write('C','unknown')
+            self.write('D','pipeline_analysis_plan')
+            snapshot=self.watch.scan(self.roots)['Catalog']
+            self.assertNotRegex(json.dumps(snapshot),'checker|private|profile|sound_artist')
+            items=snapshot['items']
+            a,b,c,d=[next(e for e in items if e['actor']==sessions.observe.anon(key)) for key in 'ABCD']
+            self.assertEqual([a['role'],b['role'],c['role'],d['role']],[-1,-1,-1,1])
+            b['stamp']+=1  # A newer snapshot must not inherit stale metadata.
+            rows=[dict(source='mac',session=e['session'],actor=e['actor'],role=-1,target=-1) for e in (a,b)]
+            labels=project_roles.apply(project,items,rows,self.watch.profiles['Catalog'])
+            self.assertEqual(labels,{2:'Editorial',3:'Проверка',4:'Art lead',5:'Sound artist'})
+            self.assertEqual([a['role'],b['role'],c['role'],d['role']],[3,-1,-1,1])
+            self.assertEqual([e['role'] for e in rows],[3,-1])
+            self.assertEqual(project_roles.apply(self.folders[1],[],[],{}),{})
+
+    def test_project_desks_respect_aliases_and_ignore_examples(self):
+        project=self.folders[0]
+        roles=self.root/'.local/share/agent-office-bridge/roles.json'
+        roles.parent.mkdir(parents=True)
+        roles.write_text('{"checker":"qa"}')
+        (project/'AGENTS.md').write_text(
+            '```md\n| Role | Profile |\n|---|---|\n| Example | writer |\n```\n'
+            '| Profile | Role |\n|---|---|\n| checker | Quality checks |\n')
+        (project/'.codex').mkdir()
+        (project/'.codex/config.toml').write_text(
+            '[agents.checker]\n[agents.analysis_plan]\n[agents.sound_artist]\n')
+        with patch.object(Path,'home',return_value=self.root):
+            self.assertEqual(project_roles.apply(project,[],[],{}),{6:'Quality checks',2:'Sound artist'})
+            (project/'AGENTS.md').write_bytes(b'\xff')
+            self.assertEqual(project_roles.apply(project,[],[],{}),{6:'Checker',2:'Sound artist'})
 
     def test_chat_full_history_same_role_and_privacy(self):
         import conversations
@@ -894,7 +939,9 @@ class Files(unittest.TestCase):
         index.write_text(json.dumps(dict(id='parent',thread_name='Товары в каталоге'))+'\n')
         self.append(parent,'collab_agent_spawn_end',new_thread_id='R',prompt='Проверь меню товара.')
         self.append(qa,'collab_agent_interaction_end',sender_thread_id='A',receiver_thread_id='R',prompt='Сверь панель инструментов.')
-        self.write('writer','pipeline_writer',1)
+        self.write('writer','copy_editor',1)
+        (self.folders[1]/'AGENTS.md').write_text(
+            '| Role | Profile |\n|---|---|\n| Planning | analysis_plan |\n| Copy desk | copy_editor |\n')
         party=self.root/'DemoShop'
         (party/'.git').mkdir(parents=True)
         self.folders.append(party)
@@ -961,6 +1008,11 @@ class Files(unittest.TestCase):
                     time.sleep(.15)
                 self.fail('missing live activity '+str(r))
             wait(left,{-1,5,6});wait(right,{2});wait(portal,{4})
+            self.assertEqual(c.get(right).json()['folder']['deskLabels'],{'1':'Planning','2':'Copy desk'})
+            self.assertNotIn('deskLabels',c.get(left).text)
+            remote=c.get(right,headers={'X-Forwarded-For':'127.0.0.1'}).json()
+            self.assertNotRegex(str(remote),'deskLabels|Copy desk|copy_editor')
+            self.assertEqual(remote['snapshot']['items'][0]['role'],-1)
             result=c.get(left).json()['snapshot']
             self.assertEqual(next(x for x in result['items'] if not x['actor'])['sessionTitle'],'Товары в каталоге')
             self.assertEqual(result['links'][0]['kind'],'send')

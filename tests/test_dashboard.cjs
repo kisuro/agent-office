@@ -67,7 +67,17 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.equal(vm.runInContext("times.get('S:D').seconds",ctx),10.5);
  ctx.render();
  assert.equal(ctx.systemMessage('Логин занят'),'Username already taken.');
+ vm.runInContext("data.folder={deskLabels:{5:'Проверка',6:'Testing'}};data.detailMode='local';render()",ctx);
+ const deskName=i=>nodes.roster.children[i].children[0].children[1];
+ assert.equal(deskName(5),'Проверка');
+ assert.equal(deskName(4),'Developer');
+ assert.match(nodes.summary.textContent,/Проверка and Testing/);
+ assert.ok(timesByRole().some(([name])=>name==='Проверка'));
+ vm.runInContext("data.detailMode='unavailable';render()",ctx);
+ assert.equal(deskName(5),'Reviewer');
+ vm.runInContext("data.detailMode='local';render()",ctx);
  nodes.demo.onclick();
+ assert.equal(deskName(5),'Reviewer');
  assert.equal(nodes.workScope.textContent,'Simulation');
  assert.equal(nodes.workList.children.length,2);
  for(let i=0;i<13;i++){

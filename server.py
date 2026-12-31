@@ -591,8 +591,14 @@ def feed(r:Request,pid:str):
                                 item['sessionTitle']=title[2]
                 root=Path(binding[1][binding[0]])
                 folder=dict(name=root.name,office=office_folder(root),exists=root.is_dir())
-        return dict(now=now(),paired=bool(p['device']),beat=p['beat'],rows=rows,folder=folder,
-                    snapshot=snapshot,detailMode=detail_mode)
+    if folder and folder['exists'] and detail_mode=='local':
+        import bridge, project_roles
+        ref,roots=binding
+        profiles=bridge.local_profiles.get((ref,roots[ref],p['device']),{})
+        labels=project_roles.apply(root,snapshot['items'] if snapshot else [],rows,profiles)
+        if labels:folder['deskLabels']=labels
+    return dict(now=now(),paired=bool(p['device']),beat=p['beat'],rows=rows,folder=folder,
+                snapshot=snapshot,detailMode=detail_mode)
 def bootstrap():
     with db(True) as c:
         cleanup(c)
