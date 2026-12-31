@@ -5,41 +5,41 @@ description: Report real task handoffs, waiting, rework and verified role outcom
 
 # Agent Office
 
-Отправляйте отчёты только по явной просьбе пользователя и только о реальных событиях текущей задачи. Упоминание навыка не запускает PIPELINE. Не меняйте `AGENTS.md`, настройки исполнителей или репозитории ради мониторинга.
+Report only real events from the current task when the user explicitly requests reporting. Mentioning this skill does not start PIPELINE. Leave `AGENTS.md`, agent settings and repositories unchanged for monitoring.
 
-## Перед отправкой
+## Before reporting
 
-Используйте абсолютный путь к `bridge.py`, который подтвердил владелец. Выполните `python3 /path/to/bridge.py list` и сверьте рабочую папку с проектом. Вывод содержит локальные пути и адреса серверов. Не публикуйте его и не читайте файлы с секретами.
+Use the absolute path to `bridge.py` confirmed by the owner. Run `python3 /path/to/bridge.py list` and match the working folder to the project. The output contains local paths and server addresses. Keep it private and avoid reading files containing secrets.
 
-Если проект определён неоднозначно, ключ не настроен, у задачи нет согласованного ID или среда запрещает доступ, пропустите отправку и сообщите об этом пользователю.
+Skip the report and tell the user if the project is ambiguous, the key is missing, the task has no agreed ID or the environment blocks access.
 
-## Как отправить отчёт
+## Sending a report
 
-Передавайте аргументы по отдельности. Не подставляйте необработанный текст в команду оболочки.
+Pass arguments separately. Never interpolate raw text into a shell command.
 
 ```text
 python3 /path/to/bridge.py report PROJECT_ID TICKET ROLE EVENT [TARGET]
 ```
 
-Возьмите `PROJECT_ID` из первого столбца `list`. Для `TICKET` используйте согласованный номер вида `DEMO-123` по шаблону `[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}`.
+Take `PROJECT_ID` from the first column of `list`. Use an agreed `TICKET` such as `DEMO-123` matching `[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}`.
 
-Для `ROLE` и `TARGET` допустимы `orchestrator`, `analysis_plan`, `writer`, `designer`, `developer`, `reviewer`, `qa`, `release`. Указывайте фактическую роль исполнителя. Основная сессия может сообщать собственные `start` и `done` как `orchestrator`, если она выполняет эту работу.
+Allowed values for `ROLE` and `TARGET` are `orchestrator`, `analysis_plan`, `writer`, `designer`, `developer`, `reviewer`, `qa` and `release`. Use the agent’s actual role. The main session may report its own `start` and `done` events as `orchestrator` when performing that work.
 
-| `EVENT` | Когда отправлять | `TARGET` |
+| `EVENT` | When to report | `TARGET` |
 | --- | --- | --- |
-| `start` | Исполнитель начал или возобновил этап | Пропустите |
-| `waiting` | Исполнитель ждёт ответа или коллегу | Роль, если известна |
-| `handoff` | Работу передали другому исполнителю | Роль получателя обязательна |
-| `fix` | Задачу вернули на исправление | Роль получателя обязательна |
-| `pass`, `fail` | Получен явный результат проверки конкретной версии | Пропустите |
-| `done` | Исполнитель завершил этап | Пропустите |
+| `start` | The agent started or resumed a stage. | Omit |
+| `waiting` | The agent is waiting for a response or another agent. | Role if known |
+| `handoff` | The agent passed work to another agent. | Recipient role required |
+| `fix` | The agent returned the task for corrections. | Recipient role required |
+| `pass`, `fail` | A check produced an explicit result for a specific revision. | Omit |
+| `done` | The agent completed a stage. | Omit |
 
-Review и QA независимы. Пауза не означает ошибку. `SubagentStop`, завершение команды и создание PR сами по себе не подтверждают PASS. После изменений проверьте новую версию. Для выпуска отдельно сверяйте SHA, CI и требования проекта.
+Review and QA are independent. A pause alone gives no evidence of failure. `SubagentStop`, command completion and PR creation cannot establish PASS. Recheck the new revision after changes. For release, separately verify the SHA, CI and project requirements.
 
-Не дублируйте событие, которое исполнитель уже отправил. Не передавайте код, имена людей, токены, описания задач и журналы. Успешная команда ставит отчёт в очередь. Доставку проверяйте в журнале офиса по источнику «Отчёт». Ошибка мониторинга не меняет решение по задаче.
+Avoid duplicating events an agent has already reported. Never send code, people’s names, tokens, task descriptions or logs. A successful command queues the report. Verify delivery in the office log under **Report**. Monitoring failures leave the task decision unchanged.
 
-## Как обозначить цель в локальном офисе
+## Showing a goal in the local office
 
-В публичном комментарии или поручении при запуске агента можно указать одну проверяемую цель до 120 символов. Например, отдельной строкой: `Цель: Проверяю, что клиент видит только свои заказы`. Когда цель изменится, укажите новую.
+You can include one verifiable goal of up to 120 characters in public commentary or in the assignment when starting an agent. For example, put this on its own line: `Goal: Verify that customers can see only their own orders`. Update the goal when it changes.
 
-Используйте только формулировки, которые можно показать пользователю. Не копируйте его запрос и не включайте личные данные, пути и секреты. Не передавайте текст через `bridge.py` или `/ingest`.
+Use only wording suitable for the user to see. Never copy the user’s prompt or include personal data, paths or secrets. Keep this text out of `bridge.py` and `/ingest`.

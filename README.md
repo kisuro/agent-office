@@ -2,11 +2,11 @@
 
 Watch local Codex and OpenCode V2 sessions in a virtual office. Click an agent to see what they did and when. Click an arrow to read the messages available between two agents. Agent Office observes activity and never assigns work.
 
-[Quick start](#quick-start) · [Первый запуск](#первый-запуск) · [Если на карте пусто](#если-на-карте-пусто) · [Конфиденциальность](#конфиденциальность) · [Адаптеры и API](ADAPTERS.md)
+[Quick start](#quick-start) · [Empty map](#if-the-map-is-empty) · [Reading the map](#reading-the-map) · [Privacy](#privacy) · [Updates](#updates) · [Adapters and API](ADAPTERS.md)
 
 ## Quick start
 
-Install [Python 3.11 or newer](https://www.python.org/downloads/). Clone this repository or extract the source ZIP into its own folder, separate from the projects you want to watch. Run the launcher from that folder.
+Install [Python 3.11 or newer](https://www.python.org/downloads/). Clone this repository or extract the source ZIP into its own folder, separate from the projects you want to watch. Run the launcher from the folder containing `start.py`.
 
 | Desktop | Launcher | Terminal command |
 | --- | --- | --- |
@@ -14,14 +14,14 @@ Install [Python 3.11 or newer](https://www.python.org/downloads/). Clone this re
 | macOS | Double-click `start.command` | `python3 start.py` |
 | Linux | Open a terminal | `python3 start.py` |
 
-On Windows, enable the Python launcher or add Python to PATH. On macOS, run `chmod +x start.command` if the ZIP lost the executable bit. Debian and Ubuntu may need `python3-venv`. The optional folder picker on Windows and Linux needs Tk (`python3-tk` on Debian/Ubuntu) and a graphical session. You can still choose from the list of recent folders without Tk.
+On Windows, enable the Python launcher or add Python to PATH. In the examples below, replace `python3` with `py -3` and `.venv/bin/python` with `.venv\Scripts\python.exe`. On macOS, run `chmod +x start.command` if the ZIP lost the executable bit. Debian and Ubuntu may need `python3-venv`. The optional folder picker on Windows and Linux needs Tk (`python3-tk` on Debian/Ubuntu) and a graphical session. You can still choose from recent folders without Tk.
 
-1. Keep the terminal open. The first launch installs dependencies in `.venv` and opens your browser. If the browser stays closed, use the private setup link printed in the terminal. It expires in 30 minutes.
-2. Create an account with a password of 12 to 256 characters. The interface starts in English. Select **Русский** at sign-in or **EN ⇄ RU** in the office. Your browser remembers the language and theme.
-3. Click **＋ Add project**, choose the folder you opened in Codex or OpenCode and click **Connect project**. If both use the same folder, add it once.
-4. Start a task in your client. To explore with fictional data, open **Simulation**. Pause at step 5 of 13 and select **Chat · Eli ↔ Nora**. Simulation runs in the browser and leaves your project log untouched.
+1. Keep the terminal open. The first launch installs dependencies in `.venv` and opens your browser. If the browser stays closed, use the private setup link printed in the terminal. It expires in 30 minutes. Restart the office for a new link if you haven't registered yet.
+2. Create an account. Use 3–48 letters (A–Z, a–z), digits or `._-` for the username and 12–256 characters for the password. There is no email password reset. The interface starts in English. You can select Russian at sign-in or switch languages with **EN ⇄ RU** in the office.
+3. Click **＋ Add project** and choose the folder you opened in Codex or OpenCode. If it’s missing, open it in your client or select it manually. Check the path and click **Connect project**. If both clients use the same folder, add it once.
+4. Start a task in your client. To explore with fictional data, open **Simulation**. Pause at step 5 of 13 and select **Chat · Eli ↔ Nora**. Simulation runs in the browser and leaves your project log untouched. Choose **Back to events** to return.
 
-The server listens on `127.0.0.1:8787` by default. Press `Ctrl+C` in the terminal to stop the server and collector. Closing the tab leaves both running.
+The server listens on `127.0.0.1:8787` by default. Press `Ctrl+C` in the terminal to stop the server and collector. Closing the tab leaves both running. To change ports, set `PORT` before launch and reconnect local projects. Run only one server per database.
 
 ### Which sessions appear?
 
@@ -29,297 +29,259 @@ Run the office under the same user and operating system as your client. Native W
 
 | Source | What the office can see |
 | --- | --- |
-| Codex | Local logs under `CODEX_HOME` (default `~/.codex`). Windows discovery excludes network shares. On Unix, the optional Codex control socket can confirm active turns, requests for approval and waits for user input. |
+| Codex | Local logs under `CODEX_HOME` (default `~/.codex`). Discovery needs no hooks and excludes network shares on Windows. On Unix, the optional Codex control socket can confirm active turns, approval requests and waits for user input. A different Codex process may have a different set of loaded sessions. |
 | OpenCode V2 | The desktop collector opens `~/.local/share/opencode/opencode.db` read-only. Set `XDG_DATA_HOME` or an absolute `OPENCODE_DB` before launch if needed. The office shows tool categories for the latest turn and confirmed exchanges between parent and child sessions. |
 | Cloud-only sessions | The office needs local events to show activity. An independent cloud run with no local records stays invisible. |
 
-**Working** means Codex confirmed an active turn. **Recent signal** means the client recorded activity within the last three minutes without a recorded finish. The process may have stopped since then. If the map is empty, check **Connection** for the project folder, matching logs and read errors.
+Only the owner connected directly to the local desktop office can read agent conversations and operation details. Keep setup links, keys, databases and logs private. See [Privacy](#privacy) and [Adapters and API](ADAPTERS.md) for details.
 
-### Explore a project
+## If the map is empty
 
-The office follows a new chat and clears the filters. Choose **All chats** next to the project name to watch concurrent work. When an automatically selected chat finishes, the overview returns. Select the finished chat again to see its team, work time and activity log.
+1. Choose **All chats** and **Clear filters**. For finished work, look for the title or short ID in the chat list. Select the chat to see its team, work time and activity log.
+2. Open **Connection**. **Collector online** means the office is receiving data. As the local owner, check the folder path, matches in the past 24 hours and read errors.
+3. If the path is wrong, choose **Change folder**. This keeps the project log, replaces the key and clears unsent events for the old folder. Similar names such as `Demo Shop` and `DemoShop` are only suggestions. Check each path when connecting several projects.
+4. Check the user account, operating system and [source location](#which-sessions-appear). Set any path overrides before launch. For OpenCode V2, use the desktop launcher on `127.0.0.1`. The collector skips symlinks, inaccessible databases and incompatible schemas. HTTPS mode and standalone `bridge.py run` skip OpenCode discovery.
 
-- Click a name in **Team** to open that agent's history. Click a role to filter the log. **Clear filters** returns to the project overview. Agents with the same role get separate desks in a temporary room on the left.
-- **Work time** ranks roles by total time. Two agents working for ten minutes each contribute twenty minutes. OpenCode totals recorded assistant intervals over the past 24 hours, excluding gaps and explicit question waits. `≈` marks a running estimate.
-- **Token usage** ranks roles by recorded tokens. Codex reports a session total. OpenCode V2 includes usage recorded in the past 24 hours, including cache reads and writes. A dash means usage is unavailable.
-- Click an arrow or a pair below the map to open **Chat** above the desktop log or below the mobile map. A handoff may have no text. For encrypted Codex messages, nearby public comments appear separately with their own timestamps. Translation is optional and local.
-- Use the sun or moon to switch themes. **Expand** fills the screen or browser window with the map. Select **Exit** or press `Esc` to return.
+## Reading the map
 
-### Agent Replay
+The office follows a new chat and clears the filters. Later turns and delegated tasks stay in that chat. Choose **All chats** next to the project name to watch concurrent work. When an automatically selected chat finishes, the overview returns. CLI runs and manual reports appear in a separate group.
 
-Choose **Agent Replay** next to Simulation and select a date in your browser’s time zone. Replay opens paused at the first saved event. Select an event or drag the slider to pause and jump to it. Play at ×1, ×5 or ×20. Turn off **Skip gaps longer than 60 seconds** to watch the full intervals. **Back to live** reloads the project.
+The summary below the map follows the chat and source filters. Clicking a role in **Team** filters only the log. **Clear filters** returns to the project overview.
 
-Replay covers all chats, including finished ones, regardless of live filters. It uses only saved hook, CLI and role report events, not session snapshots, messages or operation details. The server keeps seven days, so the oldest date and today can be incomplete. Reload the date to include late arrivals.
+The default theme is dark. Use the sun or moon to switch themes. Your browser remembers the theme and language. **Expand** fills the screen or browser window with the map. Select **Exit** or press `Esc` to return.
 
-The summary counts the whole selection, not just events played so far. Failures are `fail` reports and CLI `error` or `turn.failed` events. Transfers are `handoff` and `fix` reports between different roles. Ticket counts include only direct `fix` reports from Reviewer to Developer, not QA returns or proof that work resumed.
+### Status and time
 
-Only the owner connected directly to the local desktop office can read agent conversations and operation details. HTTPS access, including Tailscale, also excludes OpenCode V2 discovery. Keep setup links, keys, databases and logs private. See [ADAPTERS.md](ADAPTERS.md) for source limits.
-
-Updates are optional. In a trusted GitHub clone on `main`, stop the office and append `--auto-update` to the launch command. The clone remembers the setting. Use `--no-auto-update` to turn it off. Updates run new code and dependencies under your account.
-
-## Первый запуск
-
-Установите [Python 3.11 или новее](https://www.python.org/downloads/). Склонируйте репозиторий или распакуйте ZIP в отдельную папку. Выполняйте команды из каталога с `start.py`.
-
-1. На Windows откройте `start.bat`, на macOS `start.command`, на Linux выполните `python3 start.py`. В командах для Windows замените `python3` на `py -3`, а `.venv/bin/python` на `.venv\Scripts\python.exe`.
-2. При первом запуске офис установит зависимости в `.venv`. Оставьте терминал открытым. Если браузер не открылся, перейдите по ссылке из терминала. Она действует 30 минут. Если вы не успели зарегистрироваться, перезапустите офис и возьмите новую ссылку.
-3. Нажмите **Русский** и создайте аккаунт. Для логина подходят латинские буквы, цифры и знаки `._-` (от 3 до 48 символов). Пароль должен содержать от 12 до 256 символов. Сброса по почте нет.
-4. Нажмите **＋ Проект**. Выберите папку, которую открыли в Codex или OpenCode, проверьте путь и нажмите **Подключить проект**. Одну папку достаточно подключить один раз для обоих клиентов. Если папки нет в списке, откройте её в клиенте или выберите «Подключить папку вручную…».
-5. Запустите задачу в клиенте. Чтобы посмотреть, как устроен офис, нажмите «Симуляция». Все 13 этапов вымышленной задачи проходят в браузере. Кнопка «К событиям» вернёт вас к проекту.
-
-По умолчанию офис слушает `127.0.0.1:8787`. Закрытие вкладки оставляет сервер и сборщик работать. Чтобы остановить оба процесса, нажмите `Ctrl+C` в терминале. Для смены порта задайте `PORT` перед запуском и заново привяжите локальные проекты. Не запускайте несколько серверов с общей базой.
-
-## Если на карте пусто
-
-1. Выберите «Все чаты» и нажмите «Сбросить фильтры». Завершённую задачу ищите по названию или короткому ID в списке «Чат». Когда вся команда закончила работу, её время, состав и события остаются в выбранном чате.
-2. Откройте «Подключение». «Сборщик на связи» означает, что офис получает данные. Проверьте путь, число совпадений за сутки и ошибки чтения. Путь и диагностика доступны владельцу при прямом локальном подключении.
-3. Если папка неверна, нажмите «Сменить папку». Офис сохранит журнал проекта, заменит ключ и очистит неотправленную очередь старой папки. Совпадение названий, например `Demo Shop` и `DemoShop`, служит подсказкой. Проверьте пути и при групповом подключении.
-4. Запустите офис под тем же пользователем и в той же системе, что и клиент. Для WSL используйте запуск Linux внутри WSL. На Windows поиск журналов исключает сетевые папки. Облачные задачи без локальных событий в офисе не появятся.
-
-**Codex.** Если журналы лежат вне `~/.codex`, задайте `CODEX_HOME` перед запуском. Хуки для поиска сеансов не нужны. В Unix офис дополнительно проверяет состояние загруженных сеансов через локальный сокет Codex, если он доступен. Другой процесс Codex может не видеть ваш сеанс.
-
-**OpenCode V2.** Офис читает локальную базу `~/.local/share/opencode/opencode.db`. При другом расположении задайте `XDG_DATA_HOME` или абсолютный путь к файлу в `OPENCODE_DB`. Сборщик пропускает символические ссылки, недоступные базы и несовместимые схемы. Используйте обычный запуск на `127.0.0.1`: в режиме HTTPS и при отдельном запуске `bridge.py run` сборщик эту базу не читает.
-
-## Как читать карту
-
-Офис автоматически открывает новый чат и сбрасывает фильтры. Следующие шаги и поручения подагентам остаются в том же чате. Когда автоматически выбранный чат завершится, офис вернётся к обзору «Все чаты». Запуски CLI и ручные отчёты собраны в отдельной группе.
-
-Сводка под картой учитывает чат и источник событий. Выбор роли в «Команде» фильтрует только журнал. Тема по умолчанию тёмная. Кнопка с солнцем или луной меняет тему, «Увеличить» разворачивает карту на весь экран или на всё окно браузера. Для возврата нажмите «Выйти» или `Esc`.
-
-### Статус и время
-
-| Что видно | Как это понимать |
+| Status | Meaning |
 | --- | --- |
-| В работе | Codex подтвердил активный шаг. Открытый диалог без активного шага не занимает стол. |
-| Недавний сигнал | За последние три минуты в журнале была активность без отметки завершения. Процесс мог уже остановиться. |
-| Статус неизвестен | Данных недостаточно. Возможные причины: долгая пауза, неполный журнал или изменение его формата. |
-| Ожидание | Агент ждёт ответа, разрешения или коллег. Причина указана рядом с `Zzzz…`. |
-| Нет связи со сборщиком | Офис показывает ранее полученные события. При потере связи с сервером браузер повторяет запросы автоматически. |
+| Working | Codex confirmed an active turn. An open chat with no active turn leaves the desk free. |
+| Recent signal | The client recorded activity within the last three minutes without a recorded finish. The process may have stopped since then. |
+| Status unknown | A long pause, incomplete log or format change may leave too little evidence to determine the status. |
+| Waiting | The agent is waiting for input, approval or another agent. Look beside `Zzzz…` for the reason. |
+| Collector offline | The office shows previously received events. If the browser loses contact with the server, it retries automatically. |
 
-В разделе «Время работы» роли отсортированы по суммарному времени. Если два разработчика работали одновременно по десять минут, у роли будет двадцать минут. Откройте историю агента, чтобы увидеть его время. Знак `≈` означает текущую оценку, прочерк означает нехватку данных. Если известно время лишь части команды одной роли, появится пометка «неполные данные».
+**Work time** ranks roles by total time. Two agents working for ten minutes each contribute twenty minutes. Open an agent’s history for individual time. `≈` marks a running estimate, a dash means time is unavailable and **partial data** means some agents in the role lack timing data.
 
-В разделе «Расход токенов» роли отсортированы по убыванию расхода. Полная полоса соответствует наибольшей сумме. Для Codex учитывается итог за сеанс, для OpenCode V2 — расход за последние 24 часа, включая чтение и запись кеша. Прочерк означает, что источник не передал данные.
+- **Codex:** The collector sums turns from the start of the available log, excluding gaps and recorded waits for agents, approval or user input.
+- **OpenCode V2:** The collector totals assistant intervals over the past 24 hours, excluding gaps and explicit `question` waits. Unmarked pauses within an interval may count toward the total.
+- **Hooks, CLI and reports:** The office uses start and stop events. Manual reports track time by role.
 
-- Для Codex сборщик суммирует шаги с начала доступного журнала. Он исключает промежутки между шагами и зафиксированное ожидание агентов, разрешения или ответа пользователя.
-- Для OpenCode V2 учитываются интервалы работы ассистента за последние сутки. Сборщик исключает промежутки между ними и ожидание ответа через `question`. Пауза без отдельной отметки внутри интервала может попасть в итог.
-- Для хуков, CLI и отчётов расчёт опирается на отметки запуска и остановки. В ручных отчётах время относится к роли.
+**Token usage** ranks roles by recorded tokens. The longest bar represents the highest total. Codex reports a session total. OpenCode V2 includes usage recorded in the past 24 hours, including cache reads and writes. A dash means usage is unavailable.
 
-### Где искать агента
+### Finding an agent
 
-Офис выбирает вымышленное имя по идентификатору агента или основного сеанса. Имя сохраняется при обновлении страницы и смене фильтров. У тёзок появляются разные инициалы. Номера внутри группы могут меняться вместе с её составом. Основной сеанс Codex без роли получает подпись Product owner.
+The office assigns a fictional name based on the agent or main session ID. It stays the same across reloads and filter changes. Initials distinguish agents with the same name. Group numbers may change as agents join or leave. A main Codex session without a role appears as **Product owner**.
 
-Когда у нескольких агентов одна роль, у каждого появляется свой стол во временном кабинете слева. Последний оставшийся агент возвращается в основной зал. Когда кабинет больше никому не нужен, он исчезает.
+Agents with the same role get separate desks in a temporary room on the left. The last remaining agent returns to the main room. Empty rooms disappear.
 
-Стрелка на срок до 12 секунд показывает направление поручения, сообщения, ответа или явного отчёта. У встречных передач две дуги. Ожидание и одновременная работа сами по себе стрелок не создают. За круглым столом могут собраться от двух до четырёх активных собеседников. Офис выбирает обсуждение с самой свежей передачей и отдаёт места участникам последних связанных передач.
+Arrows show the direction of a delegation, message, reply or explicit report for up to 12 seconds. Two arcs indicate exchanges in both directions. Waiting or working at the same time creates no arrows. The round table seats two to four active participants from the discussion with the most recent exchange. Seats go to participants in the latest related exchanges.
 
-Пока общая задача продолжается, закончивший поручение агент отдыхает на кухне. Там 12 мест, для больших команд появляются дополнительные столы. При новом поручении агент возвращается за компьютер. Ожидание и потеря сигнала сами по себе не отправляют его на кухню. Состав команды Codex зависит от родительского сеанса и шага, в отчётах от номера задачи.
+An agent who finishes an assignment while the team is still working takes a break in the kitchen. It has 12 seats and extra tables for larger teams. A new assignment brings the agent back to a desk. Waiting or losing contact alone never sends an agent to the kitchen. Codex teams depend on the parent session and turn. Reports group teams by ticket.
 
-После завершения задачи команда выходит через дверь внизу карты. Если сборщик на связи и активных задач нет, свет гаснет. На освещение влияет выбранный чат. Фильтры роли и источника его не меняют. При включённом в системе уменьшении движения карта сразу показывает конечное состояние.
+When the task ends, the team leaves through the door at the bottom. The lights go out when the collector is online and the selected chat has no active work. Role and source filters leave the lighting unchanged. With reduced motion enabled at the system level, the map goes straight to the final state.
 
-В симуляции на шаге 4 работают четыре разработчика. На шаге 5 десять агентов за столами, один на кухне. На шагах 6 и 10 видно ожидание.
+In Simulation, step 4 shows four developers at work. Step 5 shows ten agents at desks and one in the kitchen. Steps 6 and 10 show waiting.
 
-## Повтор событий
+## Agent history
 
-Рядом с «Симуляцией» выберите «Повтор событий», затем дату по местному времени браузера. Повтор откроется на паузе у первого события. Выберите запись в списке или передвиньте ползунок, чтобы остановиться на нужном событии. Доступны скорости ×1, ×5 и ×20. Чтобы увидеть интервалы целиком, снимите флажок «Пропускать паузы дольше 60 секунд». Кнопка «К текущим событиям» заново загрузит проект.
+Click a character, their label or their name in **Team**. You can also open history from the kitchen or the summary below the map. For a finished task, select its chat, then **Log → Sessions → History**. Clicking elsewhere on the session card filters the log.
 
-В повтор попадают все чаты, в том числе завершённые, независимо от фильтров. На карте видны только сохранённые события хуков, CLI и отчётов. Снимки сеансов, переписка и подробности операций недоступны. Сервер хранит события семь суток, поэтому первый и текущий дни могут быть неполными. Чтобы увидеть записи, пришедшие с задержкой, заново выберите дату.
+History refreshes automatically and uses your browser’s time zone. Local history shows up to 100 available entries from the past 24 hours, newest first. At startup the collector reads the end of large Codex logs, so older operations may be missing.
 
-Итоги относятся ко всей выборке за дату, а не только к просмотренным событиям. Ошибками считаются отчёты `fail` и события CLI `error` и `turn.failed`. Передачи — это отчёты `handoff` и `fix` между разными ролями. По каждой задаче отдельно подсчитаны только прямые возвраты `fix` от Reviewer к Developer. Возвраты от QA сюда не входят. Отчёт не подтверждает, что разработчик возобновил работу.
+OpenCode V2 shows tool categories and available progress comments for the latest turn. A recent comment may also appear above the character. Remote offices show the agent’s events from the shared feed and the last signal. Manual reports use the role and ticket to identify the history.
 
-## История операций агента
+### Reading Codex entries
 
-Нажмите на персонажа, его подпись или имя в «Команде». Так же можно открыть историю на кухне или из сводки под картой. Для завершённой задачи выберите чат, затем «Журнал» → «Сеансы» → «История». Остальная часть карточки фильтрует сеанс.
+- **Agent message** shows up to three sentences and 360 characters of public commentary at the time it entered the log. Repeated entries with the same message ID within a turn appear once.
+- The time on the left marks the event or operation start. A tool reply can arrive while the process is still running. An end time requires a separate completion event. The office calculates duration when call IDs match within a turn. If either boundary is missing, you see only the available information.
+- A `sed` entry may show a line range. A single-file edit may show its type and lines added or removed. Exit codes appear when logged. The office marks edits as applied only after Codex confirms them.
 
-Окно обновляется автоматически. Время указано в часовом поясе браузера. Локальная история содержит до 100 доступных записей за сутки, начиная с последних. При запуске сборщик читает конец крупных журналов Codex, поэтому часть ранних операций может отсутствовать.
+The map shows a short phrase from recent public commentary. The agent card shows the message time beside the agent label and the last signal at the bottom. If commentary is missing or filtered out, the office may show a plan step, assignment or action. A team plan requires an exact match with the active parent session and turn. Waiting takes priority. **Last** refers to the previous operation.
 
-В OpenCode V2 видны категории инструментов и доступные комментарии о ходе работы за последний шаг. Свежий комментарий может появиться и над персонажем. В удалённом офисе доступны события исполнителя из общей ленты и последний сигнал. Для ручных отчётов история относится к роли и номеру задачи.
+A test command alone tells the office that tests are running. To explain why, add a separate line to public commentary or an assignment: `Goal: Verify that customers can see only their own orders`. The office shortens the label locally. History retains the original wording and action, such as `Tests · list.spec.ts`, when the filter allows them.
 
-### Что означают записи Codex
+For a Codex chat title, the office checks the local index, then looks for the main agent’s first available public comment, a plan or an assignment. If none is available, it shows an untitled chat and the last signal time. OpenCode sessions show `OpenCode` beside the ID.
 
-- «Сообщение агента» содержит до трёх предложений и 360 символов публичного комментария. Время соответствует записи в журнал. Повторы с тем же ID внутри шага объединяются.
-- Слева указано время события или начала операции. «Ответ» означает, что инструмент ответил. Запущенный процесс может продолжать работу. «Окончание» соответствует отдельному событию завершения. Длительность известна, если совпал ID вызова в одном шаге. Без начала или окончания офис показывает только доступные сведения.
-- Для `sed` может быть виден диапазон строк, для правки одного файла вид операции и число добавленных и удалённых строк. Код выхода появляется, если он есть в журнале. «Правки применены» требует подтверждения Codex.
+## Conversations and language
 
-На карте видна короткая фраза из свежего публичного комментария. В карточке рядом со словом «Агент» стоит время сообщения, внизу время последнего сигнала. Если комментария нет или фильтр скрыл текст, офис может показать шаг плана, поручение или действие. «План команды» требует совпадения сеанса и шага с активным родителем. Ожидание имеет приоритет. «Последнее» обозначает предыдущую операцию.
+Click an arrow, select a pair below the map or open a chat beside a message in agent history. **Chat** appears above the desktop log or below the mobile map. Updates preserve your position while you read older messages. The tab remembers up to 16 recent pairs until you change projects, filters or modes, or reload the page.
 
-Например, по одному запуску тестов офис покажет «Запускаю тесты». Если важна цель, укажите её отдельной строкой в публичном комментарии или поручении: `Цель: Проверить, что клиент видит только свои заказы`. Офис сокращает подпись локально. Исходная формулировка и действие, например «Тесты · list.spec.ts», доступны в истории, если прошли фильтр.
+Times include seconds. Simulation shows elapsed time since the start. Below the names, you can see the type, direction and time of the last exchange. An arrow may have no text. A confirmed send does not establish that the recipient read the message.
 
-Для названия чата Codex офис сначала смотрит в локальный индекс, затем ищет первый доступный публичный комментарий основного агента, план или поручение. Если подходящего текста нет, видны «Без названия» и время последнего сигнала. У сеансов OpenCode рядом с ID стоит `OpenCode`.
+**Codex.** The office reads available logs for the pair from the start of each file, including entries beyond the last 100 operations. It searches up to 512 recent files modified in the past 24 hours. Deleted, archived or inaccessible files cannot supply messages. Errors and unconfirmed sends appear on the sender’s side. A confirmed message appears for both participants when the recipient is unambiguous.
 
-## Переписка и язык
+If Codex saved only an encrypted message, the office labels it as encrypted. Public comments by the participants on the same task within two minutes before or after the send may appear separately with their own timestamps and count. The encrypted content remains unknown.
 
-Нажмите на стрелку, выберите пару под картой или откройте чат возле сообщения в истории агента. На компьютере переписка появляется над журналом, на телефоне под картой. Окно обновляется без потери позиции при чтении старых сообщений. Вкладка помнит до 16 последних пар до смены проекта, фильтра, режима или перезагрузки.
+**OpenCode V2.** Open the conversation to see confirmed assignments, follow-ups and delivered replies between a parent session and a subagent over the past 24 hours. For a finished task, select the chat first.
 
-Время указано с точностью до секунды, в симуляции оно отсчитывается от старта. Под именами видны тип, направление и время последней передачи. У стрелки может не быть текста. Подтверждённая отправка ещё не означает, что адресат прочитал сообщение.
+**EN ⇄ RU** changes the interface language and character names. Messages retain their original language. Select **Translate** to translate between English and Russian. The office tries the browser’s built-in translator first. If unavailable, you can choose local Ollama with a language model already installed. The office selects the smallest suitable local model and excludes cloud models.
 
-**Codex.** Офис читает доступные журналы пары с начала файлов, даже если записи уже вышли за пределы последних 100 операций. Поиск охватывает до 512 недавних файлов с изменениями за сутки. Из удалённых, архивных и недоступных файлов сообщения не восстанавливаются. Ошибки и неподтверждённые отправки видны у отправителя. Подтверждённое сообщение появляется у обоих участников, если офис точно определил адресата.
+Translations may contain errors. Select **Original** to compare. If translation fails, the original stays visible. Switching projects resets translation. Translation leaves agent instructions unchanged.
 
-Если Codex сохранил только зашифрованное сообщение, офис показывает это отдельной пометкой. Рядом могут быть публичные комментарии участников по той же задаче за две минуты до и после отправки. У них свои время и счётчик. Содержание зашифрованного сообщения остаётся неизвестным.
+## Agent Replay
 
-**OpenCode V2.** Кнопка «Переписка» открывает подтверждённые поручения, уточнения и доставленные ответы между родительским сеансом и подагентом за сутки. Для завершённой задачи сначала выберите чат в списке.
+In versions with **Agent Replay** next to **Simulation**, choose a date in your browser’s time zone. Replay opens paused at the first saved event. Select an event or drag the slider to pause and jump to it. Play at ×1, ×5 or ×20. Turn off **Skip gaps longer than 60 seconds** to watch the full intervals. **Back to live** reloads the project.
 
-Переключатель **RU ⇄ EN** меняет язык интерфейса и имена персонажей. Браузер запоминает выбор. Исходные сообщения сохраняют язык авторов. Для перевода между русским и английским нажмите «Перевести». Офис сначала пробует встроенный переводчик браузера. Если он недоступен, можно выбрать локальную Ollama с уже установленной языковой моделью. Офис выбирает наименьшую подходящую локальную модель. Облачные модели не используются.
+Replay covers all chats, including finished ones, regardless of live filters. It uses only saved hook, CLI and role report events. Session snapshots, messages and operation details are unavailable. The server keeps seven days, so the oldest date and today can be incomplete. Reload the date to include late arrivals.
 
-Перевод может ошибаться. Нажмите «Оригинал», чтобы сверить текст. При ошибке остаётся оригинал, при смене проекта режим перевода сбрасывается. Перевод не меняет инструкции агентов.
+The summary counts the whole selection, including events you haven’t played yet. Failures are `fail` reports and CLI `error` or `turn.failed` events. Transfers are `handoff` and `fix` reports between different roles. Ticket counts include only direct `fix` reports from Reviewer to Developer. QA returns are excluded. A report alone cannot establish that work resumed.
 
-## Custom agent roles / Свои названия ролей
+## Custom agent roles
 
-The local office reads desk labels from a table in the project's root `AGENTS.md`. Pair **Role** or **Stage** with **Profile** or **Native agent profile**. Table labels take priority over profile names from `.codex/agents/*.toml` and `[agents.<name>]` in `.codex/config.toml`. To reserve a desk, map exact profile IDs in `~/.local/share/agent-office-bridge/roles.json` and restart the office. Keep this file out of Git. Simulation always uses the standard roles.
+The local office reads desk and team labels from a table in the project’s root `AGENTS.md`. Pair **Role** or **Stage** with **Profile** or **Native agent profile**. For example:
 
-На карте и в «Команде» локальный офис показывает роли проекта. Например, такая таблица в корневом `AGENTS.md` даст столу разработчика подпись «Инженер интерфейсов»:
-
-| Роль | Профиль |
+| Role | Profile |
 | --- | --- |
-| Инженер интерфейсов | `pipeline_developer` |
+| Frontend engineer | `pipeline_developer` |
 
-Офис также читает имена профилей из `.codex/agents/*.toml` и секций `[agents.<имя>]` в `.codex/config.toml`. Подписи из таблицы имеют приоритет. Остальные столы и симуляция сохраняют стандартные названия.
+Table labels take priority over profile names from `.codex/agents/*.toml` and `[agents.<name>]` in `.codex/config.toml`. Other desks and Simulation keep their standard labels.
 
-Чтобы закрепить профили за столами, после первого подключения создайте личный файл `~/.local/share/agent-office-bridge/roles.json` и перезапустите офис. Слева укажите точные имена профилей, справа названия мест:
+To reserve desks after connecting your first project, create `~/.local/share/agent-office-bridge/roles.json` and restart the office. Map exact profile IDs to desk names. Keep this personal file out of Git.
 
 ```json
 {"app_builder":"developer","proofreader":"reviewer","test_runner":"qa"}
 ```
 
-Доступны `orchestrator`, `analysis_plan`, `writer`, `designer`, `developer`, `reviewer`, `qa`, `release`. Эти имена и варианты с префиксом `pipeline_` офис распознаёт автоматически. Неизвестные роли остаются в журнале. Для личной настройки менять рабочий репозиторий не нужно.
+The office recognizes `orchestrator`, `analysis_plan`, `writer`, `designer`, `developer`, `reviewer`, `qa` and `release`, with or without the `pipeline_` prefix. Unknown roles remain in the log.
 
-## Хуки, CLI и отчёты
+## Hooks, CLI and reports
 
-### Хуки Codex
+### Codex hooks
 
-Чтобы добавить в журнал события запуска и остановки, после подключения папки выполните `python3 bridge.py repair`. Проверьте список изменений, подтвердите их и проверьте доверие к командам в Settings → Hooks или через `/hooks`. Отправьте обычный запрос в Codex и найдите в журнале `UserPromptSubmit`. Для следующих проектов подойдут те же обработчики.
+To log start and stop events, run `python3 bridge.py repair` after connecting a folder. Review and confirm the changes. Check command trust in **Settings → Hooks** or `/hooks`. Send a normal Codex request and look for `UserPromptSubmit` in the log. The same handlers work for subsequent projects.
 
-Если Codex предупреждает о двух источниках хуков, остановите офис и выполните `python3 start.py --repair`. При наличии обработчиков в `config.toml` офис перенесёт туда свои команды и сохранит резервные копии изменяемых файлов. Пустой `hooks.json` после переноса удаляется. Если сторонние обработчики есть в обоих файлах или формат не поддерживается, предупреждение может остаться. Не удаляйте чужие настройки.
+If Codex warns about two hook sources, stop the office and run `python3 start.py --repair`. If `config.toml` contains handlers, the office moves its commands there and backs up the files it changes. It removes `hooks.json` if empty after migration. The warning may persist if both files contain third-party handlers or the format is unsupported. Keep other tools’ settings intact.
 
-Хуки вызываются глобально и проверяют рабочую папку до сбора данных. Поддерживаются подкаталоги и связанные Git worktree. Вложенный отдельный Git-проект требует собственной привязки. Хукам нужен доступ к локальному хранилищу. Не обходите ограничения среды.
+Hooks run globally and check the working folder before collecting data. Subfolders and linked Git worktrees are supported. A separate nested Git repository needs its own connection. Hooks need local storage access. Respect environment restrictions.
 
-Префикс `PIPELINE:` в начале запроса отмечает запуск сценария. Он не присваивает основному агенту роль оркестратора. По одним хукам место освобождается при остановке, прерывании, окончании сеанса, через 15 минут после старта или через 40 секунд без связи со сборщиком. Долгий запуск может исчезнуть с карты до завершения.
+The `PIPELINE:` prefix at the start of a prompt marks a workflow run without assigning the orchestrator role to the main agent. With hooks alone, a desk clears on stop, interruption or session end, after 15 minutes from the start, or after 40 seconds without collector contact. Long runs may disappear before they finish.
 
-### Поток CLI
+### CLI stream
 
-Проверьте в `codex exec --help`, поддерживает ли ваша версия `--json` и, если нужен облачный запуск, `--cloud`. Добавьте к своей команде с выводом JSONL `| python3 /полный/путь/AgentOffice/bridge.py stream Catalog`. Замените `Catalog` именем подключённого проекта. В Bash и Zsh `set -o pipefail` помогает заметить ошибку первого процесса.
+Check `codex exec --help` for `--json` support and, for cloud runs, `--cloud`. Append `| python3 /path/to/AgentOffice/bridge.py stream Catalog` to your JSONL command. Replace `Catalog` with the connected project name. In Bash and Zsh, `set -o pipefail` helps detect failures in the first process.
 
-Исходный вывод остаётся в терминале. В офис поступают тип события и псевдоним запуска без назначения ролей. Проект выбирает оператор. Запуски через отдельный облачный интерфейс сюда не попадают.
+The original output stays in the terminal. The office receives an event type and run alias without a role assignment. The operator chooses the project. Independent runs in a separate cloud interface are invisible to this stream.
 
-### Ручной отчёт
+### Manual reports
 
-По договорённости исполнитель или оркестратор может сообщить о реальном событии. Например, `python3 bridge.py report Catalog DEMO-123 qa fix developer` означает, что QA вернул задачу разработчику на исправление. Не отправляйте пример в рабочий журнал для проверки. Для старта и завершения работы оркестратора используйте `orchestrator start` и `orchestrator done`.
+When agreed, an agent or orchestrator can report a real event. For example, `python3 bridge.py report Catalog DEMO-123 qa fix developer` means QA returned the task to the developer for a correction. Never send sample events to a live log. Use `orchestrator start` and `orchestrator done` for the orchestrator’s own work.
 
-Успешная команда ставит отчёт в очередь. Проверьте доставку в журнале по источнику «Отчёт». Остановка агента сама по себе не подтверждает PASS. Правила для исполнителя есть в [инструкции Agent Office](skill/agent-office/SKILL.md).
+A successful command queues the report. Check delivery under **Report** in the log. An agent stopping does not establish PASS. See the [Agent Office reporting instructions](skill/agent-office/SKILL.md).
 
-## Конфиденциальность
+## Privacy
 
-Для подбора папок офис читает пути из базы состояния, конфигурации и заголовков журналов Codex, а также из локальной базы OpenCode V2. При наблюдении сборщик проверяет метаданные сеансов и записи привязанных проектов. Полные пути в интерфейсе доступны только владельцу при локальной настройке.
+To suggest folders, the office reads paths from the Codex state database, configuration and log headers, and from the local OpenCode V2 database. During observation, the collector checks session metadata and records for connected projects. Only the owner can see full paths during local setup.
 
-| Режим | Какие данные доступны |
+| Access | Available data |
 | --- | --- |
-| Владелец на `127.0.0.1` | Локальные названия чатов и ролей, подробности операций, отрывки комментариев и переписка привязанных участников. |
-| HTTPS, включая Tailscale, или другой пользователь | События и снимки подключённых проектов. Локальные журналы, переписка и подробности операций недоступны. |
-| Передача через `/ingest` | Статусы, категории действий, события, время и длительность, псевдонимы, связи участников, индекс роли, флаг `PIPELINE`, номер задачи вида `DEMO-123` и служебные ID. |
+| Owner on `127.0.0.1` | Local chat and role names, operation details, comment excerpts and conversations between linked participants. |
+| HTTPS, including Tailscale, or another user | Events and snapshots for connected projects. Local logs, conversations and operation details stay private. |
+| `/ingest` payload | Status, action categories, events, times and durations, aliases, participant links, role index, `PIPELINE` flag, ticket such as `DEMO-123` and internal IDs. |
 
-Локальные подробности могут включать имя файла без пути, номер PR, шаг плана, поручение и короткий комментарий. Для подписей Codex действует предел в 120 символов. Поручение доступно в первом шаге подагента до 15 минут, свежий комментарий и детали операции в текущем шаге до двух минут. Для истории действуют отдельные сроки.
+Local details may include a filename without its path, PR number, plan step, assignment or short comment. Codex labels have a 120-character limit. An assignment can appear for up to 15 minutes in the subagent’s first turn. Recent comments and operation details can appear for up to two minutes in the current turn. History has separate limits.
 
-Сборщик хранит подробности в памяти или читает их по запросу. Тексты сообщений, исходные команды, вывод инструментов и пути не поступают в очередь событий и базу офиса. Чат не предназначен для просмотра запросов пользователя или внутренних рассуждений. Фильтр может скрыть текст частично или полностью, но конфиденциальные сведения могут остаться. Учитывайте это при показе экрана.
+The collector keeps details in memory or reads them on demand. Message text, raw commands, tool output and paths stay out of the event queue and office database. Chat excludes user prompts and private reasoning. Filters may hide some or all text, but sensitive information can remain visible. Take care when sharing your screen.
 
-### Как ограничить сбор
+### Limiting collection
 
-Задайте переменную перед запуском. Примеры для macOS и Linux:
+Set environment variables before launch. Examples for macOS and Linux:
 
-| Команда | Результат |
+| Command | Effect |
 | --- | --- |
-| `OFFICE_PLAN_TITLES=0 python3 start.py` | Скрывает локальные детали, включая подписи проекта, переписку и подробную историю. Снимки сеансов продолжают поступать. |
-| `OFFICE_SESSIONS=0 python3 start.py` | Отключает поиск сеансов и локальный подбор папок. Ранее настроенные хуки продолжают работать. |
-| `python3 start.py --server-only` | Запускает сервер без встроенного сборщика и локальной настройки папок. |
+| `OFFICE_PLAN_TITLES=0 python3 start.py` | Hides local details, including project labels, conversations and detailed history. Session snapshots continue. |
+| `OFFICE_SESSIONS=0 python3 start.py` | Disables session discovery and local folder suggestions. Existing hooks keep working. |
+| `python3 start.py --server-only` | Starts the server without the built-in collector or local folder setup. |
 
-В PowerShell задайте, например, `$env:OFFICE_PLAN_TITLES='0'`, затем выполните `py -3 start.py`. Чтобы вернуть обычный режим в том же терминале, остановите офис, выполните `Remove-Item Env:OFFICE_PLAN_TITLES` и запустите офис снова.
+In PowerShell, for example, run `$env:OFFICE_PLAN_TITLES='0'` followed by `py -3 start.py`. To restore the default in that terminal, stop the office, run `Remove-Item Env:OFFICE_PLAN_TITLES` and restart.
 
-### Хранение и отключение
+### Storage and disconnection
 
-В `~/.local/share/agent-office-bridge` находятся привязки с путями и ключами, резервные копии настроек Codex и очередь. База сервера по умолчанию находится в `~/.local/share/agent-office-server`. Путь можно задать через `OFFICE_DATA`. Приложение не шифрует файлы на диске. Ограничьте доступ к ним и к резервным копиям.
+`~/.local/share/agent-office-bridge` holds folder connections with paths and keys, Codex configuration backups and the queue. The server database defaults to `~/.local/share/agent-office-server`. Override this with `OFFICE_DATA`. The application does not encrypt files on disk. Restrict access to the files and backups.
 
-Сервер хранит события семь дней и удаляет старые записи при очистке базы. Клиент чистит очередь при добавлении событий. В текущую выборку попадает до 1000 событий, в журнал после фильтрации до 100. Повтор загружает записи за дату порциями до 1000 событий. В обычном режиме браузер опрашивает сервер каждые 2,3 секунды, сборщик проверяет очередь каждые 1,5 секунды при нормальной связи. Недоступность одного адреса может задержать другие отправки. Любой клиент с действующим ключом может заявить событие своего проекта.
+The server keeps events for seven days and removes older records during database cleanup. The client prunes its queue when adding events. The live view retrieves up to 1,000 events and shows up to 100 after filtering. Replay loads up to 1,000 events per page. During normal operation, the browser polls every 2.3 seconds and the collector checks its queue every 1.5 seconds. An unreachable destination may delay other deliveries. Any client with a valid key can submit events for its project.
 
-- Чтобы остановить приём для проекта, откройте «Подключение» → «Отозвать ключ». История сохранится. Удаление проекта сотрёт его серверный журнал. Файлы проекта останутся на месте.
-- Чтобы удалить одну локальную привязку и её очередь, выполните `python3 bridge.py forget Catalog`. При совпадении имён укажите ID из `python3 bridge.py list`. Вывод списка содержит локальные пути и адреса серверов.
-- Чтобы полностью отключить сбор, отзовите ключи в офисе, отключите связанный компьютер в профиле и остановите сборщик. Выполните `python3 bridge.py remove` и подтвердите удаление всех локальных привязок, очереди и обработчиков офиса. Перезапустите локальные сеансы Codex. Серверная история и резервные копии сохранятся.
+- To stop incoming events for a project, choose **Connection → Revoke key**. History remains available. Deleting the project removes its server log and leaves project files intact.
+- To remove a local connection and its queue, run `python3 bridge.py forget Catalog`. For duplicate names, use the ID from `python3 bridge.py list`. The listing contains local paths and server addresses.
+- To stop collection entirely, revoke project keys, disconnect the computer in your profile and stop the collector. Run `python3 bridge.py remove` and confirm removal of all local connections, queued events and office hooks. Restart local Codex sessions. Server history and backups remain.
 
-## Обновление
+## Updates
 
-Для ручного обновления остановите офис и в клоне на ветке `main` выполните:
+For a manual update, stop the office and run these commands in a clone on `main`:
 
 ```sh
 git pull --ff-only origin main
 python3 start.py
 ```
 
-Для автоматической проверки обновлений запустите `python3 start.py --auto-update`. Настройка сохраняется в этом клоне и действует при запуске двойным щелчком. Команда не настраивает автозапуск при входе в систему. Чтобы отключить проверку, остановите офис и выполните `python3 start.py --no-auto-update`.
+For optional automatic checks, run `python3 start.py --auto-update`. The clone remembers this setting, including for double-click launches. It does not enable startup at login. To disable checks, stop the office and run `python3 start.py --no-auto-update`.
 
-Включайте обновления только в доверенном клоне GitHub с адресом HTTPS или SSH. Код и зависимости из `main` будут выполняться от вашего пользователя. Нужен доступ к GitHub без интерактивного входа.
+Enable updates only in a trusted GitHub clone using HTTPS or SSH. Code and dependencies from `main` run under your account. GitHub access must work without interactive sign-in.
 
-Пока офис работает, он проверяет `origin/main` примерно раз в минуту. Если адрес `origin` или ветка изменились, есть локальные правки или история разошлась, офис пропускает обновление. Версия и состояние проверки видны в профиле локального владельца.
+While running, the office checks `origin/main` about once a minute. It skips updates if the origin URL or branch changes, local edits exist or history diverges. The local owner’s profile shows the version and update status.
 
-Перед установкой офис проверяет файлы, синтаксис Python и импорт сервера и сборщика во временной папке. Если доступен Node, он проверяет и синтаксис JavaScript. Новые зависимости готовятся отдельно. При ошибке проверки остаётся текущая версия. Git обновляет ветку только через fast-forward. Автоматического отката после установки нет.
+Before installation, the office checks files, Python syntax and server and collector imports in a temporary folder. If Node is available, it also checks JavaScript syntax. It prepares new dependencies separately. Failed checks leave the current version in place. Git updates by fast-forward only. There is no automatic rollback after installation.
 
-Сервер и сборщик перезапускаются на том же порту. Когда диалоговые окна закрыты, вкладка обновляется и восстанавливает доступные проект и фильтры. Вход и привязки сохраняются. Обновление не затрагивает Codex и рабочие репозитории.
+The server and collector restart on the same port. Once dialogs close, the tab reloads and restores the project and filters where available. Sign-in and connections persist. Updates leave Codex and working repositories untouched.
 
-## Просмотр с iPhone через Tailscale
+## Viewing the office on an iPhone with Tailscale
 
-Сначала подключите проекты в локальном офисе. В режиме HTTPS недоступны подбор папок, локальные подробности и сеансы OpenCode V2.
+Connect projects locally first. HTTPS mode disables folder selection, local details and OpenCode V2 discovery.
 
-1. Подключите Mac и iPhone к одной частной сети [Tailscale](https://tailscale.com/docs/features/tailscale-serve). Проверьте, что разрешены HTTPS и доступ телефона к Mac. Остановите офис.
-2. В папке офиса выполните `python3 start.py --private`. Команда определит DNS-имя Mac и напечатает команду Serve. Проверьте, что корень HTTPS на этом Mac свободен. Выполните напечатанную команду в другом терминале, обычно `tailscale serve 8787`.
-3. Откройте в Safari на iPhone HTTPS-адрес из терминала и войдите в свой аккаунт. Оба процесса должны работать, а Mac оставаться включённым и не переходить в сон.
+1. Join your Mac and iPhone to the same private [Tailscale network](https://tailscale.com/docs/features/tailscale-serve). Check that HTTPS is enabled and the phone can reach the Mac. Stop the office.
+2. In the office folder, run `python3 start.py --private`. The launcher detects the Mac’s DNS name and prints a Serve command. Check that the HTTPS root on the Mac is free. Run the printed command in another terminal, usually `tailscale serve 8787`.
+3. Open the printed HTTPS address in Safari on the iPhone and sign in. Keep both processes running and the Mac awake.
 
-Не используйте Funnel. Доступ определяют правила вашей сети Tailscale. Имя устройства может попасть в публичный журнал сертификатов.
+Do not use Funnel. Tailscale network rules govern access. The device name may appear in public certificate logs.
 
-Если имя не определилось, выполните `OFFICE_ORIGIN=https://ваш-mac.ваша-сеть.ts.net python3 start.py`, подставив реальное DNS-имя, и запустите Serve. Сервер проверяет `Host` и `Origin`. В этом режиме открывайте офис по HTTPS.
+If detection fails, run `OFFICE_ORIGIN=https://your-mac.your-network.ts.net python3 start.py` with your actual DNS name and start Serve. The server checks `Host` and `Origin`. Use HTTPS in this mode.
 
-Старые привязки к `127.0.0.1` на том же порту продолжают отправлять события. Для новых кодов с HTTPS сборщику нужен доступ к этому адресу. После возврата к локальному режиму подключите такие папки повторно. Для отключения остановите команду Serve и офис через `Ctrl+C`. Не сбрасывайте чужие настройки Tailscale.
+Existing connections to `127.0.0.1` on the same port keep sending events. For new HTTPS codes, the collector needs access to the HTTPS address. Reconnect those folders when returning to local mode. Stop Serve and the office with `Ctrl+C`. Preserve other Tailscale settings.
 
-## Свой сервер и другие пользователи
+## Self-hosting and multiple users
 
-Отдельный сервер начинает с пустой базы. У каждого пользователя свои проекты. Администратор хоста имеет технический доступ к базе. Для небольшой закрытой группы ограничьте доступ сетью или VPN.
+A separate server starts with an empty database. Each user has their own projects. The host administrator can access the database. For a small private group, restrict access through the network or a VPN.
 
-### Запуск через Docker Compose
+### Docker Compose
 
-1. Подготовьте хост с Docker Compose, DNS-имя и свободные порты 80 и 443. [Caddy](Caddyfile) принимает подключения на этих портах и может открыть сайт в интернете. Скопируйте `.env.example` в `.env`, ограничьте права до `600` и укажите в `OFFICE_HOST` домен без протокола. Для обычного входа оставьте настройки OAuth пустыми.
-2. В папке с [compose.yaml](compose.yaml) выполните `docker compose up -d --build`, затем `docker compose logs office`. Создайте аккаунт владельца по приватной ссылке из логов. Ограничьте доступ к логам.
-3. В профиле выберите «Пригласить пользователя». Передайте ссылку лично. Она действует 30 минут для одной регистрации.
+1. Prepare a host with Docker Compose, a DNS name and free ports 80 and 443. [Caddy](Caddyfile) listens on these ports and can expose the site to the internet. Copy `.env.example` to `.env`, set permissions to `600` and set `OFFICE_HOST` to the domain without a protocol. Leave OAuth settings blank for password sign-in.
+2. In the folder containing [compose.yaml](compose.yaml), run `docker compose up -d --build`, then `docker compose logs office`. Use the private link in the logs to create the owner account. Restrict log access.
+3. Select **Invite user** in your profile. Share the link privately. It allows one registration within 30 minutes.
 
-Данные хранятся в томе `office-data`. Сохраните его при обновлении. Для резервного копирования остановите запись или используйте SQLite Backup API. Сервер работает с одним процессом Uvicorn и SQLite. Ограничение попыток входа действует в пределах процесса, сессия истекает через 12 часов. Не открывайте порт Uvicorn в интернет напрямую. Перед публичным запуском проверьте TLS, лимиты прокси, восстановление из копии, отзыв доступа и требования к хранению данных.
+Preserve the `office-data` volume during updates. Pause writes or use the SQLite Backup API for backups. The server uses one Uvicorn process and SQLite. Sign-in rate limits apply within the process. Sessions expire after 12 hours. Keep the Uvicorn port off the public internet. Before public deployment, check TLS, proxy limits, backup recovery, access revocation and retention requirements.
 
-### Подключение компьютера
+### Connecting a computer
 
-Создайте проекты в веб-интерфейсе. На компьютере с Codex подготовьте окружение из папки Agent Office:
+Create projects in the web interface. On the computer running Codex, prepare the environment in the Agent Office folder:
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
-В профиле выберите «Подключить компьютер один раз». Код действует 10 минут. Выполните команды по очереди:
+Select **Connect computer once** in your profile. The code expires in 10 minutes. Run these commands in order:
 
 ```sh
 .venv/bin/python bridge.py account
 .venv/bin/python bridge.py run
 ```
 
-Вставьте код по запросу `account`, проверьте адрес сервера и подтвердите предложенные папки. Оставьте `run` работать. Если папка не нашлась или вы добавили проект позже, выполните в другом терминале `.venv/bin/python bridge.py link Inventory`, подставив имя проекта. Повторный код не нужен. К аккаунту можно привязать один компьютер. Кнопка «Отключить компьютер» отзывает его доступ и выданные через него действующие ключи.
+Paste the code when `account` prompts you, verify the server address and confirm the suggested folders. Leave `run` running. For a missing folder or a project added later, run `.venv/bin/python bridge.py link Inventory` in another terminal with your project name. You can reuse the connection without a new code. Each account supports one computer. **Disconnect computer** revokes its access and any active keys issued through it.
 
-Для одной папки выберите «Разовый код проекта» и выполните `python3 bridge.py connect`. Проверьте предложенные изменения хуков. Полученный ключ разрешает запись только в этот проект. Для доставки запустите сборщик.
+For one folder, select **Single-use project code** and run `python3 bridge.py connect`. Review the proposed hook changes. The resulting key permits writes only to that project. Start the collector to deliver events.
 
-`bridge.py run` отправляет события из очереди по всем привязкам. Для удалённых проектов, привязанных через аккаунт, он также передаёт снимки Codex. Чтобы включить снимки для остальных удалённых привязок, сначала проверьте все адреса через `python3 bridge.py list`, затем запустите `.venv/bin/python bridge.py run --sync-sessions`. Переписка и локальные подробности на удалённый сервер не поступают.
+`bridge.py run` delivers queued events for all connections. It also sends Codex snapshots for remote projects linked through the account. To enable snapshots for other remote connections, review all destinations with `python3 bridge.py list`, then run `.venv/bin/python bridge.py run --sync-sessions`. Conversations and local details stay on the computer.
 
-### Вход через ChatGPT
+### Sign in with ChatGPT
 
-Нужен [OAuth-клиент для сайта](https://developers.openai.com/siwc/request-client-id) с доступом к [Sign in with ChatGPT](https://developers.openai.com/siwc/website). Проверьте условия доступа и тестирования у провайдера. Не используйте ключ API, пароль ChatGPT, токен Codex или чужой идентификатор клиента.
+You need a [website OAuth client](https://developers.openai.com/siwc/request-client-id) with access to [Sign in with ChatGPT](https://developers.openai.com/siwc/website). Check the provider’s access and testing requirements. Never use an API key, ChatGPT password, Codex token or another client’s ID.
 
-Зарегистрируйте точный адрес возврата `https://<ваш-домен>/auth/openai/callback`. Задайте `OPENAI_CLIENT_ID` и согласованный `OPENAI_CLIENT_AUTH`. Для публичного клиента используйте `none`. Для конфиденциального задайте `OPENAI_CLIENT_SECRET` и выберите `client_secret_basic` или `client_secret_post`. Файл `.env` читает Compose. При запуске без Compose задайте переменные окружения. Перезапустите сервер. Без HTTPS и Client ID кнопка скрыта.
+Register the exact callback `https://<your-domain>/auth/openai/callback`. Set `OPENAI_CLIENT_ID` and the registered `OPENAI_CLIENT_AUTH` method. Use `none` for a public client. For a confidential client, set `OPENAI_CLIENT_SECRET` and choose `client_secret_basic` or `client_secret_post`. Compose reads `.env`. Without Compose, set environment variables directly. Restart the server. The button requires HTTPS and a client ID.
 
-Сначала войдите по приглашению с собственным паролем. В профиле выберите «Привязать ChatGPT». После выхода используйте **Continue with ChatGPT**. Сервер запрашивает только `openid` и связывает аккаунты по `issuer`, ID клиента и `sub`. Для привязки нужна действующая сессия. По электронной почте аккаунты не объединяются. При смене клиента потребуется помощь администратора базы. Проекты и сборщик подключаются отдельно.
+First sign in with your invitation and password. Select **Link ChatGPT** in your profile. After signing out, use **Continue with ChatGPT**. The server requests only `openid` and links accounts by `issuer`, client ID and `sub`. Linking requires an active session. Email addresses never merge accounts. Changing clients requires help from the database administrator. Connect projects and the collector separately.
 
-## Проверки и исходники
+## Tests and source files
 
-После установки зависимостей выполните из корня проекта нужные проверки:
+After installing dependencies, run the relevant checks from the repository root:
 
 ```sh
 .venv/bin/python -m unittest discover -s tests -p test_desktop.py -v
@@ -332,14 +294,14 @@ node tests/test_dashboard.cjs
 node tests/test_room.cjs
 ```
 
-Тесты используют временные каталоги, синтетические события и локальную пару ключей. Для запуска интерфейса Node не нужен. В CI на Windows, macOS и Linux используются Python 3.12 и Node 22. На всех трёх платформах запускаются `test_desktop.py`, `test_local_and_remote`, `test_dashboard.cjs` и `test_ui.cjs`. Полный набор Python запускается на Linux. `test_room.cjs` запускайте отдельно.
+Tests use temporary folders, synthetic events and a local key pair. The browser UI runs without Node. CI uses Python 3.12 and Node 22 on Windows, macOS and Linux. All three run `test_desktop.py`, `test_local_and_remote`, `test_dashboard.cjs` and `test_ui.cjs`. Linux runs the full Python suite. Run `test_room.cjs` separately.
 
-Для разработки адаптера см. [протокол](ADAPTERS.md) и [JSON Schema](events.schema.json). Иллюстрации взяты из предоставленного визуального концепта.
+For adapter development, see the [protocol](ADAPTERS.md) and [JSON Schema](events.schema.json). The artwork comes from the supplied visual concept.
 
-## Экспорт без истории Git
+## Exporting without Git history
 
-В отдельном клоне проверьте содержимое последнего коммита и выполните `python3 export_public.py`. Скрипт создаст `AgentOffice-clean.zip` в родительской папке. Если архив с таким именем уже есть, сначала переместите его.
+In a separate clone, review the latest commit and run `python3 export_public.py`. The script creates `AgentOffice-clean.zip` in the parent folder. Move any existing archive with that name first.
 
-В архив попадают только файлы из [списка экспорта](export_public.py) в `HEAD`. Незакоммиченные изменения, локальные настройки и история Git остаются в клоне. Проверьте содержимое разрешённых файлов перед распространением. Скрипт ничего не публикует.
+The archive contains only files from the [export list](export_public.py) at `HEAD`. Uncommitted changes, local settings and Git history stay in the clone. Review the included files before distribution. The script publishes nothing.
 
-Для независимой истории распакуйте архив отдельно и создайте новый репозиторий из папки `AgentOffice`. Сохраните настройки доступа исходного репозитория. Перед первым коммитом проверьте имя и адрес автора Git и владельца нового репозитория.
+For independent history, extract the archive separately and initialize a new repository in `AgentOffice`. Preserve the original repository’s access settings. Before the first commit, verify the Git author name and email and the new repository owner.
