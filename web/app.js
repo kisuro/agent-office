@@ -478,7 +478,7 @@ function workDuration(seconds){
  return [seconds/3600,seconds/60%60,seconds%60].map(n=>String(Math.floor(n)).padStart(2,'0')).join(':')
 }
 
-// Use the entire project. Session/source filters change the view, not the lights.
+// The lights follow the selected session across all sources.
 function lightsOff(data,online,state){
  if(!online||state.active.length||state.visible.size||state.overlay.arrows.length)return false;
  const snap=data.snapshot;
@@ -609,8 +609,6 @@ function syncLanguage(){
   if(!projectId)$('title').textContent=tr('Ваш офис','Your office');
   $('manage').textContent=project()?.paired?tr('Подключение','Connection'):tr('Выбрать папку','Choose folder');
   if($('map').classList.contains('large'))$('zoom').textContent=tr('Уместить ↙','Fit ↙');
-  const first=$('session').options[0];
-  if(first&&!first.value)first.textContent=tr('Все сеансы','All sessions')
  }
 }
 let account,projectId='',data=null,rev=0,roleFilter=-1,demo=false,step=0,playing=false,deadline=0,pending=false;
@@ -950,9 +948,9 @@ function activityRows(view,board){
   return result
  }
  if(!board||!n.session)return [];
- const events=board.rows.filter(e=>n.source==='report'
+ const events=board.rows.filter(e=>e.session===n.session&&(n.source==='report'
   ?e.source==='report'&&e.ticket===n.ticket&&(e.role===i||e.target===i)
-  :e.source==='mac'&&e.session===n.session&&identity(e)===n.id);
+  :e.source==='mac'&&identity(e)===n.id));
  const rows=events.map(e=>({stamp:e.stamp,kind:'event',source:e.source==='mac'?tr('Хук Codex','Codex hook'):tr('Отчёт','Report'),
    label:(e.role>=0&&e.target>=0?roles[e.role]+' · ':'')+(descriptions[e.event]||e.event)+(e.target>=0?' '+roles[e.target]:'')}));
  if(n.source!=='report'&&!view.localRows.length){
@@ -1074,6 +1072,61 @@ canvas.onclick=e=>{
  if(i>=0)filterRole(i);else{let j=people.findIndex(([,,,[a,d,w,h]])=>x>a&&x<a+w&&y>d&&y<d+h);if(j===0&&mainOnMap)return notify(tr('Product owner · основной сеанс Codex','Product owner · main Codex session'));if(j>=0)filterRole(j)}
 };
 let ticking=[],clockUpdated=0;
+function sessionOptions(items,rows){
+ const groups=new Map(),prefixes=new Map();
+ function groupFor(id){
+  if(!groups.has(id)){
+   const prefix=id.slice(0,6);
+   prefixes.set(prefix,(prefixes.get(prefix)||0)+1);
+   groups.set(id,{members:[]})
+  }
+  return groups.get(id)
+ }
+ for(const item of items){
+  const group=groupFor(item.session);
+  if(item.actor)group.members.push(item);
+  else group.main=item
+ }
+ for(const row of rows){
+  const group=groupFor(row.session);
+  group.event ||= row;
+  const turn=group.main?.turn||group.event.turn;
+  if(!turn||row.turn===turn)group.ticket ||= row.ticket
+ }
+ const labels=new Map();
+ for(const [id,{main,members,event,ticket}] of groups){
+  // Don't borrow an assignment from an earlier turn in the same session.
+  const current=main?members.filter(e=>main.turn&&main.turn===e.turn):members;
+  const child=current.find(e=>e.assignment||e.step||e.progress);
+  const task=main?.sessionTitle||main?.step||main?.assignment||main?.progress||child?.assignment||child?.step||child?.progress;
+  const item=main||members[0];
+  let title=task?.replace(/^(?:цель|goal)\s*:\s*/i,'').replace(/\s+/g,' ').trim();
+  if(title?.length>56){
+   const space=title.lastIndexOf(' ',55);
+   title=title.slice(0,space>30?space:55)+'…'
+  }
+  if(!title)title=item?(en?actionEN:actions)[item.action]||describeStatus(item.status)
+   :[event.source==='stream'?'CLI':roles[event.role],descriptions[event.event],roles[event.target]].filter(Boolean).join(' · ');
+  const prefix=id.slice(0,6);
+  const issue=main?.ticket||current.find(e=>e.ticket)?.ticket||ticket;
+  labels.set(id,[prefixes.get(prefix)>1?id:prefix,issue,title].filter(Boolean).join(' · '))
+ }
+ return labels
+}
+function updateSessions(items,rows){
+ const select=$('session'),selected=select.value;
+ const labels=sessionOptions(items,rows);
+ // A missing snapshot must not silently switch the dashboard to all sessions.
+ if(selected&&!labels.has(selected))labels.set(selected,selected.slice(0,6)+' · '+tr('Нет данных','No data'));
+ const choices=[['',tr('Все сеансы','All sessions')],...labels];
+ if(select.options.length!==choices.length||choices.some(([id,label],i)=>
+   select.options[i].value!==id||select.options[i].textContent!==label)){
+  select.replaceChildren(...choices.map(([id,label])=>new Option(label,id)));
+  select.value=selected
+ }
+ select.title=labels.get(selected)||'';
+ return labels
+}
 function showWorkTimes(people,sessions){
  const groups=new Map(),list=$('workList');
  ticking=[];
@@ -1133,13 +1186,13 @@ function entry(e){
 function showSessions(state,online){
  const wrap=$('sessions');
  wrap.hidden=!state.sessionRows.length;
- if(wrap.hidden)return;
+ if(wrap.hidden){wrap.replaceChildren();return}
  const title=el('div',null,'row');
  title.append(el('b',tr('Сеансы Codex','Codex sessions')),el('span',tr('С сигналом · ','Recent signals · ')+state.current.length,'hint'));
  const out=[title],members=new Map(state.sessionRows.map(e=>[e.actor||e.session,e]));
  for(const e of state.sessionRows){
    if(roleFilter>=0&&roleFilter!==e.role)continue;
-   const node=button('',()=>{$('session').value=$('session').value===e.session?'':e.session;render()},'liveItem');
+   const node=button('',()=>{$('session').value=$('session').value===e.session?'':e.session;$('session').onchange()},'liveItem');
    const group=state.overlay.notes[e.role<0&&!e.actor?0:e.role];
    const index=group?.findIndex(n=>n.id===identity(e));
    const name=memberName(e)+(group?.length>1&&index>=0?' №'+(index+1):'')+' · '+nickname(e);
@@ -1186,6 +1239,7 @@ function render(){
  $('language').textContent=en?'EN ⇄ RU':'RU ⇄ EN';
  translationInfo();
  document.body.classList.toggle('sim',demo);
+ $('sessionFilter').hidden=demo||!projectId;
  $('playback').hidden=!demo;$('filters').hidden=demo;$('demo').textContent=demo?tr('К событиям','Back to events'):tr('Симуляция','Simulation');
  $('source').textContent=demo?tr('СИМУЛЯЦИЯ · ПРИМЕР','SIMULATION · EXAMPLE'):tr('СОБЫТИЯ ПРОЕКТА','PROJECT EVENTS');
  const box=$('context'),log=$('events'),signal=$('signal');
@@ -1210,30 +1264,27 @@ function render(){
  $('clock').textContent=data?new Date(data.now*1000).toLocaleTimeString((en?'en-GB':'ru-RU')):'—';
  const snap=data?.snapshot;
  distinguish([...(snap?.items||[]),...(data?.rows||[]).filter(e=>e.source==='mac'&&e.actor)]);
- const items=(!$('channel').value||$('channel').value==='sessions')?(snap?.items||[]):[];
+ const sessions=updateSessions(snap?.items||[],data?.rows||[]);
+ const selected=$('session').value,channel=$('channel').value;
+ const matchesSession=e=>!selected||e.session===selected;
+ const items=(snap?.items||[]).filter(matchesSession);
+ const events=(data?.rows||[]).filter(matchesSession);
  if(snap?.hooks==='mixed'||snap?.hooks==='missing'){
    $('diagnostic').hidden=false;
    $('diagnostic').textContent=(snap.hooks==='mixed'?tr('Два источника хуков. ','Two hook sources. '):tr('Проверьте хуки. ','Check your hooks. '))+tr(cli('На компьютере в папке офиса выполните python3 bridge.py repair. Сеансы читаются отдельно.'),cli('Run python3 bridge.py repair from the office directory. Session logs are read independently.'))
  }
- const all=(data?.rows||[]).filter(e=>!$('channel').value||e.source===$('channel').value);
- const sessions=new Map();
- for(const e of [...items,...all]){if(!sessions.has(e.session)||(e.ticket&&!sessions.get(e.session).includes(' · ')))sessions.set(e.session,(e.ticket?e.ticket+' · ':'')+e.session.slice(0,6))}
- const select=$('session'),prev=select.value;
- if(data&&(select.options.length!==sessions.size+1||select.dataset.list!==JSON.stringify([...sessions]))){
-  select.dataset.list=JSON.stringify([...sessions]);select.replaceChildren(new Option(tr('Все сеансы','All sessions'),''),...[...sessions].map(([s,l])=>new Option(l,s)));
-  if(sessions.has(prev))select.value=prev
- }
- const rows=all.filter(e=>!select.value||e.session===select.value);
- const projectState=derive(data?.rows||[],data?.now,online,snap?.items||[],snap?.links||[],roster);
- const state=select.value||$('channel').value
-  ?derive(rows,data?.now,online,items.filter(e=>!select.value||e.session===select.value),snap?.links||[])
-  :projectState;
- state.overlay.lightsOff=lightsOff(data,online,projectState)&&!state.visible.size&&!state.main
+ const rows=events.filter(e=>!channel||e.source===channel);
+ // Keep break history for the entire project even when viewing a single session.
+ const projectState=derive(data?.rows||[],data?.now,online,snap?.items,snap?.links,roster);
+ const sessionState=selected?derive(events,data?.now,online,items,snap?.links,
+   new Map([...roster].filter(([,e])=>matchesSession(e)))):projectState;
+ const state=channel?derive(rows,data?.now,online,channel==='sessions'?items:[],snap?.links):sessionState;
+ state.overlay.lightsOff=lightsOff({...data,rows:events},online,sessionState)&&!state.visible.size&&!state.main
   &&!isOfficeMismatch(project(),data?.folder)&&data?.folder?.exists!==false;
  rememberPairs(state.overlay.arrows);
  showSessions(state,online);
  refreshChat();
- refreshAgent(projectState);
+ refreshAgent(sessionState);
  const {visible,counts,parallel,meeting,latest,active}=state;
  const participants=meeting?.participants;
  scene(visible,meeting?'explicit':'alone',JSON.stringify(participants),state.main,counts,{...state.overlay,participants});
@@ -1253,7 +1304,7 @@ function render(){
  const shown=rows.filter(e=>roleFilter<0||e.role===roleFilter||e.target===roleFilter);
  let headline=roleFilter>=0?roles[roleFilter]:!projectId?tr('Добавьте проект','Add a project'):!data?tr('Получение событий','Loading events'):!data.paired?tr('Выберите папку проекта','Choose a project folder'):!online?tr('Нет свежего сигнала','No recent signal'):!rows.length?tr('Ожидаем первое событие','Waiting for the first event'):parallel?tr('Review и QA параллельно','Parallel review and QA'):active.length?tr('Получен старт агента','Agent started'):state.reported.size?tr('Отчёт агента','Agent report'):tr('Последние события','Recent events');
  let hint=!projectId?tr('Нажмите «＋ Проект» и укажите название.','Click “＋ Add project” and enter a name.'):!data?tr('Проверяем соединение с сервером.','Checking the server connection.'):!data.paired?(account.local||account.mac)?tr('Компьютер уже подключён. Укажите папку этого проекта.','Your computer is connected. Choose a folder for this project.'):tr('Откройте настройки подключения.','Open connection settings.'):!online?tr('Проверьте сборщик на компьютере. Здесь показана только история.','Check the collector on your computer. Only history is available.'):!rows.length?tr('Проверьте /hooks в Codex и откройте новый диалог. Также проверьте фильтры.','Check /hooks in Codex, open a new chat and check the filters.'):(shown.length?tr('Событий в выборке · ','Matching events · ')+shown.length:tr('Нет событий по фильтру','No matching events'))+(data.rows.length===1000?tr(' · окно ограничено',' · limited window'):'');
- if(online&&snap&&roleFilter<0&&(!$('channel').value||$('channel').value==='sessions')){
+ if(online&&snap&&roleFilter<0&&(!channel||channel==='sessions')&&(!selected||items.length)){
    headline=parallel?tr('Review и QA параллельно','Parallel review and QA'):state.current.length?tr('Обнаружена активность','Activity detected'):active.length?tr('Получен старт агента','Agent started'):state.sessionRows.length?tr('Последние сеансы','Recent sessions'):tr('Ищем сеансы Codex','Looking for Codex sessions');
    hint=(snap.runtime?tr('Доступен локальный сервер Codex. ','Local Codex server available. '):snap.logs?tr('Доступны локальные журналы. ','Local logs available. '):tr('Нет доступа к локальным сеансам. ','Local sessions unavailable. '))+(state.sessionRows.length?tr('Обновляется автоматически.','Updates automatically.'):tr('Проверьте папку и выбранный сеанс.','Check the folder and selected session.'));
    if(account.local&&state.current.length){
@@ -1269,12 +1320,15 @@ function render(){
  if(wrong||missing){
    headline=missing?tr('Папка не найдена','Folder not found'):tr('Выбрана папка Agent Office','Agent Office folder selected');
    hint=tr('Сейчас отслеживается «','Currently tracking “')+data.folder.name+tr('». Выберите папку исходников ','”. Choose the source folder for ')+project().name+'.'
- }else if(online&&snap&&!snap.items.length&&data.folder&&roleFilter<0&&!$('channel').value){
+ }else if(online&&selected&&!state.sessionRows.length&&!rows.length){
+   headline=tr('Нет событий в этом сеансе','No events in this session');
+   hint=channel?tr('Попробуйте выбрать «Все источники».','Try selecting All sources.'):tr('Выберите другой сеанс или дождитесь новых событий.','Choose another session or wait for new events.')
+ }else if(online&&snap&&!snap.items.length&&data.folder&&roleFilter<0&&!channel&&!selected){
    headline=tr('Сеансов в «','No sessions in “')+data.folder.name+tr('» не найдено','”');
    hint=snap.logs?tr('Проверьте, где Codex открыл проект.','Check which folder Codex opened.'):tr('Проверьте доступ к локальным журналам Codex.','Check access to local Codex logs.')
  }
  box.replaceChildren(el('b',headline),hint);
- if(data?.folder&&(wrong||missing||!snap?.items.length))box.append(el('br'),button(wrong||missing?tr('Сменить папку','Change folder'):tr('Проверить папку','Check folder'),manage));
+ if(data?.folder&&(wrong||missing||!selected&&!snap?.items.length))box.append(el('br'),button(wrong||missing?tr('Сменить папку','Change folder'):tr('Проверить папку','Check folder'),manage));
  if(!projectId)box.append(el('br'),button(tr('Подключить первый проект','Connect first project'),()=>$('add').onclick(),'primary'));
  if(projectId&&data&&!data.paired)box.append(el('br'),button(tr('Выбрать папку','Choose folder'),manage));
  if(roleFilter>=0)box.append(el('br'),button(tr('Снять фильтр','Clear filter'),()=>filterRole(roleFilter)));
@@ -1287,7 +1341,12 @@ async function poll(){
  catch(e){if(rev===id&&!demo){data=null;render();$('signal').textContent=tr('Сервер недоступен','Server unavailable')}}
  finally{pending=false;if(rev!==id&&!demo)poll()}
 }
-$('channel').onchange=()=>{$('session').value='';roleFilter=-1;render()};$('session').onchange=render;
+$('channel').onchange=()=>{roleFilter=-1;render()};
+$('session').onchange=()=>{
+ if(openedAgent)$('modal').close();
+ roleFilter=-1;
+ render()
+};
 function advance(d){step=(step+d+demoSteps.length)%demoSteps.length;deadline=Date.now()+(step===demoSteps.length-1?9500:4500);render()}
 $('prev').onclick=()=>{playing=false;advance(-1)};$('next').onclick=()=>{playing=false;advance(1)};
 $('play').onclick=()=>{playing=!playing;advance(0)};

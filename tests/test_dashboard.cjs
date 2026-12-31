@@ -16,7 +16,9 @@ const nodes=Object.fromEntries([...fs.readFileSync(web+'index.html','utf8').matc
 const projects=[{id:'one',name:'Catalog',paired:true},{id:'two',name:'Inventory',paired:false}];
 const event={source:'mac',stamp:100,role:5,actor:'R',session:'S',event:'SubagentStart',turn:'T',target:-1};
 const ctx=vm.createContext({document:{documentElement:{},querySelectorAll:()=>[],createElement:t=>new Element(t),body:new Element(),getElementById:id=>nodes[id]},window:{addEventListener(){}},
-  URLSearchParams,location:{hash:''},Image:class {},AbortController,Option:class{},localStorage:{getItem(){},setItem(){}},
+  URLSearchParams,location:{hash:''},Image:class {},AbortController,Option:class{
+   constructor(text,value){this.textContent=text;this.value=value}
+  },localStorage:{getItem(){},setItem(){}},
   clearTimeout,setTimeout,innerWidth:390,setInterval(){},
   fetch:async url=>({ok:true,status:200,json:async()=>url==='/api/me'?{projects,name:'owner',admin:1,local:true}:url.endsWith('diagnostics')?{office:true,exists:true,previous:'O',path:'/demo/AgentOffice',matched:0,recent:327,errors:0}:url==='/api/local/folders'?[{id:'L',name:'catalog',path:'/demo/catalog'},{id:'D',name:'Inventory',path:'/demo/Inventory'}]:url.endsWith('one')?{paired:true,snapshot:{runtime:true,hooks:'mixed',items:[{...event,status:'active',source:'runtime',action:'command'}]},beat:101,now:102,rows:[event,{...event,role:6,actor:'Q'}]}:{paired:false,now:103,rows:[]}})});
 for(const f of ['room.js','chat.js','app.js'])vm.runInContext(fs.readFileSync(web+f,'utf8'),ctx);
@@ -66,7 +68,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.equal(nodes.workScope.textContent,'За сеанс');
  nodes.session.value='PS';nodes.session.onchange();
  assert.equal(nodes.workList.children.length,6);
- assert.equal(nodes.workList.children[0].textContent,'Сеанс PS');
+ assert.equal(nodes.workList.children[0].textContent,'Сеанс PS · Ожидание агентов');
  assert.equal(nodes.workList.children[2].children[0].children[1].textContent,alias('A'));
  assert.equal(nodes.workList.children[2].children[2].textContent,'—');
  nodes.session.value='';nodes.session.onchange();
@@ -167,6 +169,58 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.match(read(nodes.chatBody),/Проверь поиск/);
  nodes.closeChat.onclick();nodes.language.onclick();ctx.fetch=savedFetch;
  console.log('Arrow targeting, original, translation and two-way chat passed');
+ // Session selection precedes source and role filters and survives missing snapshots.
+ const labels=()=>Array.from(nodes.session.options,o=>o.textContent);
+ vm.runInContext(`const beforeSelection=data;
+   data={...data,snapshot:{...data.snapshot,items:[
+    {...data.snapshot.items[0],session:'idle1234',action:'done',status:'idle',sessionTitle:'Поиск по каталогу'},
+    {...data.snapshot.items[1],session:'active12',turn:'T',assignment:'Проверить фильтры'},
+    {...data.snapshot.items[0],session:'active12',turn:'T',step:'Добавить фильтр цены',ticket:'SHOP-4'}
+   ],links:[{sender:'active12',receiver:'D',stamp:101,kind:'send'}]},
+   rows:[{...data.rows[0],session:'idle1234',actor:'',role:-1,event:'Stop'},...data.rows]};render()`,ctx);
+ assert.deepEqual(labels(),['Все сеансы','idle12 · Поиск по каталогу','active · SHOP-4 · Добавить фильтр цены','S · Reviewer · Старт']);
+ const samePrefix=ctx.sessionOptions([
+  {session:'abcdef01',turn:'new',action:'plan'},
+  {session:'abcdef01',turn:'old',actor:'R',assignment:'Старая задача'},
+  {session:'abcdef02',turn:'other',progress:'Цель: Проверить поиск'}
+ ],[{session:'abcdef01',turn:'old',ticket:'OLD-1'}]);
+ assert.equal(samePrefix.get('abcdef01'),'abcdef01 · План');
+ assert.equal(samePrefix.get('abcdef02'),'abcdef02 · Проверить поиск');
+ assert.equal(nodes.pairs.hidden,false);
+ await card(1).onclick();
+ assert.equal(nodes.session.value,'idle1234');
+ assert.equal(nodes.sessions.children.length,2);
+ assert.equal(nodes.workList.children.length,2);
+ assert.equal(nodes.events.children.length,1);
+ assert.equal(nodes.pairs.hidden,true);
+ assert.match(nodes.summary.textContent,/свет выключен/);
+ assert.match(nodes.active.textContent,/0$/);
+ assert.doesNotMatch(read(nodes.roster),/Старт ×|Недавний сигнал/);
+ nodes.channel.value='report';nodes.channel.onchange();
+ assert.equal(nodes.session.value,'idle1234');
+ assert.equal(nodes.session.options.length,4);
+ assert.equal(nodes.events.children.length,0);
+ assert.match(read(nodes.context),/Все источники/);
+ nodes.channel.value='';nodes.channel.onchange();
+ nodes.session.value='active12';nodes.session.onchange();
+ assert.equal(nodes.pairs.children.length,1);
+ assert.equal(nodes.workList.children.length,3);
+ assert.equal(nodes.events.children.length,0);
+ nodes.language.onclick();
+ assert.equal(labels()[0],'All sessions');
+ assert.match(labels()[2],/Добавить фильтр цены/);
+ assert.equal(nodes.session.value,'active12');
+ vm.runInContext('data={...data,snapshot:null};render()',ctx);
+ assert.equal(nodes.session.value,'active12');
+ assert.match(labels().at(-1),/No data/);
+ assert.equal(nodes.workList.children.length,0);
+ assert.equal(nodes.events.children.length,0);
+ nodes.session.value='';nodes.session.onchange();
+ assert.equal(nodes.events.children.length,3);
+ vm.runInContext('data=beforeSelection',ctx);nodes.language.onclick();
+ const report={session:'A',source:'report',role:5,ticket:'SHOP-1',event:'start',target:-1,stamp:101};
+ assert.equal(ctx.activityRows({note:report,i:5,localRows:[]},{now:102,rows:[report,{...report,session:'B'}]}).length,1);
+ console.log('Session titles, scoped activity, source changes and snapshot gaps passed');
  nodes.channel.value='report';ctx.render();
  assert.doesNotMatch(nodes.summary.textContent,/свет выключен/);
  nodes.channel.value='';

@@ -520,6 +520,17 @@ def public(s,status,source):
     return dict(record,status=status,source=source)
 
 
+def completed_title(state,now):
+    """Use only the main thread's public commentary from the last completed turn."""
+    turn=state.get('own_turn')
+    if state['actor'] or state['phase']!='idle' or not turn:return ''
+    for key,row in state.get('operations',[]):
+        if (row['kind']=='commentary' and key[1]==turn
+                and state['began']<=row['stamp']<=state['stamp'] and 0<=now-row['stamp']<HISTORY):
+            return task_details.progress_line(row['label'])
+    return ''
+
+
 def local_messages(group,histories,details,resolve,now):
     """Resolve peers after scanning all actors. Never mutate cached rows or ingest payloads."""
     incoming={}
@@ -568,6 +579,7 @@ class Scanner:
         self.rpc_due=0
         self.connected=False
         self.details={}
+        self.titles={}
         self.operations={}
 
     def scan(self,roots,now=None):
@@ -589,6 +601,7 @@ class Scanner:
         started={}
         turns={}
         self.details={pid:{} for pid in roots}
+        self.titles={pid:{} for pid in roots}
         self.operations={pid:{} for pid in roots}
         for path in self.paths:
             try:
@@ -618,7 +631,10 @@ class Scanner:
                 assignments[s['pid'],key]=s.get('assigned',{})
                 if s.get('waiting_for'):record['waiting_for']=s['waiting_for']
                 self.details[s['pid']].pop(key,None)
+                self.titles[s['pid']].pop(key,None)
                 if os.getenv('OFFICE_PLAN_TITLES')!='0':
+                    if title:=completed_title(s,now):
+                        self.titles[s['pid']][key]=(s['turn'],s['stamp'],title)
                     self.operations[s['pid']][s['session'],key]=[
                         row for _,row in reversed(s.get('operations',[])) if -30<=now-row['stamp']<HISTORY]
                 if status=='recent' and os.getenv('OFFICE_PLAN_TITLES')!='0':

@@ -295,6 +295,29 @@ class Files(unittest.TestCase):
             self.assertFalse(scan())
             self.assertNotIn('заказе',str(self.watch.cache))
 
+    def test_completed_session_title(self):
+        main=self.write()
+        key=sessions.observe.anon('parent')
+        def scan():
+            snapshot=self.watch.scan(self.roots)['Catalog']
+            self.assertNotRegex(str(snapshot),'sessionTitle|Поиск|secret')
+            return self.watch.titles['Catalog'].get(key)
+        self.append(main,'user_message',message='secret')
+        self.append(main,'agent_message',phase='commentary',message='Цель: Поиск по каталогу.')
+        self.append(main,'agent_message',phase='commentary',message='Проверяю изменения.')
+        self.assertIsNone(scan())
+        self.append(main,'task_complete')
+        self.assertEqual(scan()[2],'Поиск по каталогу')
+        self.watch=sessions.Scanner(self.home)
+        self.assertEqual(scan()[2],'Поиск по каталогу')
+        with patch.dict(os.environ,OFFICE_PLAN_TITLES='0'):
+            self.assertIsNone(scan())
+        self.append(main,'task_started',turn_id='another')
+        self.append(main,'agent_message',phase='commentary',message='Проверяю пароль secret')
+        self.append(main,'agent_message',phase='final_answer',message='secret')
+        self.append(main,'task_complete')
+        self.assertIsNone(scan())
+
     def test_plan_and_wait_lifecycle(self):
         p=self.write()
         self.write('A','pipeline_qa')
@@ -964,6 +987,13 @@ class Files(unittest.TestCase):
             resting=next(x for x in items if x['role']==6)
             self.assertEqual(resting['status'],'idle')
             self.assertEqual(resting['turn'],next(x['turn'] for x in items if not x['actor']))
+            self.append(parent,'agent_message',phase='commentary',message='Цель: Поиск по каталогу.')
+            self.append(parent,'task_complete')
+            finished=next(x for x in wait(left,{5}) if not x['actor'])
+            self.assertEqual(finished['sessionTitle'],'Поиск по каталогу')
+            self.assertNotIn('sessionTitle',c.get(left,headers={'X-Forwarded-For':'127.0.0.1'}).text)
+            with closing(sqlite3.connect(self.root/'.local/share/agent-office-server/office.db')) as db:
+                self.assertNotIn('sessionTitle',str(db.execute('SELECT payload FROM snapshots').fetchall()))
             iv=c.post('/api/invite',json={}).json()['url'].split('=')[-1]
             with httpx.Client(base_url=url,headers=headers,trust_env=False) as guest:
                 guest.post('/api/login',json=dict(name='other',password='isolated-password',invite=iv)).raise_for_status()

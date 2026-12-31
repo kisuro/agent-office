@@ -577,12 +577,18 @@ def feed(r:Request,pid:str):
                 if snapshot and detail_mode=='local':
                     import bridge
                     details=bridge.local_details.get(binding[0],{})
+                    ref,roots=binding
+                    titles=bridge.local_titles.get((ref,roots[ref],p['device']),{})
                     for item in snapshot['items']:
                         saved=details.get(item['actor'] or item['session'])
                         # Never attach context from another turn or a newer, undelivered snapshot.
                         if (saved and saved[:2]==(item['turn'],item['stamp'])
                                 and item['status'] in ('active','recent')):
                             item.update(saved[2])
+                        if not item['actor'] and item['status']=='idle':
+                            title=titles.get(item['session'])
+                            if title and title[:2]==(item['turn'],item['stamp']):
+                                item['sessionTitle']=title[2]
                 root=Path(binding[1][binding[0]])
                 folder=dict(name=root.name,office=office_folder(root),exists=root.is_dir())
         return dict(now=now(),paired=bool(p['device']),beat=p['beat'],rows=rows,folder=folder,
