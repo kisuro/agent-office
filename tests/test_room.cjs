@@ -127,6 +127,25 @@ for(const compact of [false,true]){
  }
 }
 console.log('Named map labels, grouped agents and kitchen click targets passed');
+{
+ const photo={},agent={id:'ivy',nickname:'Ivy',text:'Testing'};
+ const group=Array.from({length:8},()=>[]);
+ group[4]=[agent];
+ function portraits(overlay,active=true){
+  calls.length=0;
+  env.paint(c,{},photo,new Set(active?[4]:[]),'alone',1,false,false,[],
+   {modelFor:n=>n.id===agent.id?6:0,...overlay},2);
+  return calls.filter(([op,img,,,w])=>op==='drawImage'&&img===photo&&w===84).map(call=>call[2])
+ }
+ const ivy=952-42;
+ assert.deepEqual(portraits({notes:group}),[ivy]);
+ group[4].unshift({id:'other',text:'Review'});
+ assert.deepEqual(portraits({notes:group}),[771-42,ivy]);
+ for(const elapsed of [.01,1,12]){
+  const faces=portraits({away:[{...agent,i:4,slot:0,elapsed}]},false);
+  assert.ok(faces.length&&faces.every(x=>x===ivy))
+ }
+}
 for(const scale of [.25,.7]){
  calls.length=0;
  const deskLabels={0:'Coordinator',1:'Editor',4:'Web team',5:'Очень длинная подпись рабочего места для тестирования'};

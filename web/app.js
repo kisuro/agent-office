@@ -56,12 +56,22 @@ function nameSeed(id){
  for(const ch of id)h=(Math.imul(h,31)+ch.charCodeAt(0))>>>0;
  return h
 }
+// The third entry selects a portrait from people.webp for the simulation.
 const castNames={
- 'demo0-0':['Алекс','Alex'],'demo1-0':['Ноа','Noah'],'demo2-0':['Ада','Ada'],
- 'demo3-0':['Мия','Mia'],'demo4-0':['Кай','Kai'],'demo4-1':['Бен','Ben'],
- 'demo4-2':['Айви','Ivy'],'demo4-3':['Дэн','Dan'],'demo5-0':['Эли','Eli'],
- 'demo6-0':['Нора','Nora'],'demo7-0':['Сэм','Sam']
+ 'demo0-0':['Алекс','Alex',0],'demo1-0':['Ноа','Noah',1],'demo2-0':['Ада','Ada',2],
+ 'demo3-0':['Мия','Mia',3],'demo4-0':['Кай','Kai',4],'demo4-1':['Бен','Ben',1],
+ 'demo4-2':['Айви','Ivy',6],'demo4-3':['Дэн','Dan',7],'demo5-0':['Эли','Eli',5],
+ 'demo6-0':['Нора','Nora',6],'demo7-0':['Сэм','Sam',7]
 };
+// Both locale lists contain the same alternating male/female pairs.
+// Use the alias slot before translation, declension or collision initials.
+const portraits=[[0,1,4,5,7],[2,3,6]];
+function modelFor({id,nickname},role){
+ if(!id||!nickname)return role;
+ if(Object.hasOwn(castNames,id))return castNames[id][2];
+ const seed=nameSeed(id),choices=portraits[(seed%firstNames.length)%2];
+ return choices[Math.floor(seed/firstNames.length)%choices.length]
+}
 function given(id){
  if(Object.hasOwn(castNames,id))return castNames[id][en?1:0];
  return (en?englishNames:firstNames)[nameSeed(id)%firstNames.length]}
@@ -1050,7 +1060,7 @@ function planJourneys(away,notes,start,still){
  journeys=next
 }
 function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows:[]}){
- overlay={...overlay,deskLabels:roles};
+ overlay={...overlay,deskLabels:roles,modelFor};
  mainOnMap=main||!!overlay.away?.some(a=>a.owner)&&!visible.has(0);
  if(main)visible=new Set([...visible,0]);
  const key=[rev,detailEpoch,projectId,$('session').value,$('channel').value,[...visible],which,stamp,innerWidth,demo,main,...counts,JSON.stringify(overlay),playing,replay?.running].join('|');

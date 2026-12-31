@@ -10,7 +10,7 @@ const people=[
  [280,198,'#29485c',[125,99,296,219],[[0,-28],[13,-24],[22,-14],[23,-2],[18,13],[10,26],[-3,28],[-15,22],[-22,10],[-23,-10],[-14,-23]],80],
  [1274,787,'#5e593a',[1167,664,252,238],[[-20,-17],[-4,-27],[12,-24],[21,-16],[21,1],[14,14],[1,21],[-14,19],[-24,7],[-25,-6]],644],
  [952,872,'#763f46',[815,754,259,220],[[0,-26],[13,-22],[23,-10],[21,6],[9,17],[12,31],[5,46],[-7,48],[-17,32],[-14,17],[-24,7],[-22,-11],[-13,-22]],736],
- [1268,194,'#382f2f',[1138,99,267,220],[[0,-27],[18,-20],[24,-5],[18,13],[9,20],[12,28],[3,36],[-8,36],[-15,27],[-14,16],[-24,0],[-18,-20]],80]];
+ [1268,194,'#382f2f',[1138,99,267,220],[[0,-25],[13,-20],[21,-6],[18,12],[10,25],[1,28],[-10,25],[-18,12],[-20,-6],[-13,-19]],80]];
 const seats=[[662,400,137],[876,400,224],[661,614,47],[875,614,-46]];
 const walks=[
  [[773,268],[770,308]],
@@ -85,10 +85,11 @@ function rect(c,x,y,w,h,r,col,stroke){
 }
 function orb(c,x,y,r,col){c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=col;c.fill()}
 function gradient(c,color,x,y,a,b){let g=c.createLinearGradient(x,y,a,b);g.addColorStop(0,'#2c1919');g.addColorStop(.24,color);g.addColorStop(.52,color);g.addColorStop(1,'#271d1d');return g}
-function upper(c,photo,i,p,t=0){
- const [x,y,,,mask]=people[(i+3*(p.j||0))%people.length],shade=people[i][2],{leg,s}=p;
- const rhythm=t*1.36+i*2.1+(p.j||0)*1.7;
+function upper(c,photo,i,p,t=0,face=i){
+ const shade=people[i][2],{leg,s}=p;
+ const rhythm=t*1.36+i*2.1+face*.73+(p.j||0)*1.7;
  const gesture=t?s*Math.max(0,Math.sin(rhythm))**3:0;
+ const nod=s*Math.max(0,Math.sin(rhythm*.68-1))**4;
  c.save();c.translate(p.x,p.y);c.rotate(p.angle*Math.PI/180);
  const alpha=.86+.14*s;c.scale(alpha,alpha);
  c.save();c.shadowColor='#1c0c05aa';c.shadowBlur=14;c.shadowOffsetY=6;
@@ -99,24 +100,16 @@ function upper(c,photo,i,p,t=0){
   rect(c,-10,dy-22,20,36,9,'#292425');rect(c,-9,dy-24,18,13,6,'#392c25');
   rect(c,-12,dy-8,24,31,9,'#333339');c.restore()
  }
- rect(c,-41,-13,82,52,21,gradient(c,shade,0,-13,0,40));
- rect(c,-27,4,54,24,12,'#20121165');
+ c.translate(leg*2,-3*leg*leg-gesture*3);c.rotate(-leg*.085);
+ jacket(c,i,0);
  for(let sign of [-1,1]){
-  const reach=gesture*(sign===1?20:6);
+  const reach=gesture*(sign===1?22:6);
   let armY=-leg*sign*20-s*29-reach;
-  c.save();c.translate(sign*40,0);
-  c.beginPath();c.moveTo(-2*sign,10);c.lineTo(5*sign,3);c.lineTo((5-s*11)*sign,armY-11);
-  c.lineCap='round';c.lineJoin='round';c.strokeStyle='#271811';c.lineWidth=23;c.stroke();c.strokeStyle=gradient(c,shade,-8,0,17,0);c.lineWidth=21;c.stroke();
-
-  c.translate((5-s*12)*sign,armY-17);c.rotate(-s*sign*.40+gesture*.42);
-  rect(c,-7,-7,14,16,5,gradient(c,'#e5a678',-11,0,14,0));
-  for(let k=0;k<4;k++)rect(c,k*3.4-6.5,-11-(k===1||k===2?2:0),3.1,10,1.4,k%2?'#e7ab7b':'#d99d72');
-  rect(c,-sign*7-1,-5,4,10,2,'#d18b5f');
-  rect(c,-10,5,20,5,2,gradient(c,shade,-13,0,12,0));c.restore()
+  const hx=sign*(46-s*12+gesture*8);
+  sleeve(c,shade,sign,10,sign*(46+4*gesture),3+armY*.38,hx,armY-17);
+  hand(c,hx,armY-17,-s*sign*.4+gesture*.42,sign,rhythm,false,gesture)
  }
- if(t){c.translate(leg*2,-4*gesture);c.rotate(.09*leg+.19*s*Math.sin(rhythm*.74))}
- c.save();c.shadowBlur=6;c.shadowOffsetY=6;c.shadowColor='#140e0dcc';orb(c,0,1,25,'#281a15');c.restore();
- c.beginPath();mask.forEach(([mx,my],n)=>n?c.lineTo(mx,my):c.moveTo(mx,my));c.closePath();c.clip();c.drawImage(photo,x-40,y-35,80,94,-40,-35,80,94);
+ hair(c,photo,face,leg*1.5,-10-5*nod-3*gesture,.13*leg+.24*s*Math.sin(rhythm*.74));
  c.restore()
 }
 function fitRole(c,name,limit){
@@ -156,12 +149,62 @@ function badge(c,i,p,small,placed,role,count=0){
 // Joint positions in office pixels, relative to the head at each workstation.
 const wrists=[[[-41,9],[39,9]],[[-25,12],[30,11]],[[-29,-2],[33,0]],[[-21,9],[32,-4]],
                [[-30,4],[30,4]],[[-39,-13],[38,3]],[[-29,7],[30,-15]],[[-35,6],[37,6]]];
+// Local coordinates: the collar sits just behind the head pivot.
+function jacket(c,i,lean){
+ c.save();
+ const color=people[i][2],top=-12-lean,back=48-lean*.12;
+ const cloth=c.createRadialGradient(-16,top+9,4,-5,top+12,65+lean*.5);
+ cloth.addColorStop(0,color);cloth.addColorStop(.55,color);cloth.addColorStop(1,'#19151b');
+ c.shadowColor='#20100899';c.shadowBlur=9;c.shadowOffsetY=5;
+ c.beginPath();c.moveTo(-40,back-12);
+ c.bezierCurveTo(-49,top+4,-38,top,-14,top);
+ c.lineTo(14,top);c.bezierCurveTo(38,top,49,top+4,40,back-12);
+ c.quadraticCurveTo(0,back+16,-40,back-12);
+ c.fillStyle=cloth;c.fill();c.shadowColor='transparent';
+ c.clip();
+ const light=c.createLinearGradient(0,top,0,back);
+ light.addColorStop(0,'#fff1d75c');light.addColorStop(.26,'#fff1d700');light.addColorStop(1,'#130e184f');
+ c.fillStyle=light;c.fillRect(-50,top,100,back-top+8);
+ if([2,3,6].includes(i)){
+  for(let x=-32;x<=32;x+=4){
+   c.beginPath();c.moveTo(x,top);c.quadraticCurveTo(x*1.16,top+29,x*.93,back+8);
+   c.strokeStyle='#ffefd91f';c.lineWidth=1.3;c.stroke()
+  }
+ }
+ for(const side of [-1,1]){
+  c.beginPath();c.moveTo(side*34,top+4);c.quadraticCurveTo(side*26,top+22,side*36,back);
+  c.strokeStyle='#1b101438';c.lineWidth=2;c.stroke();
+  c.translate(side*1.5,0);c.strokeStyle='#fff2d52b';c.lineWidth=1;c.stroke();c.translate(-side*1.5,0)
+ }
+ c.translate(0,top+9);
+ if(i===4){
+  c.beginPath();c.moveTo(-26,4);c.quadraticCurveTo(0,62,26,4);
+  c.quadraticCurveTo(0,28,-26,4);c.fillStyle='#182734';c.fill();
+  c.strokeStyle='#728999';c.lineWidth=2;c.stroke()
+ }
+ for(const [radius,fill] of [[20,'#1b131871'],[18,color],[14,'#241517'],[12,'#ba704a']])orb(c,0,0,radius,fill);
+ c.restore()
+}
+function sleeve(c,color,side,shoulder,ex,ey,hx,hy){
+ const angle=Math.atan2(hx-ex,ey-hy);
+ segment(c,side*31,shoulder,ex,ey,24,color);
+ segment(c,ex,ey,hx-6*Math.sin(angle),hy+6*Math.cos(angle),20,color);
+ c.save();c.translate(hx,hy);c.rotate(angle);
+ rect(c,-10,5,20,7,2,gradient(c,color,-12,0,12,0));
+ rect(c,-9,6,18,1.5,1,'#fff2d562');
+ if(side<0){
+  rect(c,-10,5,20,5,2,'#302628');
+  orb(c,0,7,5.5,'#d2b382');orb(c,0,7,4.2,'#192536');
+  rect(c,-1,4,2,4,1,'#f4e1c2')
+ }
+ c.restore()
+}
 function segment(c,x,y,u,v,size,color){
  const dx=v-y,dy=x-u,r=size/(2*Math.max(1,Math.hypot(dx,dy)));
  const g=c.createLinearGradient(x-dx*r,y-dy*r,x+dx*r,y+dy*r);
- g.addColorStop(0,'#1c1314');g.addColorStop(.24,color);g.addColorStop(.5,color);g.addColorStop(1,'#211819');
+ g.addColorStop(0,'#382626');g.addColorStop(.28,color);g.addColorStop(.64,color);g.addColorStop(1,'#211819');
  c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.lineCap='round';c.lineWidth=size;c.strokeStyle=g;c.stroke();
- c.lineWidth=size*.35;c.strokeStyle='#ffefdc26';c.stroke()
+ c.lineWidth=size*.55;c.strokeStyle='#ffefdc15';c.stroke()
 }
 function hand(c,x,y,angle,sign,t,pen=false,activity=1){
  c.save();c.translate(x,y);c.rotate(angle);c.scale(sign,1);
@@ -183,7 +226,10 @@ function hair(c,photo,i,x,y,angle){
  const [sx,sy,,,mask]=people[i];
  c.save();c.translate(x,y);c.rotate(angle);c.shadowColor='#160f0ba6';c.shadowBlur=8;c.shadowOffsetY=4;
  c.beginPath();mask.forEach(([a,b],k)=>k?c.lineTo(a,b):c.moveTo(a,b));c.closePath();
- c.fillStyle='#332322';c.fill();c.clip();c.drawImage(photo,sx-42,sy-40,84,92,-42,-40,84,92);c.restore()
+ c.fillStyle='#332322';c.fill();c.shadowColor='transparent';c.clip();
+ c.drawImage(photo,sx-42,sy-40,84,92,-42,-40,84,92);
+ if(i===6)rect(c,-12,19,24,4,2,'#cd9952');
+ c.restore()
 }
 // Screen interiors in the workstation artwork: left, top, width, height, slope.
 const monitors=[
@@ -214,25 +260,21 @@ function monitorMotion(c,[x,y,w,h,slope],t){
  }
  c.restore()
 }
-function deskMotion(c,bg,photo,i,t,sleep){
- const [x,y,color]=people[i],phase=t+i*1.73,breath=Math.sin(phase*2.15);
+function deskMotion(c,photo,i,t,sleep,face){
+ const [x,y,color]=people[i],phase=t+i*1.73+face*.53,breath=Math.sin(phase*2.15);
  // Pause between bursts of typing to lean back and glance across the desk.
  const glance=t?(1-sleep)*ease(clamp((Math.sin(phase*.81)-.65)*3)):0;
  c.save();c.translate(x,y);
- // Restore only the desktop under the original hands. Keep the monitor and chair.
- c.save();c.beginPath();c.roundRect(-58,-36,116,72,16);c.clip();
- c.drawImage(bg,x-59,y-37,118,74,-59,-37,118,74);c.restore();
- const lean=sleep*(37+breath*1.8)-glance*9;
- c.save();c.shadowColor='#25170d85';c.shadowBlur=10;c.shadowOffsetY=5;
- const cloth=c.createRadialGradient(-14,17,4,0,32,55);
- cloth.addColorStop(0,color);cloth.addColorStop(.60,color);cloth.addColorStop(1,'#211b20');
- c.beginPath();c.moveTo(-44,42);c.quadraticCurveTo(-55,4-lean,0,10-lean);
- c.quadraticCurveTo(55,4-lean,44,42);c.quadraticCurveTo(0,83,-44,42);
- c.fillStyle=cloth;c.fill();c.restore();
- for(let k=0;k<3;k++){
-  c.beginPath();c.moveTo(-31,31+k*7-lean*.55);c.quadraticCurveTo(0,57+k*4-lean*.55,31,31+k*7-lean*.55);
-  c.lineWidth=2;c.strokeStyle='#fff7e516';c.stroke()
- }
+ // Take just the chair back from the occupied desk, leaving the empty
+ // desktop intact even when the arms move away from the keyboard.
+ const rim=[68,63,59,64,67,66,58,70][i];
+ rect(c,-38,20,76,rim-12,17,gradient(c,'#51392b',-42,0,42,0));
+ c.save();c.beginPath();c.moveTo(-50,rim-3);
+ c.quadraticCurveTo(0,rim+12,50,rim-3);c.lineTo(50,105);c.lineTo(-50,105);c.clip();
+ c.drawImage(photo,x-50,y+rim-3,100,48,-50,rim-3,100,48);
+ c.restore();
+ const lean=sleep*(33+breath*1.8)-glance*7+breath*1.2;
+ c.save();c.translate(0,17);jacket(c,i,lean);c.restore();
  for(let side of [-1,1]){
   const [a,b]=wrists[i][side===1?1:0];
   const q=phase*4.8+side*1.87;
@@ -240,11 +282,10 @@ function deskMotion(c,bg,photo,i,t,sleep){
   const mix=(u,v)=>u+(v-u)*sleep;
   const hx=mix(a+6*Math.sin(q*.67)*(1-glance)+reach*25,-side*18),hy=mix(b+(5*Math.sin(q)+2*Math.sin(q*2.2))*(1-glance)+10*glance,-25+side*8);
   const ex=side*(45+3*Math.sin(q*.67)*(1-sleep)+6*sleep),ey=mix(38+Math.sin(q)*3,-13+side*6);
-  segment(c,side*27,28-lean*.65,ex,ey,24,color);
-  segment(c,ex,ey,hx,hy+5*(1-sleep),19,color);
-  hand(c,hx,hy,mix(-side*.28+.15*Math.sin(q),-side*1.34),side,q,side===1&&[1,3,5,6].includes(i)&&sleep<.4,1-glance)
+  sleeve(c,color,side,23-lean*.8,ex,ey,hx,hy);
+  hand(c,hx,hy,mix(-side*.28+.15*Math.sin(q),-side*1.34),side,phase+side*.7,side===1&&[1,3,5,6].includes(i)&&sleep<.4,(1-glance)*(1-sleep))
  }
- hair(c,photo,i,Math.sin(phase*1.7)*1.8+sleep*4,breath*1.5-lean,.075*Math.sin(phase*2)+sleep*.58+glance*(i%2?.36:-.36));
+ hair(c,photo,face,Math.sin(phase*1.7)*1.8+sleep*4,breath*.6-lean,.075*Math.sin(phase*2)+sleep*.58+glance*(i%2?.36:-.36));
  c.restore()
 }
 
@@ -500,7 +541,7 @@ function kitchen(c,bg,t,offset,width){
   rect(c,1497,y-3,36,12,3,'#d69d4c','#ffe392')
  }
 }
-function phoneUser(c,photo,i,p,t){
+function phoneUser(c,photo,i,p,t,face){
  const color=people[i][2],f=t+i*1.15+p.y*.017;
  const sideCup=Math.sign(p.angle),cycle=(f%9);
  const lift=t?p.s*ease(clamp((1.25-Math.abs(cycle-4))/.85)):0;
@@ -510,13 +551,12 @@ function phoneUser(c,photo,i,p,t){
  c.save();c.translate(p.x,p.y);c.rotate(p.angle*Math.PI/180);c.scale(1-.12*p.s,1-.12*p.s);
  c.shadowBlur=13;c.shadowOffsetY=6;c.shadowColor='#0009';
  for(const side of [-1,1])rect(c,side*18-11,13,22,32,11,'#211c1c');
- rect(c,-42,-12,84,54,23,gradient(c,color,-42,0,42,0));
  c.shadowColor='transparent';
+ jacket(c,i,0);
  for(const side of [-1,1]){
-  segment(c,side*31,12,side*40,-10,23,color);
   const taking=side===sideCup?grab:0;
   const hx=side*17+(cx+side*14-side*17)*taking,hy=-49+tap+(cy+49)*taking;
-  segment(c,side*40,-10,hx,hy,19,color);
+  sleeve(c,color,side,12,side*40,-10,hx,hy);
   hand(c,hx,hy,-side*(.3+taking),side,0)
  }
  c.save();c.translate(-sideCup*21*grab,-59+tap+5*p.s);c.rotate(.06*tap-sideCup*.2*grab);
@@ -532,7 +572,7 @@ function phoneUser(c,photo,i,p,t){
  if(p.s>0){
   c.save();c.translate(cx,cy);c.scale(sideCup*p.s,p.s);cup(c,0,0);c.restore()
  }
- hair(c,photo,i,1+sideCup*4*lift,-9+tap-3*lift,-.18+.08*tap+sideCup*.35*lift);c.restore()
+ hair(c,photo,face,1+sideCup*4*lift,-9+tap-3*lift,-.18+.08*tap+sideCup*.35*lift);c.restore()
 }
 
 // Curved, directed paths use the sender's colour. Reciprocal paths bend to opposite sides.
@@ -708,18 +748,18 @@ function workroom(c,bg,west,layout){
  }
  c.restore()
 }
-function coworker(c,photo,i,p,t){
- const {x,y,j,angle,size,n}=p,phase=t*2.3+j*3,tilt=Math.sin(phase),sleep=n.waiting;
- const color=people[i][2],face=(i+3*j)%people.length;
+function coworker(c,photo,i,p,t,face){
+ const {x,y,angle,size,n}=p,phase=t*2.3+face*1.8,tilt=Math.sin(phase),sleep=n.waiting;
+ const color=people[i][2];
  c.save();c.translate(x,y);c.rotate(angle);c.scale(size,size);
  c.shadowBlur=13;c.shadowOffsetY=7;c.shadowColor='#190b06a6';
  for(const side of [-1,1])rect(c,side*16-10,23,20,34,10,'#251e1d');
- rect(c,-36,-13,72,57,25,gradient(c,color,-42,-12,42,18));c.shadowColor='transparent';
+ c.shadowColor='transparent';jacket(c,i,sleep?20:tilt);
  for(const side of [-1,1]){
   const point=side===1&&!sleep?Math.max(0,Math.sin(phase*.61))*18:0;
-  segment(c,side*27,11,side*38,-5,22,color);
-  segment(c,side*38,-5,side*(sleep?4:30),-32-point+tilt,18,color);
-  hand(c,side*(sleep?4:29),-34-point+tilt,-side*(sleep?1.4:.22),side,t)
+  const hx=side*(sleep?4:29),hy=-34-point+tilt;
+  sleeve(c,color,side,sleep?-5:11,side*41,-5,hx,hy);
+  hand(c,hx,hy,-side*(sleep?1.4:.22),side,phase*.45,false,sleep?0:1)
  }
  hair(c,photo,face,2*tilt,(sleep?-32:-14)+tilt*2,.09*tilt+(sleep?.45:0));c.restore()
 }
@@ -993,6 +1033,7 @@ function gingerCat(c,t){
 
 function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=false,counts=[],overlay={},time=0){
  const notes=overlay.notes||[],arrows=overlay.arrows||[];
+ const modelFor=overlay.modelFor||((note,i)=>i);
  const wing=overlay.wing||wingLayout(notes),west=overlay.west??wingWidth(wing);
  c.save();c.translate(west,0);c.drawImage(bg,0,0,1536,1024);
  if(west)workroom(c,bg,west,wing);
@@ -1042,10 +1083,10 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
   const [x,y,w,h]=people[i][3],v=groups[i][0]||poses[i];
   if(v.w>=1)continue;
   c.save();c.beginPath();c.roundRect(x,y,w,h,7);c.clip();c.globalAlpha=1-v.w;
-  c.drawImage(photo,x,y,w,h,x,y,w,h);
+  const note=groups[i][0]?.n||trips.find(a=>a.p===v);
+  if(!note)c.drawImage(photo,x,y,w,h,x,y,w,h);
   if(visible.has(i)&&!v.w)monitors[i].forEach((screen,j)=>monitorMotion(c,screen,time+i*1.73+j*.48));
-  const note=notes[i]?.[0];
-  if(note)deskMotion(c,bg,photo,i,time,note.waiting?(overlay.rest?.[i]??1):0);
+  if(note)deskMotion(c,photo,i,time,note.waiting?(overlay.rest?.[i]??1):0,modelFor(note,i));
   c.restore()
  }
  gingerCat(c,sceneryTime);
@@ -1056,9 +1097,9 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
    if(p.n.id)peers.set(p.n.id,p);
    if(p.annex&&!p.guest&&!p.walking){
     monitorMotion(c,[p.x-50,p.y-106,105,34,0],time+i*1.73+p.j*.48);
-    coworker(c,photo,i,p,time)
+    coworker(c,photo,i,p,time,modelFor(p.n,i))
    }
-   else if(p.w>0){c.save();c.globalAlpha=p.w;upper(c,photo,i,p,time);c.restore()}
+   else if(p.w>0){c.save();c.globalAlpha=p.w;upper(c,photo,i,p,time,modelFor(p.n,i));c.restore()}
    const name=deskRole(i,p.n.owner||main&&i===0);
    p.hit={x:p.x,y:p.y,posture:{s:p.s,angle:p.angle,j:p.j},r:52*p.size,i,index:p.j,label:name+(group.length>1?' №'+(p.j+1):'')+(p.n.nickname?' · '+p.n.nickname:''),note:p.n};
    hits.push(p.hit)
@@ -1069,13 +1110,14 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
    c.restore()
   }
  }
- for(const {i,id,p:v} of trips){
+ for(const trip of trips){
+  const {i,id,p:v}=trip;
   if(id)peers.set(id,v);
   if(v.w<=0)continue;
   c.save();c.globalAlpha=v.w;
   if(v.phone>.8){
-   phoneUser(c,photo,i,v,time);
-  }else upper(c,photo,i,v,time);
+   phoneUser(c,photo,i,v,time,modelFor(trip,i));
+  }else upper(c,photo,i,v,time,modelFor(trip,i));
   c.restore()
  }
  if(overlay.darkness!==1)daylight(c,sceneryTime,sky,overlay.darkness||0);

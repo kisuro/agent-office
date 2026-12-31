@@ -326,6 +326,22 @@ assert.equal(env.nickname(note),'');
 env.distinguish([mikes[0],mikes[0]]);
 assert.equal(env.nickname(mikes[0]),'Майкл');
 console.log('Stable names, collisions, dative recipients and manual reports passed');
+{
+ const female=new Set(('Anna Lisa Dasha Eva Karina Mila Vera Lena Nina Alice Sasha Inna Elena Marina Emma Olga '+
+  'Kira Sofia Lina Julia Yana Nadia Clara Diana Rita Irina Ida Elina Maya Alina Kate Mira '+
+  'Zoe Lara Valeria Sarah Tina Nicole Ella Vika Ada Mia Ivy Nora').split(' '));
+ const english=vm.createContext({localStorage:{getItem:()=> 'en'}});
+ vm.runInContext(ui.split('// UI')[0],english);
+ const count=vm.runInContext('englishNames.length',english);
+ const ids=Array.from({length:count},(_,i)=>String.fromCharCode(1024+i));
+ assert.equal(new Set(ids.map(english.given)).size,count);
+ for(const id of ids.concat(vm.runInContext('Object.keys(castNames)',english))){
+  const name=english.given(id),face=english.modelFor({id,nickname:name},0);
+  assert.ok((female.has(name)?[2,3,6]:[0,1,4,5,7]).includes(face),name);
+  assert.equal(env.modelFor({id,nickname:env.given(id)+' К.'},6),face,name)
+ }
+ assert.equal(env.modelFor({id:'ticket',nickname:''},3),3)
+}
 
 const runtime={...qaLive,source:'runtime',status:'active',action:'agents'};
 assert.equal(env.memberStatus(runtime),'waiting');
