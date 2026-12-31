@@ -138,7 +138,7 @@ const team=Array.from({length:15},(_,j)=>finish({...qaLive,actor:'agent'+j}));
 const onBreak=(items,rows=[])=>view(items,rows,true,1501).overlay.away.map(n=>n.id);
 assert.equal(onBreak([running,...team]).length,team.length);
 assert.equal(onBreak([running,{...qaLive,status:'idle',action:'unknown'}])[0],'Q');
-assert.equal(onBreak([running,{...qaLive,status:'uncertain'}])[0],'Q');
+assert.equal(onBreak([running,{...qaLive,status:'uncertain'}]).length,0);
 assert.equal(onBreak([running,{...finish(qaLive),turn:'old'}]).length,0);
 assert.equal(onBreak([running,{...finish(qaLive),session:'other'}]).length,0);
 assert.equal(onBreak([finish(main),...team]).length,0);
@@ -146,7 +146,8 @@ assert.equal(onBreak([running,{...qaLive,stamp:1500}],[{...qa,event:'SubagentSto
 const prompt={...main,source:'mac',event:'UserPromptSubmit',turn:'T',stamp:90};
 const stoppedQA={...qa,event:'SubagentStop'};
 assert.equal(onBreak([],[stoppedQA,qa,prompt]).join(),'Q');
-assert.equal(onBreak([],[stoppedQA,qa,start]).sort().join(),'Q,R');
+// No current parent or fresh participant remains. A stale hook is not a break.
+assert.equal(onBreak([],[stoppedQA,qa,start]).length,0);
 assert.equal(onBreak([],[{...prompt,event:'Stop',stamp:120},stoppedQA,qa,prompt]).length,0);
 assert.equal(reduce([{...prompt,event:'Stop',stamp:101},stoppedQA,qa,prompt]).overlay.away.length,0);
 const reportedDone={...note,role:6,event:'done'};
@@ -156,6 +157,8 @@ assert.equal(onBreak([],[{...note,stamp:1500,ticket:'X-2'},reportedDone]).length
 const memory=new Map();
 const pollTeam=items=>env.derive([],1501,true,items,[],memory).overlay;
 pollTeam([running,{...qaLive,stamp:1500}]);
+assert.equal(pollTeam([running]).away.length,0);
+pollTeam([running,finish(qaLive)]);
 assert.equal(pollTeam([running]).away[0].id,'Q');
 assert.equal(pollTeam([{...running,turn:'T2'}]).away.length,0);
 assert.equal(pollTeam([finish(running)]).away.length,0);
@@ -282,3 +285,22 @@ assert.equal(env.nickname(note),'');
 env.distinguish([mikes[0],mikes[0]]);
 assert.equal(env.nickname(mikes[0]),'Майкл');
 console.log('Stable names, collisions, dative recipients and manual reports passed');
+
+const runtime={...qaLive,source:'runtime',status:'active',action:'agents'};
+assert.equal(env.memberStatus(runtime),'waiting');
+assert.equal(env.memberStatus(finish(qaLive)),'done');
+assert.equal(env.memberStatus({...finish(qaLive),action:'unknown'}),'idle');
+assert.equal(env.memberStatus({...finish(qaLive),action:'stopped'}),'stopped');
+assert.equal(view([qaLive],[],true,280).current.length,1);
+assert.equal(view([qaLive],[qa],true,281).active.length,0);
+assert.equal(view([qaLive],[qa],true,281).sessionRows[0].status,'uncertain');
+for(const row of [runtime,{...runtime,status:'input'},{...runtime,status:'systemError'},{...qaLive,status:'uncertain'}]){
+ assert.ok(!work([row],[qa])[0].running);
+ assert.equal(work([{...row,workSeconds:8,workSince:100}],[qa])[0].seconds,8);
+ assert.equal(dark([row]),false);
+}
+assert.equal(view([qaLive],[{...stoppedQA,session:'other'}]).current.length,1);
+assert.equal(tip({...qaLive,action:'work'}).text,'Недавний сигнал');
+assert.equal(reduce([qa]).overlay.notes[6][0].text,'Старт по хуку');
+assert.equal(view([{...qaLive,ticket:note.ticket}],[{...waitReport,role:6}]).overlay.notes[6][0].waiting,false);
+console.log('Evidence boundaries, hook fallback, wait clocks and role-only reports passed');

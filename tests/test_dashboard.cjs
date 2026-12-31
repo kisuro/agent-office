@@ -58,11 +58,11 @@ const flush=()=>new Promise(r=>setImmediate(r));
    {role:-1,session:'PS',actor:'',stamp:101,status:'recent',source:'log',action:'agents',waiting_for:['B']},
    ...['D','B','C','A'].map(actor=>({role:4,session:'PS',actor,stamp:101,status:'recent',source:'log',action:'test'}))
  ]; data.snapshot.links=[{sender:'PS',receiver:'C',stamp:101,kind:'send'}];render()`,ctx);
- assert.equal(nodes.roster.children[0].children[1],'Product owner · '+ctx.nickname({session:'PS'}));
+ assert.equal(nodes.roster.children[0].children[1].title,'История · Product owner · '+ctx.nickname({session:'PS'}));
  assert.equal(card(1).children[0].children[0].children[1],'Product owner · '+ctx.nickname({session:'PS'}));
  assert.equal(nodes.summary.textContent,ctx.nickname({session:'PS'})+' (Product owner) → '+alias('C')+' (Developer)');
  assert.equal(card(2).children[0].children[0].children[1],'Developer №4 · '+alias('D'));
- assert.equal(nodes.roster.children[4].children.length,7);
+ assert.equal(nodes.roster.children[4].children.length,5);
  assert.equal(nodes.workScope.textContent,'За сеанс');
  nodes.session.value='PS';nodes.session.onchange();
  assert.equal(nodes.workList.children.length,6);
@@ -183,6 +183,69 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.match(nodes.contents.children[3].textContent,/В этой папке · 0/);
  assert.equal(nodes.contents.children[5].textContent,'Сменить папку');
  nodes.close.onclick();
+ // Two people at one desk. A log signal and a runtime wait are distinct.
+ const mixed={paired:true,detailMode:'local',now:105,beat:101,rows:[],snapshot:{runtime:true,logs:true,items:[
+  {...event,source:'runtime',status:'active',action:'agents',waiting_for:['B'],workSeconds:32},
+  {...event,actor:'B',source:'log',status:'recent',action:'test'},
+  {...event,actor:'E',role:6,source:'runtime',status:'systemError',action:'unknown'},
+  {...event,actor:'Z',role:4,source:'log',status:'uncertain',action:'command'}
+ ],links:[{sender:'R',receiver:'B',stamp:103,kind:'send'},{sender:'B',receiver:'R',stamp:101,kind:'reply'}]}};
+ const response=json=>({ok:true,status:200,json:async()=>structuredClone(json)});
+ ctx.fetch=async()=>response(mixed);
+ await ctx.poll();
+ assert.match(read(nodes.overview),/Ожидание · 1.*Ошибка сеанса · 1.*Недавний сигнал · 1.*Статус неизвестен · 1/);
+ assert.doesNotMatch(read(nodes.roster),/В работе ×|Недавний сигнал · Недавний сигнал/);
+ assert.doesNotMatch(read(card(4)),/Команда/);
+ assert.match(read(nodes.pairs),new RegExp(alias('R')+' → '+alias('B')));
+ mixed.now=125;mixed.beat=125;mixed.snapshot.links=[];
+ await ctx.poll();
+ assert.match(read(nodes.pairs),new RegExp(alias('R')+' → '+alias('B')));
+ await nodes.roster.children[5].children[1].onclick();await flush();
+ assert.match(read(nodes.contents),/00:00:32/);
+ nodes.close.onclick();
+ await nodes.roster.children[5].children[0].onclick();
+ assert.doesNotMatch(read(nodes.context),/запустите задачу/);
+ nodes.session.value='S';nodes.session.onchange();
+ assert.equal(nodes.filterScope.hidden,false);
+ nodes.clearFilters.onclick();
+ assert.equal(nodes.filterScope.hidden,true);
+ assert.equal(nodes.session.value,'');
+ mixed.snapshot.links=[{sender:'R',receiver:'B',stamp:124,kind:'delegate'}];
+ await ctx.poll();
+ let release;
+ ctx.fetch=async url=>url.includes('/chat/')?new Promise(r=>release=r):response({...mixed,detailMode:'disabled'});
+ await nodes.pairs.children[0].onclick();await flush();
+ await ctx.poll();
+ release(response({rows:[{sender:'R',stamp:123,text:'Late message',status:'sent'}]}));await flush();
+ assert.equal(nodes.chatPanel.hidden,true);
+ assert.doesNotMatch(read(nodes.chatBody),/Late message/);
+ ctx.fetch=async()=>response(mixed);
+ await ctx.poll();
+ ctx.fetch=async url=>url.includes('/operations/')?new Promise(r=>release=r):response({...mixed,paired:false,snapshot:null});
+ await nodes.sessions.children[1].children[1].onclick();await flush();await ctx.poll();
+ release(response({rows:[{stamp:104,kind:'call',label:'Late reply'}]}));await flush();
+ assert.equal(nodes.modal.open,false);
+ assert.doesNotMatch(read(nodes.contents),/Late reply/);
+ mixed.snapshot.items[1].progress='Local note';
+ ctx.fetch=async url=>url.includes('/chat/')?{ok:false,status:403,json:async()=>({})}:response(mixed);
+ await ctx.poll();
+ assert.match(read(nodes.sessions),/Local note/);
+ await nodes.pairs.children[0].onclick();await flush();
+ assert.equal(nodes.chatPanel.hidden,true);
+ assert.doesNotMatch(read(nodes.sessions)+read(nodes.roster),/Local note/);
+ ctx.fetch=async()=>response({...mixed,beat:85});
+ await ctx.poll();
+ assert.match(nodes.signal.textContent,/Нет связи/);
+ assert.equal(nodes.sessions.hidden,true);
+ ctx.fetch=async()=>{throw Error()};
+ await ctx.poll();
+ assert.match(nodes.signal.textContent,/Сервер недоступен/);
+ assert.match(read(nodes.context),/автоматически/);
+ ctx.fetch=async()=>response(mixed);
+ await ctx.poll();
+ assert.equal(nodes.sessions.hidden,false);
+ ctx.fetch=savedFetch;
+ console.log('Mixed roles, retained direction, reset, revocation, offline and recovery passed');
  nodes.demo.onclick();assert.equal(nodes.sessions.hidden,true);assert.match(nodes.signal.textContent,/Симуляция/);
  ctx.openAgent({i:0,label:'Orchestrator',note:{text:'Игровой сценарий'}});
  assert.match(nodes.contents.children[4].children[0].textContent,/Симуляция/);

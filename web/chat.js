@@ -39,25 +39,37 @@ function endpoints(edge){
  }
  return [person(edge.a,edge.sender),person(edge.b,edge.receiver)]
 }
+function pairKey(pair){return pair.map(identity).sort().join(':')}
 function rememberPairs(arrows){
  const scope=[account?.name,projectId,demo,$('session').value,$('channel').value].join('|');
  if(scope!==pairScope){closeChat();pairs.clear();pairScope=scope}
  for(const edge of arrows){
   const pair=endpoints(edge);
   if(!pair.every(identity))continue;
-  const key=pair.map(identity).sort().join(':');
-  const [a,b]=pair;
-  pairs.delete(key);pairs.set(key,[a,b].map(({actor,session,role})=>({actor,session,role})));
-  if(pairs.size>16)pairs.delete(pairs.keys().next().value)
+  const key=pairKey(pair);
+  // A pair is unordered for chat. Keep its newest observed direction separately.
+  if(!demo&&pairs.get(key)?.stamp>=edge.stamp)continue;
+  const participants=pair.map(({actor,session,role})=>({actor,session,role}));
+  pairs.delete(key);pairs.set(key,{pair:participants,kind:edge.kind,stamp:edge.stamp})
  }
  const wrap=$('pairs');
  wrap.hidden=!pairs.size;
- wrap.replaceChildren(...[...pairs.values()].reverse().map(pair=>{
-  const b=button(pair.map(p=>nickname(p)).join(' ↔ '),()=>openChat(pair));
+ const ordered=[...pairs.entries()].reverse();
+ if(!demo)ordered.sort((a,b)=>b[1].stamp-a[1].stamp);
+ for(const [key] of ordered.splice(16))pairs.delete(key);
+ wrap.replaceChildren(...ordered.map(([key,{pair,kind,stamp}],index)=>{
+  const label=pair.map(p=>nickname(p)).join(' ↔ ');
+  const b=button((index?'':tr('Переписка · ','Chat · '))+label,()=>openChat(pair));
+  b.dataset.focus='pair:'+key;
+  b.ariaPressed=String(!!openedChat&&pairKey(openedChat.pair)===key);
   b.title=pair.map(named).join(' ↔ ');
+  if(!demo){
+   const type={delegate:tr('Поручение','Assignment'),send:tr('Сообщение','Message'),reply:tr('Результат','Result')}[kind];
+   const time=new Date(stamp*1000).toLocaleTimeString(en?'en-GB':'ru-RU');
+   b.append(el('span',[type,pair.map(p=>nickname(p)).join(' → '),time].filter(Boolean).join(' · ')))
+  }
   return b
- }));
- if(pairs.size)wrap.children[0].textContent=tr('Переписка','Chat')+' · '+wrap.children[0].textContent
+ }))
 }
 const reviewMessages=[
  [4,0,0,'Фильтр готов к проверке.','The filter is ready for review.'],
@@ -87,30 +99,39 @@ function demoMessages(view){
  }
  return rows
 }
-function closeChat(){
+function markPair(){
+ for(const b of $('pairs').children)b.ariaPressed=String(!!openedChat&&b.dataset.focus==='pair:'+pairKey(openedChat.pair))
+}
+function closeChat(restore=false){
+ const origin=openedChat?.origin;
  openedChat=null;
  $('chatPanel').hidden=true;
  $('chatBody').replaceChildren();
  $('chatTitle').textContent='';
+ markPair();
+ if(restore)focusControl(origin,false)
 }
 function openChat(pair){
  const ids=pair.map(identity);
+ const origin=openedAgent?.origin||'pair:'+pairKey(pair);
  const hint=el('div','','opHint'),list=el('div',null,'chatLog'),controls=el('div',null,'chatTools');
  list.tabIndex=0;
  if($('modal').open)$('modal').close();
  $('chatBody').replaceChildren(controls,hint,list);
  $('chatPanel').hidden=false;
- const view=openedChat={pair,ids,project:projectId,demo,step,hint,list,controls,rows:[],first:true,original:!translateLive};
+ const view=openedChat={pair,ids,origin,project:projectId,demo,step,hint,list,controls,rows:[],first:true,original:!translateLive};
  if(demo){playing=false;view.rows=demoMessages(view);render()}
  if(!ids.every(Boolean))view.notice='report';
- else if(!demo&&data?.detailMode!=='local')view.notice='local';
+ else if(!demo&&!localAccess())view.notice='local';
  drawChat(view);
  if(!demo)refreshChat();
- $('chatPanel').scrollIntoView?.({block:'nearest'})
+ markPair();
+ $('closeChat').focus({preventScroll:true});
+ $('chatPanel').scrollIntoView?.({block:innerWidth<=850?'start':'nearest'})
 }
 async function refreshChat(){
  const view=openedChat;
- if(!view||view.demo||view.notice||view.busy||view.project!==projectId)return;
+ if(!view||view.demo||!localAccess()||view.notice||view.busy||view.project!==projectId)return;
  view.busy=true;
  try{
   const path='/api/projects/'+view.project+'/chat/'+view.ids.map(encodeURIComponent).join('/');
@@ -118,7 +139,12 @@ async function refreshChat(){
   if(view!==openedChat||view.project!==projectId)return;
   if(!r.unchanged){view.rows=r.rows;view.version=r.version;view.partial=r.partial}
   view.failed=false;view.loaded=true
- }catch{view.failed=true}
+ }catch(error){
+  if(view!==openedChat)return;
+  if(error.status===403)return denyDetails();
+  if(error.status===404){view.rows=[];view.version='';view.partial=false}
+  view.failed=true
+ }
  finally{view.busy=false;if(view===openedChat)drawChat(view)}
 }
 function drawChat(view){
@@ -129,6 +155,7 @@ function drawChat(view){
  if(view.key===key)return;
  view.key=key;
  const bottom=view.first||list.scrollHeight-list.scrollTop-list.clientHeight<48,offset=list.scrollTop;
+ const focused=document.activeElement?.dataset.focus;
  controls.replaceChildren(el('span',view.demo?tr('Симуляция · от начала','Simulation · elapsed'):tr('Местное время','Local time')));
 
  if(!view.demo&&!view.notice)controls.append(button(view.original?tr('Перевести','Translate'):tr('Оригинал','Original'),()=>{
@@ -136,11 +163,12 @@ function drawChat(view){
    if(!view.original)enableTranslation();
    drawChat(view)
  }));
+ if(controls.children[1])controls.children[1].dataset.focus='chatTranslate';
  const notice=view.notice==='report'?tr('У передачи по отчёту нет идентификаторов участников.','A role report has no participant IDs.'):
   view.notice?tr('Чат доступен владельцу в локальном офисе с включёнными деталями.','Open the local office as owner with details enabled.'):'';
  const comments=rows.filter(row=>row.kind==='commentary').length;
  const count=tr('Сообщений · ','Messages · ')+(rows.length-comments)+(comments?tr(' · Комментариев · ',' · Comments · ')+comments:'');
- hint.textContent=notice||(view.failed?tr('Нет связи. Повторяем запрос…','Disconnected. Retrying…'):
+ hint.textContent=notice||(view.failed?tr('Не удалось обновить чат. Повторяем запрос…','Could not refresh chat. Retrying…'):
    view.partial?tr('Часть журналов недоступна.','Some logs are unavailable.'):
    view.demo||view.loaded?count:tr('Загрузка…','Loading…'));
  if(!view.original&&!view.demo&&translationFailure&&!view.notice){
@@ -172,10 +200,11 @@ function drawChat(view){
   if(!comment&&row.status!=='sent')meta.append(tr(row.status==='failed'?'Ошибка · ':'Без подтверждения · ',row.status==='failed'?'Failed · ':'Unconfirmed · '));
   meta.append(el('time',clock));item.append(meta);parts.push(item)
  }
- if(!parts.length&&!view.notice&&(view.loaded||view.demo))parts.push(el('p',tr('В доступных журналах нет сообщений этой пары. Стрелка может означать возврат результата.','No messages found for this pair. An arrow may indicate a returned result.')));
+ if(!parts.length&&!view.notice&&!view.failed&&(view.loaded||view.demo))parts.push(el('p',tr('В доступных журналах нет сообщений этой пары. Стрелка может означать возврат результата.','No messages found for this pair. An arrow may indicate a returned result.')));
  list.replaceChildren(...parts);
  list.scrollTop=bottom?list.scrollHeight:offset;
- if(rows.length)view.first=false
+ if(rows.length)view.first=false;
+ if(focused==='chatTranslate')focusControl(focused)
 }
 
 // Live prose remains verbatim until the viewer requests local translation.
@@ -189,6 +218,7 @@ function translationInfo(){
  const toggle=button(translateLive?tr('Оригинал','Original'):tr('Перевести на русский','Translate to English'),()=>{
   if(translateLive){translateLive=false;queueText.clear();translationRevision++;render()}else enableTranslation()
  });
+ toggle.dataset.focus='translate';
  panel.replaceChildren(toggle,' ',translateLive?tr('Локальный перевод','Local translation'):tr('Сообщения на языке авторов','Messages in their original language'));
  if(translateLive&&translationFailure){
   panel.append(' · ',tr('Показан оригинал. ','Showing original. '),button(localModel?tr('Повторить с Ollama','Retry Ollama'):tr('Перевод через локальную Ollama','Use local Ollama'),()=>{
@@ -218,15 +248,16 @@ function translated(text){
 async function translateNext(){
  if(translating||!queueText.size||!translateLive||translationFailure)return;
  translating=true;
- const project=projectId,key=queueText.values().next().value,target=key.slice(0,2),text=key.slice(2);
+ const epoch=detailEpoch,key=queueText.values().next().value,target=key.slice(0,2),text=key.slice(2);
  queueText.delete(key);currentText=key;
  try{
   const engine=await engines.get(target);
+  if(epoch!==detailEpoch||!localAccess())return;
   const output=localModel?(await api('/api/local/translate',{text,target})).text:await engine.translate(text);
   if(!output)throw Error();
-  if(project===projectId)cacheText.set(key,output);
+  if(epoch===detailEpoch&&localAccess())cacheText.set(key,output);
   // Entries are discarded when the selected project changes.
- }catch{translationFailure=true;queueText.clear();engines.delete(target)}
+ }catch{if(epoch===detailEpoch){translationFailure=true;queueText.clear();engines.delete(target)}}
  finally{
   translating=false;currentText='';translationRevision++;
   if(translateLive&&!demo&&account?.name){render();if(openedChat)drawChat(openedChat)}
