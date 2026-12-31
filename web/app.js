@@ -246,7 +246,7 @@ function overlays(active,sessionRows,reports,rows,links,now,connected,{belongs,r
    note.status=memberStatus(e);
    if(e.status==='recent'&&!note.origin&&!note.text.includes(describeStatus('recent')))note.origin=tr('Журнал','Log');
    notes[i].push(note);
-   if(e.event==='SubagentStart'&&parent&&parent!==e)add(seat(parent),i,e.stamp,'delegate',identity(parent),identity(e))
+   if(e.event==='SubagentStart'&&parent&&parent!==e)add(seat(parent),i,e.stamp,'delegate',mapId(parent),mapId(e))
  }
  for(const e of reports.values()){
    if(!connected||now-e.stamp>=900||now<e.stamp-2)continue;
@@ -1710,7 +1710,7 @@ $('replayOpen').onclick=()=>{
 $('replayDate').onchange=loadReplay;
 $('replayRetry').onclick=()=>{$('replayDate').focus();return loadReplay()};
 $('replayExit').onclick=()=>{
- cancelReplay();rev++;failedPoll=false;lastFeed=null;followedChat='';
+ cancelReplay();rev++;failedPoll=false;lastFeed=null;
  render();$('replayOpen').focus();poll()
 };
 function replaySeek(index,running=false){
@@ -1764,6 +1764,7 @@ function renderReplay(){
   $('replayDate').replaceChildren(...replayDates.map(({start},i)=>new Option(
    new Date(start*1000).toLocaleDateString(en?'en-GB':'ru-RU',{day:'numeric',month:'short',year:'numeric'}),String(i))));
   $('replayDate').value=selected||'0';
+  $('replayHeading').textContent=tr('Итоги за ','Summary for ')+$('replayDate').options[Number(selected)].textContent;
   s.language=en;s.listReady=false
  }
  $('replayRetry').hidden=!failed;
@@ -1780,7 +1781,8 @@ function renderReplay(){
   const totals=$('replayTotals');
   totals.replaceChildren(metric(tr('Сохранённые события','Saved events'),rows.length),
    metric(tr('События с ошибкой','Failure events'),failures),metric(tr('Передачи по отчётам','Reported transfers'),transfers),
-   el('p',tr('На исправление по отчётам: Reviewer → Developer','Reported fixes: Reviewer → Developer')));
+   el('h3',tr('Возвраты на исправление по задачам','Returns for fixes by ticket')),
+   el('p',tr('Здесь учтены только прямые возвраты от Reviewer к Developer.','Only direct returns from Reviewer to Developer count here.')));
   if(!fixes.size)totals.append(metric(tr('Всего','Total'),0));
   for(const [ticket,count] of fixes)totals.append(metric(ticket,count));
   const list=$('replayEvents');
