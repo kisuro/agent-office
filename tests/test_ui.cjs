@@ -16,6 +16,40 @@ assert.equal(reduce([{...qa,event:'SubagentStop'},qa,{...qa,actor:'Q2'}]).counts
 assert.equal(reduce([{...start,role:-1,event:'UserPromptSubmit',pipeline:1}]).visible.size,0);
 assert.equal(reduce([{...start,source:'stream',event:'turn.started'}]).visible.size,0);
 const e={...start,source:'report',event:'fix',target:4};
+const previousTZ=process.env.TZ;
+try{
+ process.env.TZ='America/New_York';
+ for(const [date,hours] of [['2025-03-09',23],['2025-11-02',25]]){
+  const days=env.replayDays(Date.parse(date+'T12:00:00')/1000);
+  assert.equal(days[0].end-days[0].start,hours*3600);
+  assert.equal(days[1].end,days[0].start)
+ }
+}finally{if(previousTZ===undefined)delete process.env.TZ;else process.env.TZ=previousTZ}
+const replayRows=[start,{...start,session:'other'},{...start,event:'SubagentStop'},{...start,event:'SessionEnd',session:'other'}];
+const replayAt=i=>env.replayBoard(replayRows,i,100);
+assert.equal(replayAt(3).active.length,0);
+assert.equal(replayAt(2).active[0].session,'other');
+assert.equal(new Set(replayAt(1).overlay.notes[5].map(n=>n.id)).size,2);
+assert.equal(replayAt(0).active.length,1);
+const nestedReplay=env.replayBoard([{...start,role:4,actor:'D'},{...start,session:'D'}],1,100);
+assert.equal(nestedReplay.overlay.arrows.length,1);
+const delegated=nestedReplay.overlay.arrows[0];
+assert.equal(delegated.kind,'delegate');
+assert.equal(delegated.sender,nestedReplay.overlay.notes[4][0].id);
+assert.equal(delegated.receiver,nestedReplay.overlay.notes[5][0].id);
+assert.equal(env.replayBoard(replayRows,1,1000).active.length,0);
+assert.equal(env.replayAdvance(replayRows,0,100,.1,1,true).index,1);
+for(const speed of [1,5,20])assert.equal(env.replayAdvance([start,{stamp:160}],0,100,1,speed,true).clock,100+speed);
+assert.equal(env.replayAdvance([start,{stamp:161}],0,100,1,1,true).skipped,61);
+assert.equal(env.replayAdvance([start,{stamp:161}],0,100,1,1,false).clock,101);
+const reviewFix={...e,ticket:'A-1'};
+const total=env.replayTotals([reviewFix,reviewFix,{...reviewFix,role:6,ticket:'B-1'},{...reviewFix,role:4},
+ {...reviewFix,event:'handoff'},{...reviewFix,event:'fail'},{source:'stream',event:'turn.failed'},{source:'stream',event:'error'}]);
+assert.equal(total.failures,3);assert.equal(total.transfers,4);
+assert.equal(total.fixes.get('A-1'),2);assert.equal(total.fixes.get('B-1'),0);
+assert.equal(env.replayBoard([reviewFix],0,111).overlay.arrows.length,1);
+assert.equal(env.replayBoard([reviewFix],0,112).overlay.arrows.length,0);
+console.log('Replay dates, ties, backwards seeks, expiry, speed, gaps and report totals passed');
 assert.equal(reduce([e]).visible.size,2);
 assert.equal(reduce([e],113).visible.size,0);
 assert.equal(reduce([e],103,false).visible.size,0);

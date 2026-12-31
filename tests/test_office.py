@@ -114,6 +114,53 @@ class Office(unittest.TestCase):
             self.assertEqual(c.post('/ingest',json={'rows':[]}).status_code,403)
         cli('remove',body='y\n')
         self.assertEqual(json.loads(hooks.read_text()),original)
+    def test_replay(self):
+        pid=self.owner.post('/api/projects',json={'name':'Replay'}).json()['id']
+        path='/api/projects/'+pid
+        self.addCleanup(self.owner.post,path+'/delete',json={})
+        def insert(stamps,offset=0):
+            with server.db(write=True) as c:
+                return [c.execute('''INSERT INTO events
+                    (pid,eid,stamp,source,session,turn,actor,role,event,ticket,pipeline,target)
+                    VALUES (?,?,?,'mac','0123456789abcdef','','',-1,'SessionStart','',0,-1)''',
+                    (pid,f'{i:032x}',stamp)).lastrowid for i,stamp in enumerate(stamps,offset)]
+        clock=int(time.time())
+        start=clock-2*86400
+        end=start+25*3600
+        day=dict(start=start,end=end)
+        ids=insert([end,start-0.5,end-0.5]+[start+0.25]*1001+[start])
+        def page(**args):
+            return self.owner.get(path+'/replay',params=args).raise_for_status().json()
+        first=page(**day)
+        self.assertFalse(first['partial'])
+        self.assertEqual(set(first['rows'][0]),set('seq stamp source session turn actor role event ticket pipeline target'.split()))
+        self.assertEqual([x['seq'] for x in first['rows']],[ids[-1]]+ids[3:1002])
+        cursor=first['cursor']
+        cutoff=clock-604800
+        insert([start+0.25,end-1,clock,clock+0.1,cutoff,cutoff+0.1],len(ids))
+        rest=page(**day,cursor=cursor)
+        self.assertEqual(rest['asOf'],first['asOf'])
+        self.assertIsNone(rest['cursor'])
+        self.assertEqual([x['seq'] for x in rest['rows']],ids[1002:-1]+[ids[2]])
+        with patch.object(server,'now',return_value=clock):
+            for lo,expected in ((clock-3600,[clock]),(cutoff-3600,[cutoff+0.1])):
+                partial=page(start=lo,end=lo+23*3600)
+                self.assertTrue(partial['partial'])
+                self.assertEqual([x['stamp'] for x in partial['rows']],expected)
+        self.assertEqual(page(start=start-86400,end=start)['rows'][0]['stamp'],start-0.5)
+        other=self.path+'/replay'
+        self.assertEqual(self.owner.get(other,params=day).json()['rows'],[])
+        self.assertEqual(self.owner.get(other,params=dict(day,cursor=cursor)).status_code,422)
+        self.assertEqual(self.member.get(path+'/replay',params=day).status_code,404)
+        with self.client() as client:
+            self.assertEqual(client.get(path+'/replay',params=day).status_code,401)
+        for bad in ({},dict(day,start='NaN'),dict(day,end=start),dict(day,end=end+1),
+                    dict(day,start=[start,start]),dict(day,cursor=''),dict(day,cursor=cursor+'a'),
+                    dict(day,start=start+1,cursor=cursor),dict(start=clock+3600,end=clock+90000),
+                    dict(start=cutoff-86400,end=cutoff)):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.owner.get(path+'/replay',params=bad).status_code,422)
+
     def test_translation_restricted_to_local_owner_and_local_models(self):
         body={'text':'Проверь поиск','target':'en'}
         path='/api/local/translate'

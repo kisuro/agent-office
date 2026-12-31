@@ -178,7 +178,7 @@ function describe(e,members){
          dispatch:send,nickname:nickname(e),
          id:mapId(e),session:e.session,source:e.source,ticket:e.ticket,owner:e.role<0&&!e.actor}
 }
-const mapId=e=>e.source==='report'?e.ticket+':'+e.role:identity(e);
+const mapId=e=>e.source==='report'?e.ticket+':'+e.role:e.replayId||identity(e);
 // A child's stop closes its assignment only. Keep the team scoped to the
 // current parent turn (or the ticket for manual reports), never the project.
 function taskMembership(participants,sessionRows,rows,reports,now){
@@ -246,7 +246,7 @@ function overlays(active,sessionRows,reports,rows,links,now,connected,{belongs,r
    note.status=memberStatus(e);
    if(e.status==='recent'&&!note.origin&&!note.text.includes(describeStatus('recent')))note.origin=tr('Журнал','Log');
    notes[i].push(note);
-   if(e.event==='SubagentStart'&&parent&&parent!==e)add(seat(parent),i,e.stamp,'delegate',identity(parent),identity(e))
+   if(e.event==='SubagentStart'&&parent&&parent!==e)add(seat(parent),i,e.stamp,'delegate',mapId(parent),mapId(e))
  }
  for(const e of reports.values()){
    if(!connected||now-e.stamp>=900||now<e.stamp-2)continue;
@@ -254,18 +254,19 @@ function overlays(active,sessionRows,reports,rows,links,now,connected,{belongs,r
     const note=describe(e,members);
     const group=notes[e.role];
     // Reports identify a role and ticket, never an additional live agent.
-    if(!group.length)group.push(note);
+    if(!group.length||e.replayId)group.push(note);
    }
  }
  for(const e of rows){
    if(e.source!=='report'||!['handoff','fix'].includes(e.event)||e.target<0||e.target===e.role)continue;
-   const edge=add(e.role,e.target,e.stamp,e.event);
+   const sender=e.replayId?mapId(e):'',receiver=e.replayId?mapId({...e,role:e.target}):'';
+   const edge=add(e.role,e.target,e.stamp,e.event,sender,receiver);
    if(!edge)continue;
    const {a,b,kind}=edge;
    edge.ticket=e.ticket;
    const ref={source:'report',ticket:e.ticket,session:e.session};
-   if(!notes[a].length)notes[a].push({...ref,id:mapId({...ref,role:a}),text:kind==='fix'?tr('Возврат на доработку','Returning for fixes'):tr('Передаёт задачу','Handing off work')});
-   if(!notes[b].length)notes[b].push({...ref,id:mapId({...ref,role:b}),text:kind==='fix'?tr('Получает замечания','Receiving feedback'):tr('Получает задачу','Receiving work')})
+   if(!notes[a].length||sender&&!notes[a].some(n=>n.id===sender))notes[a].push({...ref,id:mapId({...ref,role:a}),text:kind==='fix'?tr('Возврат на доработку','Returning for fixes'):tr('Передаёт задачу','Handing off work')});
+   if(!notes[b].length||receiver&&!notes[b].some(n=>n.id===receiver))notes[b].push({...ref,id:mapId({...ref,role:b}),text:kind==='fix'?tr('Получает замечания','Receiving feedback'):tr('Получает задачу','Receiving work')})
  }
  // The snapshot is sorted by latest activity. Keep seat assignments stable across polls.
  for(const group of notes)group.sort((a,b)=>Number(!!b.waiting)-Number(!!a.waiting)||String(a.id).localeCompare(String(b.id)));
@@ -563,6 +564,48 @@ function lightsOff(data,online,state){
  }
  return !busy.size
 }
+// Calendar midnights, not 24-hour offsets: the oldest date can be partial.
+function replayDays(clock){
+ const today=new Date(clock*1000),days=[];
+ const midnight=offset=>new Date(today.getFullYear(),today.getMonth(),today.getDate()+offset).getTime()/1000;
+ for(let offset=0;;offset--){
+  const start=midnight(offset),end=midnight(offset+1);
+  if(end<=clock-604800)return days;
+  days.push({start,end});
+ }
+}
+const replayFailure=e=>e.source==='report'?e.event==='fail':e.source==='stream'&&['error','turn.failed'].includes(e.event);
+function replayTotals(rows){
+ const fixes=new Map();
+ let failures=0,transfers=0;
+ for(const e of rows){
+  if(replayFailure(e))failures++;
+  if(e.ticket&&!fixes.has(e.ticket))fixes.set(e.ticket,0);
+  if(e.source!=='report'||!['handoff','fix'].includes(e.event)||e.target<0||e.role===e.target)continue;
+  transfers++;
+  if(e.event==='fix'&&e.role===5&&e.target===4)fixes.set(e.ticket,fixes.get(e.ticket)+1)
+ }
+ return {failures,transfers,fixes}
+}
+function replayBoard(rows,index,clock){
+ // Keep each hook's original identity for names and session matching. Scope
+ // map positions separately, including role-only reports by ticket.
+ const prefix=rows.slice(0,index+1).reverse().map(e=>({...e,replayId:memberKey(e)}));
+ return derive(prefix,clock,true)
+}
+function replayAdvance(rows,index,clock,elapsed,speed,skip){
+ const until=clock+elapsed*speed,initial=index;
+ while(index+1<rows.length){
+  const next=rows[index+1].stamp;
+  if(index!==initial&&(next===clock||skip&&next-clock>60))break;
+  if(skip&&next-rows[index].stamp>60)return {index:index+1,clock:next,skipped:next-clock};
+  if(next>until)return {index,clock:until,skipped:0};
+  // Leave simultaneous entries individually selectable and visible.
+  if(next===rows[index].stamp)return {index:index+1,clock:next,skipped:0};
+  clock=next;index++
+ }
+ return {index,clock,skipped:0}
+}
 // UI
 const $=id=>document.getElementById(id);
 function el(kind,text,cls){const node=document.createElement(kind);if(text!=null)node.textContent=text;if(cls)node.className=cls;return node}
@@ -635,8 +678,8 @@ function systemMessage(text){
  if(Object.hasOwn(systemMessages,text))return systemMessages[text];
  return text.replace(/^Проверяю новую версию /,'Checking version ')
 }
-async function api(url,body){
- const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),body?.folder==='finder'?300000:url==='/api/local/translate'?55000:15000);
+async function api(url,body,ctrl=new AbortController()){
+ const timer=setTimeout(()=>ctrl.abort(),body?.folder==='finder'?300000:url==='/api/local/translate'?55000:15000);
  try{
  const r=await fetch(url,{cache:'no-store',signal:ctrl.signal,...(body===undefined?{}:{method:'POST',headers:{'X-Office':'1','Content-Type':'application/json'},body:JSON.stringify(body)})});
  if(r.status===401){location.replace('/');throw Error(tr('Сеанс истёк','Session expired'))}
@@ -721,7 +764,7 @@ function syncLanguage(){
   $('manage').textContent=project()?.paired?tr('Подключение','Connection'):tr('Выбрать папку','Choose folder');
  }
 }
-let account,projectId='',data=null,rev=0,roleFilter=-1,demo=false,step=0,playing=false,deadline=0,pending=false;
+let account,projectId='',data=null,rev=0,roleFilter=-1,demo=false,step=0,playing=false,deadline=0,pending=null;
 const roster=new Map(),finishedStarts=new Map();
 const knownChats=new Set();
 let followedChat='',lastFeed=null;
@@ -769,6 +812,7 @@ async function init(prefer){
  choose(selected,restore?.projectId===selected?restore:null)
 }
 function choose(id,restore){
+ cancelReplay();
  clearDetails();failedPoll=false;
  rev++;projectId=id;data=null;demo=playing=false;roleFilter=-1;roster.clear();finishedStarts.clear();
  knownChats.clear();lastFeed=null;followedChat=restore?.followedChat||'';
@@ -1005,7 +1049,7 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
  overlay={...overlay,deskLabels:roles};
  mainOnMap=main||!!overlay.away?.some(a=>a.owner)&&!visible.has(0);
  if(main)visible=new Set([...visible,0]);
- const key=[rev,detailEpoch,projectId,$('session').value,$('channel').value,[...visible],which,stamp,innerWidth,demo,main,...counts,JSON.stringify(overlay),playing].join('|');
+ const key=[rev,detailEpoch,projectId,$('session').value,$('channel').value,[...visible],which,stamp,innerWidth,demo,main,...counts,JSON.stringify(overlay),playing,replay?.running].join('|');
  if(!bg.naturalWidth||!photo.naturalWidth||!bg.complete||!photo.complete||key===lastScene)return;
  lastScene=key;cancelAnimationFrame(frame);
  const start=performance.now(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1018,13 +1062,13 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
  guests=overlay.participants?meetingSeats(overlay.participants,guests||[],start):null;
  const movement=[which,stamp].join('/');
  if(movement!==meetingKey){meetingStart=start;meetingKey=movement}
- const still=reduced||demo&&!playing,duration=which==='alone'||still?0:1750;
+ const still=reduced||demo&&!playing||!!replay&&!replay.running,duration=which==='alone'||still?0:1750;
  if(still)sceneryPausedAt??=start;
  else if(sceneryPausedAt!==null){
   sceneryDelay+=start-sceneryPausedAt;
   sceneryPausedAt=null
  }
- planDepartures(overlay,start,reduced);
+ planDepartures(overlay,start,reduced||!!replay&&still);
  const exiting=[...departures.values()];
  const first=Math.min(...exiting.map(a=>a.until)),last=Math.max(...exiting.map(a=>a.until));
  const close=last+350;
@@ -1287,6 +1331,7 @@ function canvasHit(e){
 }
 canvas.onpointermove=e=>{const [x,y]=canvasHit(e);canvas.style.cursor=agentAt(x,y)||arrowAt(x,y)?'pointer':''};
 canvas.onclick=e=>{
+ if(replay)return;
  const [x,y]=canvasHit(e),hit=agentAt(x,y);
  if(hit)return openAgent(hit);
  const edge=arrowAt(x,y);
@@ -1618,6 +1663,167 @@ function showFilters(){
 $('clearFilters').onclick=()=>{
  $('session').value='';$('session').onchange();$('channel').focus()
 };
+let replay=null;
+function cancelReplay(){
+ replay?.request.abort();
+ replay=null;
+ $('replayEvents').replaceChildren();
+ $('replayTotals').replaceChildren()
+}
+async function loadReplay(){
+ cancelReplay();
+ rev++;
+ const {start,end}=replayDates[Number($('replayDate').value)];
+ const state=replay={request:new AbortController(),loading:true,failed:false,rows:[],index:0,clock:start,running:false};
+ render();
+ const url=`/api/projects/${projectId}/replay?start=${start}&end=${end}`;
+ const rows=[];
+ let cursor=null;
+ try{
+  do{
+   const page=await api(url+(cursor?'&cursor='+encodeURIComponent(cursor):''),undefined,state.request);
+   if(replay!==state)return;
+   rows.push(...page.rows);
+   state.partial ||= page.partial;
+   cursor=page.cursor
+  }while(cursor);
+  state.rows=rows;
+  state.clock=rows[0]?.stamp??start
+ }catch{
+  if(replay!==state)return;
+  state.failed=true
+ }
+ state.loading=false;
+ render()
+}
+let replayDates=[];
+$('replayOpen').onclick=()=>{
+ if(!projectId||demo||replay)return;
+ replayDates=replayDays(data?.now??Date.now()/1000);
+ pending?.abort();pending=null;
+ clearDetails();data=null;tickWork=null;
+ $('replayDate').value='0';
+ const result=loadReplay();
+ $('replayDate').focus();
+ return result
+};
+$('replayDate').onchange=loadReplay;
+$('replayRetry').onclick=()=>{$('replayDate').focus();return loadReplay()};
+$('replayExit').onclick=()=>{
+ cancelReplay();rev++;failedPoll=false;lastFeed=null;
+ render();$('replayOpen').focus();poll()
+};
+function replaySeek(index,running=false){
+ const s=replay;
+ if(!s?.rows[index])return;
+ rev++;s.index=index;s.clock=s.rows[index].stamp;s.running=running;s.skipped=0;
+ renderReplayPosition()
+}
+$('replayRange').oninput=()=>replaySeek(Number($('replayRange').value));
+$('replayPrev').onclick=()=>replaySeek(replay.index-1);
+$('replayNext').onclick=()=>replaySeek(replay.index+1);
+$('replayPlay').onclick=()=>{
+ const s=replay;
+ s.lastTick=performance.now();
+ if(s.index===s.rows.length-1)return replaySeek(0,true);
+ s.running=!s.running;
+ renderReplayPosition()
+};
+function replayTick(){
+ const s=replay;
+ if(!s?.running)return;
+ const now=performance.now();
+ const next=replayAdvance(s.rows,s.index,s.clock,(now-s.lastTick)/1000,Number($('replaySpeed').value),$('replaySkip').checked);
+ s.lastTick=now;
+ const changed=s.index!==next.index;
+ const redraw=changed||Math.floor(s.clock)!==Math.floor(next.clock);
+ s.index=next.index;s.clock=next.clock;
+ if(next.skipped)s.skipped=next.skipped;
+ if(next.skipped)rev++;
+ if(s.index===s.rows.length-1)s.running=false;
+ if(redraw)renderReplayPosition()
+}
+setInterval(replayTick,100);
+function replayTime(stamp){
+ return new Date(stamp*1000).toTimeString().slice(0,8)
+}
+function replayLabel(e){
+ const role=e.source==='report'?roles[e.role]:e.source==='mac'?named(e):'';
+ const action=e.event==='start'?tr('Старт','Start'):e.event==='fix'?tr('На исправление','Returned for fixes'):
+  e.event==='handoff'?tr('Передача','Handoff'):descriptions[e.event];
+ return [sources[e.source],e.ticket,role+(e.target>=0?' → '+roles[e.target]:''),action].filter(Boolean).join(' · ')
+}
+function renderReplay(){
+ const s=replay,{rows,failed,loading}=s;
+ $('signal').className='mock';
+ $('signal').textContent=tr('Повтор','Replay');
+ $('source').textContent=tr('ПОВТОР СОБЫТИЙ','AGENT REPLAY');
+ $('overview').hidden=$('pairs').hidden=$('sessionFilter').hidden=true;
+ if(s.language!==en){
+  const selected=$('replayDate').value;
+  $('replayDate').replaceChildren(...replayDates.map(({start},i)=>new Option(
+   new Date(start*1000).toLocaleDateString(en?'en-GB':'ru-RU',{day:'numeric',month:'short',year:'numeric'}),String(i))));
+  $('replayDate').value=selected||'0';
+  $('replayHeading').textContent=tr('Итоги за ','Summary for ')+$('replayDate').options[Number(selected)].textContent;
+  s.language=en;s.listReady=false
+ }
+ $('replayRetry').hidden=!failed;
+ $('replayControls').hidden=!rows.length;
+ $('replayRail').hidden=loading||failed;
+ $('replayPartial').hidden=loading||failed||!s.partial;
+ $('replayStatus').textContent=loading?tr('Загружаем события…','Loading events…'):failed?
+  tr('Не удалось загрузить события за день.','Could not load events for this date.'):
+  !rows.length?tr('За этот день нет сохранённых событий.','No saved events for this date.'):'';
+ if(!loading&&!failed&&!s.listReady){
+  distinguish(rows.filter(e=>e.source==='mac'));
+  const {failures,transfers,fixes}=replayTotals(rows);
+  const metric=(text,count)=>{const line=el('div',null,'row');line.append(el('span',text),el('b',count));return line};
+  const totals=$('replayTotals');
+  totals.replaceChildren(metric(tr('Сохранённые события','Saved events'),rows.length),
+   metric(tr('События с ошибкой','Failure events'),failures),metric(tr('Передачи по отчётам','Reported transfers'),transfers),
+   el('h3',tr('Возвраты на исправление по задачам','Returns for fixes by ticket')),
+   el('p',tr('Здесь учтены только прямые возвраты от Reviewer к Developer.','Only direct returns from Reviewer to Developer count here.')));
+  if(!fixes.size)totals.append(metric(tr('Всего','Total'),0));
+  for(const [ticket,count] of fixes)totals.append(metric(ticket,count));
+  const list=$('replayEvents');
+  list.replaceChildren();
+  rows.forEach((e,i)=>{
+   const item=button('',()=>replaySeek(i),replayFailure(e)?'danger':'');
+   item.append(el('time',replayTime(e.stamp)),el('span',replayLabel(e)));
+   list.append(item)
+  });
+  s.listReady=true;s.current=null
+ }
+ if(rows.length)renderReplayPosition();
+ else scene(new Set(),'alone',0)
+}
+function renderReplayPosition(){
+ const s=replay,{rows,index,running,clock}=s;
+ const end=index===rows.length-1,single=rows.length===1;
+ const item=$('replayEvents').children[index];
+ if(s.current!==item){
+  if(s.current)s.current.ariaCurrent='false';
+  item.ariaCurrent='step';s.current=item;
+  const list=$('replayEvents'),top=item.offsetTop;
+  if(top<list.scrollTop||top+item.offsetHeight>list.scrollTop+list.clientHeight)list.scrollTop=top
+ }
+ const label=replayLabel(rows[index]),position=`${replayTime(clock)} · ${index+1}/${rows.length}`;
+ $('replayLabel').textContent=label;
+ $('replayLabel').className=replayFailure(rows[index])?'danger':'';
+ $('replayTime').textContent=position;
+ const range=$('replayRange');
+ range.max=String(rows.length-1);range.value=String(index);range.disabled=single;
+ range.ariaValueText=tr('Событие ','Event ')+(index+1)+tr(' из ',' of ')+rows.length+' · '+replayTime(rows[index].stamp)+' · '+label;
+ $('replayPrev').disabled=index===0;
+ $('replayNext').disabled=end;
+ $('replayPlay').disabled=$('replaySpeed').disabled=$('replaySkip').disabled=single;
+ $('replayPlay').textContent=running?tr('Пауза','Pause'):end&&!single?tr('Сначала','Restart'):tr('Старт','Play');
+ $('replayStatus').textContent=end?tr('Повтор завершён','Replay finished'):'';
+ $('replaySkipped').textContent=s.skipped?tr('Последний пропуск: ','Last gap skipped: ')+workDuration(s.skipped):'';
+ const state=replayBoard(rows,index,clock);
+ const participants=state.meeting?.participants;
+ scene(state.visible,participants?'explicit':'alone',JSON.stringify(participants),state.main,state.counts,{...state.overlay,participants})
+}
 function render(fromPoll=false){
  const before=document.activeElement;
  renderBoard(fromPoll);
@@ -1635,6 +1841,12 @@ function renderBoard(fromPoll){
  $('source').textContent=demo?tr('СИМУЛЯЦИЯ · ПРИМЕР','SIMULATION · EXAMPLE'):tr('СОБЫТИЯ ПРОЕКТА','PROJECT EVENTS');
  const box=$('context'),log=$('events'),signal=$('signal');
  $('sessions').hidden=$('diagnostic').hidden=true;
+ document.body.classList.toggle('replaying',!!replay);
+ $('replayOpen').hidden=demo||!projectId;
+ $('replayConsole').hidden=!replay;
+ $('liveFoot').hidden=$('liveRail').hidden=!!replay;
+ if(replay)return renderReplay();
+ $('replayRail').hidden=true;
  if(demo){
   const [party,label,cast]=demoSteps[step],set=new Set(cast);
   signal.textContent=tr('Симуляция · без записи','Simulation · not recorded');signal.className='mock';
@@ -1788,10 +2000,10 @@ function renderBoard(fromPoll){
  log.replaceChildren(...shown.slice(0,100).map(entry));if(shown.length>100)log.append(el('p',tr('Показаны 100 последних событий. Выберите чат для уточнения.','Showing the latest 100 events. Choose a chat to narrow the results.')));
 }
 async function poll(){
- if(!projectId||demo||pending||!account?.name)return;
- pending=true;const id=rev,epoch=detailEpoch;
+ if(!projectId||demo||replay||pending||!account?.name)return;
+ const request=pending=new AbortController(),id=rev,epoch=detailEpoch;
  try{
-  const update=await api('/api/projects/'+projectId);
+  const update=await api('/api/projects/'+projectId,undefined,request);
   if(rev!==id||demo||epoch!==detailEpoch)return;
   const offline=!update.paired||!update.beat||update.now-update.beat>=40;
   if(offline)update.snapshot=null;
@@ -1808,7 +2020,7 @@ async function poll(){
  }catch{
   if(rev===id&&!demo&&epoch===detailEpoch){clearDetails();data=null;failedPoll=true;render()}
  }
- finally{pending=false;if(rev!==id&&!demo)poll()}
+ finally{if(pending===request){pending=null;if(rev!==id&&!demo)poll()}}
 }
 $('channel').onchange=()=>{roleFilter=-1;render()};
 function resetChatFilters(){

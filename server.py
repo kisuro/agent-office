@@ -1,5 +1,5 @@
 """Agent Office. Single-process server. Only a trusted HTTPS proxy may face the network."""
-import hashlib, os, re, secrets, sqlite3, sys, threading, time, webbrowser
+import hashlib, hmac, os, re, secrets, sqlite3, sys, threading, time, webbrowser
 from collections import defaultdict, deque
 from contextlib import contextmanager
 from pathlib import Path
@@ -562,6 +562,52 @@ def operations(r:Request,pid:str,session:str,member:str):
     import sessions
     cutoff=now()-sessions.HISTORY
     return dict(rows=[row for row in data.operations.get((session,member),[]) if row['stamp']>cutoff])
+
+# Continuations belong to one project, day and server process.
+REPLAY_KEY=secrets.token_bytes(32)
+
+@app.get('/api/projects/{pid}/replay')
+def replay(r:Request,pid:str):
+    with db() as c:
+        c.execute('BEGIN')
+        own(c,user(c,r),pid)
+        q=r.query_params
+        if len(q.multi_items())!=len(q) or set(q)-{'start','end','cursor'}:fail(422)
+        if not all(re.fullmatch('[0-9]{1,11}',q.get(k,'')) for k in ('start','end')):fail(422)
+        start,end=int(q['start']),int(q['end'])
+        current=now()
+        cutoff=current-604800
+        if not 23*3600<=end-start<=25*3600 or start>current or end<=cutoff:fail(422)
+
+        def signature(payload):
+            return hmac.digest(REPLAY_KEY,f'{pid}:{start}:{end}:{payload}'.encode(),'sha256').hex()
+
+        if 'cursor' in q:
+            payload,_,tag=q['cursor'].rpartition(':')
+            if (len(payload)>128 or not re.fullmatch('[a-f0-9]{64}',tag)
+                    or not secrets.compare_digest(tag,signature(payload))):fail(422)
+            clock,limit,stamp,seq=payload.split(':')
+            asof,ceiling,after_stamp,after_seq=float(clock),int(limit),float(stamp),int(seq)
+            if asof>current:fail(422)
+        else:
+            asof=current
+            after_stamp,after_seq=start,0
+            ceiling=c.execute('''SELECT coalesce(max(seq),0) FROM events
+                WHERE pid=? AND stamp>=? AND stamp<? AND stamp>? AND stamp<=?''',
+                (pid,start,end,cutoff,asof)).fetchone()[0]
+
+        rows=[dict(x) for x in c.execute('''
+            SELECT seq,stamp,source,session,turn,actor,role,event,ticket,pipeline,target
+            FROM events WHERE pid=? AND stamp>=? AND stamp<? AND stamp>? AND stamp<=?
+            AND seq<=? AND (stamp,seq)>(?,?) ORDER BY stamp,seq LIMIT 1001''',
+            (pid,start,end,cutoff,asof,ceiling,after_stamp,after_seq))]
+        cursor=None
+        if len(rows)>1000:
+            rows.pop()
+            last=rows[-1]
+            payload=f"{asof}:{ceiling}:{last['stamp']}:{last['seq']}"
+            cursor=payload+':'+signature(payload)
+        return dict(rows=rows,cursor=cursor,partial=start<=cutoff or end>asof,asOf=asof)
 
 @app.get('/api/projects/{pid}')
 def feed(r:Request,pid:str):
