@@ -1,183 +1,183 @@
-# Адаптеры Agent Office
+# Agent Office adapters
 
-Сборщик передаёт в `POST /ingest` два вида данных. `rows` пополняет журнал событий, а `snapshot` заменяет текущее состояние проекта. Переписка и подробности операций доступны владельцу через отдельные локальные маршруты.
+Collectors send two kinds of data to `POST /ingest`. `rows` appends events to the log. `snapshot` replaces the current project state. Separate local endpoints provide conversations and operation details to the owner.
 
-Формат пакета задан в [events.schema.json](events.schema.json). Допустимые сочетания полей и временные ограничения проверяет `ingest` в [server.py](server.py). Пример клиента есть в [bridge.py](bridge.py).
+See [events.schema.json](events.schema.json) for the payload format, `ingest` in [server.py](server.py) for field combinations and time limits, and [bridge.py](bridge.py) for a client implementation.
 
-## Доступ и ключи
+## Access and keys
 
-| Учётные данные | Что разрешено |
+| Credential | Permissions |
 | --- | --- |
-| Сессия пользователя | Просмотр и управление своими проектами через веб-интерфейс |
-| Ключ компьютера | Список свободных проектов аккаунта и получение ключа для выбранного проекта через `/device/link` |
-| Ключ проекта | Запись в `/ingest` для одного проекта. В каждый момент действует один ключ записи на проект |
+| User session | View and manage the user’s own projects through the web interface. |
+| Device key | List unlinked projects in the account and obtain a key for a selected project through `/device/link`. |
+| Project key | Write to `/ingest` for one project. Only one write key is active per project at a time. |
 
-Сервер определяет проект по ключу. Полей `user` и `project` в пакете нет. Ключи сборщика не дают доступа к журналу.
+The server identifies the project by its key. Omit `user` and `project` from the payload. Collector keys cannot read the log.
 
-Для обмена кодами и отправки пакетов используйте HTTPS. Локальное исключение: `http://127.0.0.1:<порт>`. Сверьте адрес с пользователем до передачи секрета. Запретите перенаправления. Отправляйте JSON с `Content-Type: application/json` и `Content-Length`. Сервер отклоняет `Transfer-Encoding` и тела больше 65 536 байт.
+Use HTTPS for code exchange and delivery. The local exception is `http://127.0.0.1:<port>`. Confirm the destination with the user before sending a secret. Disable redirects. Send JSON with `Content-Type: application/json` and `Content-Length`. The server rejects `Transfer-Encoding` and bodies larger than 65,536 bytes.
 
-### Одна папка
+### One folder
 
-1. Получите «Разовый код проекта» в интерфейсе. Код имеет вид `<origin>#<секрет>` и действует 10 минут.
-2. Отправьте `{}` на `POST /exchange` с заголовком `Authorization: Bearer <секрет>`. Не включайте в заголовок адрес или `#`.
-3. Сохраните `id`, `name` и ключ проекта `token` из ответа в защищённом локальном хранилище. После обмена прежний ключ проекта перестаёт действовать.
+1. Select **Single-use project code** in the interface. The code has the form `<origin>#<secret>` and expires in 10 minutes.
+2. Send `{}` to `POST /exchange` with `Authorization: Bearer <secret>`. Omit the origin and `#` from the header.
+3. Save `id`, `name` and the project key `token` from the response in secure local storage. The exchange invalidates the previous project key.
 
-### Один компьютер и несколько проектов
+### One computer and multiple projects
 
-В профиле `POST /api/mac/pair` выдаёт код `<origin>#mac-<секрет>` на 10 минут. К аккаунту можно привязать один компьютер. Если прежний ключ компьютера ещё действует, обмен вернёт `409`.
+From the profile, `POST /api/mac/pair` issues a code of the form `<origin>#mac-<secret>` valid for 10 minutes. Each account supports one linked computer. If an existing device key is still active, the exchange returns `409`.
 
-1. Отправьте `{}` на `POST /device/exchange`. В `Authorization: Bearer` передайте только секрет после `#mac-`. Ответ содержит ключ компьютера `token`.
-2. Отправьте `{}` на `POST /device/link` с ключом компьютера. В `projects` придут `id` и `name` свободных проектов.
-3. После подтверждения папки повторите `POST /device/link` с полем `pid`, равным выбранному `id`. Сохраните полученный `token` отдельно как ключ проекта для `/ingest`. Если проект уже занят, сервер вернёт `409`.
+1. Send `{}` to `POST /device/exchange`. Use only the secret after `#mac-` as the bearer token in `Authorization: Bearer <secret>`. The response contains the device key `token`.
+2. Send `{}` to `POST /device/link` with the device key as the bearer token. The `projects` array lists the `id` and `name` of each available project.
+3. After the user confirms the folder, repeat `POST /device/link` with `pid` set to the selected `id`. Store the returned `token` separately as the project key for `/ingest`. If the project is already linked, the server returns `409`.
 
-`POST /api/mac/revoke` из профиля отключает компьютер и отзывает действующие ключи проектов, выданные через него. Для отзыва одного ключа используйте `POST /api/projects/{pid}/revoke`.
+`POST /api/mac/revoke` from the profile disconnects the computer and revokes active project keys issued through it. To revoke one project key, use `POST /api/projects/{pid}/revoke`.
 
-### Локальный выбор папки
+### Local folder selection
 
-Маршруты локальной настройки доступны владельцу при прямом подключении к `127.0.0.1` без прокси. Требуется запуск со встроенным сборщиком и включённым поиском сеансов. Для `POST /api/...` нужны сессия, `Origin` сервера и `X-Office: 1`.
+Local setup endpoints require an owner connected directly to `127.0.0.1` without a proxy. Run the built-in collector with session discovery enabled. Requests to `POST /api/...` require a session, an `Origin` matching the server and `X-Office: 1`.
 
-| Маршрут | Назначение |
+| Endpoint | Purpose |
 | --- | --- |
-| `GET /api/local/folders` | Папки Codex и OpenCode V2 с полями `id`, `name`, `path`, `office` |
-| `POST /api/local/projects` | Создать проект и привязать `folder`. Поле `name` необязательно, до 48 символов. Для самой папки Agent Office сначала создайте проект вручную |
-| `GET /api/projects/{pid}/diagnostics` | Проверить путь, совпадения и ошибки чтения. Для действующей привязки ответ содержит `previous` |
-| `POST /api/projects/{pid}/local` | Привязать папку к существующему проекту. При замене передайте `previous` из диагностики вместе с `folder` |
+| `GET /api/local/folders` | List Codex and OpenCode V2 folders with `id`, `name`, `path` and `office`. |
+| `POST /api/local/projects` | Create a project and link `folder`. Optional `name` accepts up to 48 characters. For the Agent Office folder itself, create a project manually first. |
+| `GET /api/projects/{pid}/diagnostics` | Check the path, matches and read errors. The response includes `previous` for an existing connection. |
+| `POST /api/projects/{pid}/local` | Link a folder to an existing project. When replacing a connection, send `previous` from diagnostics alongside `folder`. |
 
-В `folder` передавайте `id` из списка либо `finder` для системного диалога при `picker=true`. На Windows и Linux для диалога нужны Tk и графическая сессия. Сервер повторно проверяет выбор и отклоняет произвольный путь из браузера. При `409` обновите диагностику и попросите пользователя подтвердить папку заново.
+Set `folder` to an `id` from the list or use `finder` for the system dialog when `picker=true`. On Windows and Linux the dialog requires Tk and a graphical session. The server rechecks the selection and rejects arbitrary paths supplied by the browser. On `409`, refresh diagnostics and ask the user to confirm the folder again.
 
-## Доставка событий
+## Event delivery
 
-Передавайте ключ **проекта** в `Authorization: Bearer`. Минимальный сигнал связи для сборщика без снимков:
+Use the **project key** in `Authorization: Bearer <token>`. A collector without snapshots can send this minimal heartbeat:
 
 ```json
 {"rows":[]}
 ```
 
-Такой пакет удаляет предыдущий снимок. Если сборщик отслеживает сеансы, включайте полный `snapshot` в каждый запрос, даже при пустом `rows`.
+**This payload clears the previous snapshot.** If the collector tracks sessions, include a full `snapshot` in every request, even when `rows` is empty.
 
-- В пакете не больше 100 событий. Штатный сборщик берёт до 80 записей из очереди и уменьшает пакет, если он не помещается в 64 КиБ. При отсутствии изменений он отправляет сигнал связи каждые 12 секунд.
-- `stamp` задаётся в секундах Unix. Для `eid` используйте 16 случайных байт в виде 32 строчных шестнадцатеричных цифр. Повторяйте отправку с тем же `eid`: сервер устраняет дубли в пределах проекта.
-- `session`, `actor` и `turn` содержат псевдонимы из 16 строчных шестнадцатеричных цифр. Если отдельного агента или шага нет, передайте пустую строку в `actor` или `turn`. `session` обязателен.
-- Сервер пропускает события старше семи суток даже при успешном ответе. Если время события опережает сервер более чем на 300 секунд, сервер отклоняет пакет.
-- После `200` удалите отправленные записи из очереди. При сетевой ошибке сохраните их для повтора. Штатный клиент ждёт 6 секунд после обычной ошибки и 60 секунд после `403`. При `403` проверьте адрес и ключ проекта.
+- Send at most 100 events per request. The built-in collector takes up to 80 queued records and shrinks the batch to fit 64 KiB. When nothing changes, it sends a heartbeat every 12 seconds.
+- Express `stamp` in Unix seconds. For `eid`, encode 16 random bytes as 32 lowercase hexadecimal digits. Reuse the same `eid` on retries. The server deduplicates events within each project.
+- Use 16 lowercase hexadecimal digits for each `session`, `actor` and `turn` alias. Use an empty string for `actor` or `turn` when there is no separate agent or turn. `session` is required.
+- The server skips events older than seven days even when the request succeeds. It rejects the entire batch if an event is more than 300 seconds ahead of the server clock.
+- On `200`, remove the submitted records from the queue. On network errors, keep them for retry. The built-in client waits 6 seconds after a typical error and 60 seconds after `403`. On `403`, check the address and project key.
 
-Храните в очереди только нормализованные события. Не записывайте исходные запросы, ключи и коды подключения в логи.
+Queue only normalized events. Keep raw requests, keys and connection codes out of logs.
 
-### Источники `rows`
+### Sources for `rows`
 
-| `source` | События и ограничения |
+| `source` | Events and constraints |
 | --- | --- |
-| `mac` | [Хуки Codex](https://learn.chatgpt.com/docs/hooks): `SessionStart`, `UserPromptSubmit`, `SubagentStart`, `SubagentStop`, `Interrupt`, `Stop`, `SessionEnd`. Доступность зависит от версии и доверия к обработчикам. `actor` обязателен только для двух событий `Subagent*`, в остальных он пуст и `role=-1`. Только `UserPromptSubmit` может содержать номер задачи или флаг запуска сценария. |
-| `stream` | JSONL из стандартного ввода [Codex CLI](https://github.com/openai/codex/releases/tag/rust-v0.175.0). Оператор выбирает проект для конкретного запуска. Передайте `role=-1`, пустые `actor` и `ticket`, `pipeline=0`. |
-| `report` | [Ручной отчёт](skill/agent-office/SKILL.md) с известной ролью и номером задачи вида `DEMO-123`. Для `handoff` и `fix` обязателен `target`, для `waiting` он необязателен. Отчёт сам по себе не разрешает выпуск. |
+| `mac` | [Codex hooks](https://learn.chatgpt.com/docs/hooks): `SessionStart`, `UserPromptSubmit`, `SubagentStart`, `SubagentStop`, `Interrupt`, `Stop`, `SessionEnd`. Availability depends on the version and trusted handlers. Both `Subagent*` events require `actor`. For the others, leave `actor` empty and set `role=-1`. Only `UserPromptSubmit` may carry a ticket or workflow flag. |
+| `stream` | [Codex CLI](https://github.com/openai/codex/releases/tag/rust-v0.175.0) JSONL read from standard input. The operator selects a project for each run. Set `role=-1`, leave `actor` and `ticket` empty and use `pipeline=0`. |
+| `report` | A [manual report](skill/agent-office/SKILL.md) with a known role and a ticket such as `DEMO-123`. `handoff` and `fix` require `target`. For `waiting`, it is optional. A report alone never authorizes a release. |
 
-Если получателя нет, используйте `target=-1`. Для `mac` и `stream` это единственное допустимое значение. В `rows` поле `pipeline` принимает целое `0` или `1`, в `snapshot.items` оно логическое.
+Use `target=-1` when there is no recipient. This is the only permitted value for `mac` and `stream`. In `rows`, `pipeline` is an integer (`0` or `1`). In `snapshot.items`, it is a boolean.
 
-## Повтор событий
+## Event replay
 
-`GET /api/projects/{pid}/replay?start=…&end=…` доступен владельцу проекта по сессии. Передайте местную полночь и следующую полночь в целых секундах Unix по часовому поясу браузера. Начало входит в выборку, конец не входит. Сервер принимает интервалы от 23 до 25 часов, пересекающие последние семь суток. Неверные параметры или курсор дают `422`.
+On servers with Agent Replay, the authenticated project owner can use `GET /api/projects/{pid}/replay?start=…&end=…`. Send local midnight and the following midnight in the browser’s time zone as integer Unix seconds. The interval includes `start` and excludes `end`. It must span 23 to 25 hours and overlap the past seven days. Invalid parameters or cursors return `422`.
 
-В `rows` приходит до 1000 записей журнала по возрастанию `stamp`, затем `seq`, без `eid`, снимков и локальных подробностей. Если `cursor` не `null`, повторите запрос с теми же границами и полученным `cursor`. Время сервера `asOf` и максимальный номер события фиксируются на первой странице: поздние поступления появятся только при новой загрузке. После перезапуска сервера начните с первой страницы.
+`rows` contains up to 1,000 log entries ordered by `stamp`, then `seq`, excluding `eid`, snapshots and local details. If `cursor` is non-null, repeat the request with the same bounds and the returned `cursor`. The first page fixes the server time `asOf` and maximum event sequence. Reload from the first page to see late arrivals or after a server restart.
 
-События после `asOf` и за пределами семи суток на момент каждого запроса не выдаются. `partial=true` означает, что день ещё продолжается или его начало уже вне срока хранения. Даже при `false` в журнале есть только доставленные события.
+Each request excludes events after `asOf` and events outside the current seven-day retention window. `partial=true` means the day is still in progress or its start is outside retention. Even when `partial=false`, the log contains only delivered events.
 
-## Снимки сеансов
+## Session snapshots
 
-Сервер выдаёт снимок текущего ключа проекта в течение 40 секунд после получения. Снимок не добавляет строк в журнал. Обязательны `runtime`, `logs`, `hooks` и `items` (до 60 участников). `links` может содержать до 24 передач.
+The server serves a snapshot for the current project key for 40 seconds after receipt. Snapshots add no log rows. Include `runtime`, `logs`, `hooks` and `items` (up to 60 participants). Optional `links` can hold up to 24 exchanges.
 
-| `items[].source` | Допустимые `status` | Условие |
+| `items[].source` | Allowed `status` | Requirement |
 | --- | --- | --- |
-| `runtime` | `active`, `approval`, `input`, `idle`, `systemError` | `snapshot.runtime=true` и ответ Codex |
-| `log` | `recent`, `uncertain`, `idle` | Локальная запись Codex или OpenCode V2. Свежий сигнал сам по себе не подтверждает `active` |
+| `runtime` | `active`, `approval`, `input`, `idle`, `systemError` | `snapshot.runtime=true` and a response from Codex. |
+| `log` | `recent`, `uncertain`, `idle` | A local Codex or OpenCode V2 record. A recent signal alone cannot establish `active`. |
 
-Ключ участника равен `actor`, а при пустом `actor` используется `session`. Переключатель чатов связывает подагентов с родителями по точной цепочке `actor` → `session` внутри проекта. Новый `turn` не создаёт отдельный чат. Для истории операций сохраняйте исходную пару сеанса и участника.
+The participant key is `actor` when present, otherwise `session`. The chat selector links subagents to parents through exact `actor` → `session` matches within the project. A new `turn` stays in the same chat. Preserve the original session and participant pair for operation history.
 
-### Передачи и ожидание
+### Exchanges and waiting
 
-Каждая запись `snapshot.links` содержит `sender`, `receiver`, `kind` и `stamp`. Укажите двух разных участников этого же снимка. Сохраняйте направление даже для агентов одной роли. `delegate` означает поручение, `send` отправку, `reply` подтверждённый результат. Пропускайте ошибочные вызовы и неоднозначные адреса. Стрелка видна 12 секунд от исходного `stamp`.
+Each `snapshot.links` entry contains `sender`, `receiver`, `kind` and `stamp`. Use two distinct participants from the same snapshot. Preserve direction even when both agents have the same role. Use `delegate` for an assignment, `send` for a message and `reply` for a confirmed result. Skip failed calls and ambiguous destinations. Arrows appear for 12 seconds from the original `stamp`.
 
-При ожидании агентов задайте `action=agents`. В `waiting_for` перечислите до восьми известных ключей участников снимка. Запрос ожидания не подтверждает ответ. Сервер допускает опережение своих часов на 30 секунд для передачи и на 300 секунд для `items[].stamp` и `workSince`.
+When waiting for agents, set `action=agents`. List up to eight known snapshot participant keys in `waiting_for`. A wait request cannot confirm a reply. The server allows exchange timestamps up to 30 seconds ahead of its clock and `items[].stamp` and `workSince` up to 300 seconds ahead.
 
-### Рабочее время
+### Work time
 
-`workSeconds` содержит сумму рабочих интервалов участника в этом сеансе. Для текущей работы добавьте `workSince`: с этого момента в секундах Unix продолжается отсчёт сверх накопленной суммы. `workSince` требует `workSeconds`. При ожидании и после завершения передавайте только сумму. Если начало работы неизвестно, пропустите оба поля.
+`workSeconds` is the participant’s accumulated work time in this session. For work in progress, add `workSince`, the Unix timestamp in seconds from which additional time accrues. `workSince` requires `workSeconds`. While waiting or after completion, send only the accumulated total. If the start time is unknown, omit both fields.
 
-### Расход токенов
+### Token usage
 
-В `items[].tokenCount` передавайте суммарный расход участника целым числом от 0 до 99 999 999 999 999. Если расход неизвестен, пропустите поле. Новый снимок заменяет предыдущую сумму.
+Set `items[].tokenCount` to the participant’s total token usage as an integer from 0 to 99,999,999,999,999. Omit it when usage is unknown. Each snapshot replaces the previous total.
 
-Для Codex сборщик берёт последнее корректное `info.total_token_usage.total_tokens` из событий `token_count` за сеанс. Для OpenCode V2 он складывает `tokens` из сообщений `assistant` и `compaction`, обновлённых за последние сутки. Если нет готового `total`, сумма включает `input`, `output`, `reasoning`, `cache.read` и `cache.write`.
+For Codex, the collector uses the last valid `info.total_token_usage.total_tokens` from the session’s `token_count` events. For OpenCode V2, it sums `tokens` from `assistant` and `compaction` messages updated in the past 24 hours. When `total` is missing, it adds `input`, `output`, `reasoning`, `cache.read` and `cache.write`.
 
-## Сеансы Codex
+## Codex sessions
 
-На Unix сборщик обращается к [Codex App Server](https://developers.openai.com/codex/app-server/), если доступен `app-server-control/app-server-control.sock` в `CODEX_HOME`. Запросы `thread/loaded/list` и `thread/read` с `includeTurns=false` не возобновляют сеанс. Сборщик опрашивает до 256 загруженных сеансов. Другой процесс Codex может не видеть нужный сеанс.
+On Unix, the collector queries [Codex App Server](https://developers.openai.com/codex/app-server/) if `app-server-control/app-server-control.sock` is available under `CODEX_HOME`. It uses `thread/loaded/list` and `thread/read` with `includeTurns=false` without resuming sessions. The collector polls up to 256 loaded sessions. Another Codex process may have a different set of loaded sessions.
 
-На Windows, macOS и Linux сборщик читает `session_meta`, `event_msg` и `response_item` из локальных журналов. На Windows поиск исключает сетевые пути. Он охватывает до 512 последних rollout-файлов за сутки. Для подробностей сборщик читает хвост до 2 МиБ на файл, для времени работы проверяет границы шагов и ожиданий с начала доступного файла. Незаконченную строку он оставляет до следующего чтения.
+On Windows, macOS and Linux, the collector reads `session_meta`, `event_msg` and `response_item` from local logs. Windows discovery excludes network paths. The collector checks up to 512 recent rollout files from the past 24 hours. It reads up to 2 MiB from the end of each file for details and checks turn and wait boundaries from the beginning of the available file for work time. It defers an incomplete line until the next read.
 
-При совпадении ключа участника приоритет имеет состояние из `runtime`. Свежая запись `log` может уточнить категорию действия. Формат журналов зависит от версии клиента. Не пересылайте текст, аргументы, результаты команд, `preview` или пути.
+When participant keys match, `runtime` takes precedence for status. A recent `log` entry can refine the action category. Log formats vary by client version. Never forward text, arguments, command results, `preview` or paths.
 
-## Сеансы OpenCode V2
+## OpenCode V2 sessions
 
-Встроенный сборщик на `127.0.0.1` открывает SQLite с `mode=ro`. Приоритет имеет абсолютный путь `OPENCODE_DB`, затем `opencode/opencode.db` относительно `XDG_DATA_HOME` или `~/.local/share`. При недоступной базе или несовместимой схеме сбор Codex продолжается. Отдельный `bridge.py run` и запуск с HTTPS эту базу не читают.
+The built-in collector on `127.0.0.1` opens SQLite with `mode=ro`. An absolute `OPENCODE_DB` path takes precedence. The fallback is `opencode/opencode.db` under `XDG_DATA_HOME` or `~/.local/share`. Codex collection continues if the database is inaccessible or the schema is incompatible. Standalone `bridge.py run` and HTTPS mode skip this database.
 
-Для подбора папок офис смотрит до 100 последних неархивных сеансов. Для снимка [адаптер OpenCode](opencode_adapter.py) рассматривает до 512 неархивных сеансов с `time_busy`, сопоставляет `session_v2.directory` с проектом и связывает `parent_id` только внутри проекта. Псевдонимы OpenCode отделены от Codex.
+Folder discovery checks up to 100 recent unarchived sessions. For snapshots, the [OpenCode adapter](opencode_adapter.py) considers up to 512 unarchived sessions with `time_busy`, matches `session_v2.directory` to the project and resolves `parent_id` only within that project. OpenCode and Codex use separate aliases.
 
-Сборщик проверяет до 32 последних сообщений `assistant` на сеанс и до 32 частей `tool` на сообщение. Для категорий операций учитывается последний шаг. `time_idle` завершает шаг, если он не старше `time_busy`. Без завершения свежий сигнал за 180 секунд даёт `recent`, более старый даёт `uncertain`. Сигналы старше суток не входят в снимок.
+The collector checks up to 32 recent `assistant` messages per session and 32 `tool` parts per message. Operation categories reflect the latest turn. `time_idle` ends the turn if it is at least as recent as `time_busy`. Without a recorded end, a signal within 180 seconds yields `recent` and an older signal yields `uncertain`. Snapshots exclude signals older than 24 hours.
 
-При включённых локальных подробностях сборщик ищет в сообщениях ассистента фрагменты `text` с фазой `commentary`. Текст без фазы подходит только тогда, когда за ним в том же сообщении идёт вызов инструмента. Сборщик пропускает `synthetic`, `ignored`, рассуждения и явно помеченные итоговые ответы. Отфильтрованные отрывки доступны в истории операций. Если фильтр полностью скрыл новый комментарий, прежняя подпись исчезает.
+With local details enabled, the collector looks for assistant `text` parts with phase `commentary`. Unphased text qualifies only when a tool call follows it in the same message. The collector skips `synthetic` and `ignored` parts, reasoning and explicitly marked final answers. Filtered excerpts appear in operation history. If the filter hides an entire new comment, the old label disappears.
 
-Время за сутки складывается из объединённых интервалов `session_message` типа `assistant` от `time_created` до `data.time.completed`. Из них вычитаются интервалы `question` от `time.ran` до `time.completed`. Сумма в миллисекундах переводится в секунды. Оценка незавершённого интервала доступна только при свежем сигнале. Пропущенные границы прошлых интервалов не восстанавливаются по соседним событиям. Паузы без отдельной отметки могут входить в итог.
+Work time over the past 24 hours combines overlapping `assistant` intervals in `session_message` from `time_created` to `data.time.completed`. The collector subtracts `question` intervals from `time.ran` to `time.completed` and converts milliseconds to seconds. An unfinished interval contributes an estimate only while the signal is recent. The collector never infers missing historical boundaries from neighboring events. Unmarked pauses may count toward the total.
 
-Для формата 2.7.0 действуют следующие правила переписки:
+Conversation rules for format 2.7.0:
 
-- Поручение берётся из `state.input.prompt` завершённого вызова `subagent` с подтверждённым `state.metadata.sessionID`. Для уточнения должен совпасть и `state.input.sessionID`.
-- Ответ берётся из доставленного сообщения `synthetic` с `metadata.source=subagent`, `state=completed` и точным `childID`. Если служебная оболочка ответа не распознана, текст скрывается.
-- По запросу владельца офис заново проверяет обоих участников и читает сообщения за сутки. Тексты длиннее 65 536 символов скрываются. Остальные проходят фильтр переписки. Запросы пользователя, вывод инструментов, внутренние рассуждения и ошибки не служат источниками переписки.
+- An assignment comes from `state.input.prompt` on a completed `subagent` call with a confirmed `state.metadata.sessionID`. Follow-ups also require a matching `state.input.sessionID`.
+- A reply comes from a delivered `synthetic` message with `metadata.source=subagent`, `state=completed` and an exact `childID`. The collector hides the text if it cannot recognize the reply wrapper.
+- On an owner request, the office rechecks both participants and reads messages from the past 24 hours. It hides text longer than 65,536 characters and applies the conversation filter to the rest. User prompts, tool output, private reasoning and errors cannot supply conversation text.
 
-## Локальные подробности
+## Local details
 
-В `GET /api/projects/{pid}` поле `detailMode` принимает значения `local`, `disabled` или `unavailable`. Подробности доступны владельцу только при действующей локальной привязке. `OFFICE_PLAN_TITLES=0` отключает их и закрывает маршруты истории и переписки.
+In `GET /api/projects/{pid}`, `detailMode` is `local`, `disabled` or `unavailable`. Only the owner with a valid local connection can access details. `OFFICE_PLAN_TITLES=0` disables them and closes the history and conversation endpoints.
 
-Сборщик держит данные в памяти процесса. Сервер добавляет их к ответу при совпадении привязки, участника, `turn` и `stamp`. Для `active` и `recent` могут появиться `assignment`, `step`, `progress`, `progressAt`, `activity`, `previous` и `dispatch`. Для завершённого сеанса может сохраниться `chatLink`. Не включайте эти поля в `/ingest`.
+The collector holds details in process memory. The server includes them in the response when the connection, participant, `turn` and `stamp` match. For `active` and `recent`, possible fields include `assignment`, `step`, `progress`, `progressAt`, `activity`, `previous` and `dispatch`. A finished session may retain `chatLink`. Never include these fields in `/ingest`.
 
-Для основного сеанса Codex `sessionTitle` берётся из последнего отфильтрованного `thread_name` в конце `session_index.jsonl` (до 2 МиБ). Если имени нет, сборщик ищет первый доступный публичный комментарий основного агента в истории за сутки. Для OpenCode V2 используется подпись `OpenCode`. Название относится ко всему чату.
+For the main Codex session, `sessionTitle` comes from the latest filtered `thread_name` in the last 2 MiB of `session_index.jsonl`. If the name is missing, the collector looks for the main agent’s first available public comment in the past 24 hours. OpenCode V2 uses the label `OpenCode`. The title covers the whole chat.
 
-### Роли
+### Roles
 
-Индексы от 0 до 7 соответствуют `orchestrator`, `analysis_plan`, `writer`, `designer`, `developer`, `reviewer`, `qa`, `release`. Для неизвестной роли передавайте `-1`. Сборщик распознаёт точные имена с префиксом `pipeline_` и без него, заменяет дефисы на подчёркивания. Личные соответствия задаются в `~/.local/share/agent-office-bridge/roles.json`. Не выводите роль из темы разговора.
+Indices 0 through 7 map in order to `orchestrator`, `analysis_plan`, `writer`, `designer`, `developer`, `reviewer`, `qa` and `release`. Use `-1` for an unknown role. The collector matches exact names with or without the `pipeline_` prefix and normalizes hyphens to underscores. Personal mappings live in `~/.local/share/agent-office-bridge/roles.json`. Never infer roles from conversation topics.
 
-`folder.deskLabels` содержит подписи столов из [объявлений проекта](README.md#custom-agent-roles--свои-названия-ролей). Основной стол зарезервирован. Дополнительные профили занимают свободные места с 1 по 7 в порядке объявления. Остальные остаются в журнале. Для назначения нужен точный профиль из сеанса. Одного хука с неизвестной ролью недостаточно. Локальные подписи и назначения не записываются в базу офиса.
+`folder.deskLabels` contains labels from [project role declarations](README.md#custom-agent-roles). The main desk is reserved. Additional profiles take available desks 1 through 7 in declaration order. Remaining profiles stay in the log. Assignment requires an exact session profile. A hook with an unknown role is insufficient. Local labels and assignments stay out of the office database.
 
-### Отправка сообщения
+### Message delivery
 
-`dispatch` содержит `sender`, `recipients`, `status` (`pending`, `sent`, `failed`), отфильтрованный отрывок `text` и при необходимости признаки `hidden` и `unresolved`. Сопоставляйте получателей по ID внутри проекта или по однозначному имени в сеансе. Для `send_message`, `send_input` и `followup_task` используйте только явное сообщение.
+`dispatch` contains `sender`, `recipients`, `status` (`pending`, `sent`, `failed`), a filtered `text` excerpt and, when applicable, `hidden` and `unresolved` flags. Match recipients by ID within the project or by an unambiguous name in the session. For `send_message`, `send_input` and `followup_task`, use only the explicit message.
 
-Запрос на отправку ещё не подтверждает доставку. Сверяйте ID вызова или завершение операции взаимодействия. Входящая запись появляется только при подтверждении.
+Treat a send request as pending until you verify the matching call ID or completion of the interaction. Show an incoming entry only after confirmation.
 
-### История операций
+### Operation history
 
-`GET /api/projects/{pid}/operations/{session}/{member}` принимает псевдоним сеанса и ключ участника. Идентификаторы вызовов остаются внутри сборщика. В `rows` доступны `stamp`, `label`, `kind` (`event`, `call`, `result`, `commentary`) и при наличии `end`, `reply`, `code`, `outcome`, `added`, `removed`.
+`GET /api/projects/{pid}/operations/{session}/{member}` accepts a session alias and participant key. Call IDs stay inside the collector. Each entry in `rows` has `stamp`, `label` and `kind` (`event`, `call`, `result`, `commentary`). Optional fields include `end`, `reply`, `code`, `outcome`, `added` and `removed`.
 
-Для правки одного файла `added` и `removed` описывают размер патча. Результат применения берите только из явного статуса операции. Если есть завершение без вызова, используйте данные самого события, включая `changes`, `parsed_cmd` или `invocation`. Не связывайте события по близости времени. При `reply=true` время `end` означает получение ответа инструмента.
+For a single-file edit, `added` and `removed` describe patch size. Use only an explicit operation status to determine whether the patch applied. For a completion without a matching call, use the event’s own data, including `changes`, `parsed_cmd` or `invocation`. Never match events by time proximity. With `reply=true`, `end` marks the tool reply time.
 
-Для `kind=commentary` поле `label` содержит до трёх предложений и 360 символов публичного сообщения агента. `progressAt` и `stamp` указаны в секундах Unix. В Codex берите завершённые сообщения с явной фазой `commentary`. Объединяйте повторы `item_completed/AgentMessage` и `response_item/message` по ID сообщения внутри шага. Если фильтр скрыл новый комментарий, снимите старую подпись.
+For `kind=commentary`, `label` contains up to three sentences and 360 characters of the agent’s public message. `progressAt` and `stamp` use Unix seconds. For Codex, use completed messages with an explicit `commentary` phase. Deduplicate `item_completed/AgentMessage` and `response_item/message` by message ID within a turn. Remove the previous label if the filter hides the new comment.
 
-### Диалоги
+### Conversations
 
-`GET /api/projects/{pid}/chat/{a}/{b}` принимает ключи двух участников независимо от направления передачи. [conversations.py](conversations.py) возвращает `rows` в хронологическом порядке. В строках сообщений есть `stamp` в секундах Unix, `sender`, `kind` (`message` или `delegate`), `text`, `status` и `hidden`. `partial` предупреждает о недоступных данных. При повторном запросе передайте полученную `version`: если ничего не изменилось, сервер может вернуть `unchanged=true`.
+`GET /api/projects/{pid}/chat/{a}/{b}` accepts two participant keys in either order. [conversations.py](conversations.py) returns `rows` in chronological order. Message rows contain `stamp` in Unix seconds, `sender`, `kind` (`message` or `delegate`), `text`, `status` and `hidden`. `partial` flags unavailable data. Pass the returned `version` on subsequent requests. The server may return `unchanged=true` if nothing changed.
 
-Если Codex записал только зашифрованное сообщение, `dispatch` и строка чата получают `encrypted=true` и пустой `text`. `hidden` означает фильтрацию. Рядом могут появиться строки `kind=commentary` с `sender`, `stamp` и `text` без статуса доставки. Это публичные комментарии участников той же задачи за две минуты до или после отправки. Совпадение по времени не доказывает связь с сообщением.
+When Codex records only an encrypted message, both `dispatch` and the chat row have `encrypted=true` and empty `text`. `hidden` indicates filtering. Nearby `kind=commentary` rows may contain `sender`, `stamp` and `text` without a delivery status. These are public comments by participants on the same task within two minutes before or after the send. Timing alone cannot establish a connection to the message.
 
-## Как добавить источник
+## Adding a source
 
-Для нового источника событий добавьте имя в `KINDS`, правила в `ingest`, обновите схему, фильтр и отображение в [web/app.js](web/app.js). Покройте тестами повторную доставку, разрывы связи, смену проекта и границы доступа. Не маркируйте внешнюю телеметрию как `mac`. Если источник не различает шаги, по нему нельзя установить параллельность работы.
+Add the source name to `KINDS`, validation rules to `ingest` and update the schema, filter and display in [web/app.js](web/app.js). Test retries, disconnections, project switching and access boundaries. Never label external telemetry as `mac`. A source that cannot distinguish turns cannot establish concurrent work.
 
-Для переписки сохраняйте исходный язык и границы сообщений. Различайте запрос и подтверждение. Не создавайте реплику для передачи без текста. Имена персонажей, номера у столов и перевод не подходят для определения собеседников.
+Preserve the original language and message boundaries in conversations. Distinguish requests from confirmations. Leave exchanges without text empty. Never identify participants by character names, desk numbers or translated text.
 
-Следующие источники пока не подключены:
+The following sources are still unsupported:
 
-- [Cursor hooks](https://cursor.com/docs/agent/hooks). Для `subagentStart` и `subagentStop` проверьте наличие `subagent_id`, `parent_conversation_id` и `subagent_type` в конкретной версии. Если события нельзя сопоставить, покажите отдельный сигнал. Не переносите `task`, `summary`, пути и изменённые файлы. `completed` не означает PASS.
-- [Потоковый API OpenCode](https://opencode.ai/docs/build/api). Для версии с `event.subscribe` проверьте контракт `GET /api/event` и фильтрацию по `location` в документации установки. После разрыва возможны пропуски. Сбросьте активность до сверки с текущим состоянием сеанса.
-- Независимые облачные задачи Codex без локальных событий. Доступность [управляемых cloud hooks](https://learn.chatgpt.com/docs/hooks) зависит от административной политики.
+- [Cursor hooks](https://cursor.com/docs/agent/hooks). For `subagentStart` and `subagentStop`, check the installed version for `subagent_id`, `parent_conversation_id` and `subagent_type`. Show a separate signal if events cannot be matched. Exclude `task`, `summary`, paths and changed files. `completed` alone cannot establish PASS.
+- [OpenCode streaming API](https://opencode.ai/docs/build/api). For versions with `event.subscribe`, verify the `GET /api/event` contract and `location` filtering in the installed version’s documentation. Events may be missing after a disconnect. Clear activity until you reconcile it with the current session state.
+- Independent Codex cloud runs without local events. Availability of [managed cloud hooks](https://learn.chatgpt.com/docs/hooks) depends on administrator policy.
 
-Офис не управляет агентами и не запрашивает права на GitHub. Симуляция не отправляет события.
+The office observes agents without controlling them or requesting GitHub permissions. Simulation sends no events.
