@@ -513,17 +513,10 @@ function balloon(c,i,p,list,small,main,count,t,placed,number=0){
  // Bottom-row captions would otherwise cover the people in the top chairs.
  const below=p.s>.5&&p.y>510;
  // Leave a clear band between headers at the table and those at side desks.
- let x=p.x+(p.x<770?-1:1)*p.s*w*.25,y=below?p.y+54+h/2:bottom-h/2-9-24*p.s;
- const fit=v=>Math.min(1525-w/2,Math.max(11+w/2,v));
- x=fit(x);y=Math.max(h/2+7,y);
- for(const [a,b,bw,bh] of placed){
-  const gap=(bw+w)/2+8;
-  if(Math.abs(y-b)<(bh+h)/2+6&&Math.abs(x-a)<gap){
-   const a1=fit(a-gap),a2=fit(a+gap);
-   x=Math.abs(a1-a)<gap-.1?a2:Math.abs(a2-a)<gap-.1?a1:Math.abs(a1-p.x)<Math.abs(a2-p.x)?a1:a2
-  }
- }
- const left=x-w/2,base=y+h/2,cap=base-h,tip=Math.max(left+24,Math.min(left+w-24,p.x));
+ const center=p.x+(p.x<770?-1:1)*p.s*w*.25;
+ const desired=below?p.y+54:Math.max(7,bottom-h-9-24*p.s);
+ const [x,cap]=placePlate(center,desired,w,h,placed);
+ const left=x-w/2,base=cap+h,tip=Math.max(left+24,Math.min(left+w-24,p.x));
  const bg=z?'#f0ebff':'#fffefa',dark=z?'#3f345a':'#192f2d';
  c.save();c.shadowColor='#160d0866';c.shadowBlur=9;c.shadowOffsetY=4;
  rect(c,left,cap,w,h,small?15:11,dark,'#ffffffaa');c.shadowColor='transparent';
@@ -545,7 +538,7 @@ function balloon(c,i,p,list,small,main,count,t,placed,number=0){
  }
  c.textAlign='center';c.fillStyle=dark;setFont(c,font,false);
  lines.forEach((s,j)=>c.fillText(s,x,cap+top+line*(j+.5)+(high?4:small?7:6)));
- c.restore();return [x,y,w,h]
+ c.restore();return [x,cap+h/2,w,h]
 }
 
 // Each desk has one chair. Coworkers lean towards the same screen from the sides.
@@ -585,10 +578,40 @@ function marker(c,x,y,i,num,r){
  orb(c,x,y,r+2,'#221f20');orb(c,x,y,r,palette[i]);
  setFont(c,r*1.33);c.textAlign='center';c.textBaseline='middle';c.fillStyle='#171416';c.fillText(String(num),x,y+1,r*1.7)
 }
+// Shared desks can be closer together than the combined width of their
+// nameplates. Keep each plate near its desk, clear of earlier plates and
+// heads. Try the original row first, then the edges of occupied rows.
+function placePlate(cx,top,w,h,obstacles){
+ const min=8+w/2,max=officeWidth-min;
+ const preferred=Math.min(max,Math.max(min,cx));
+ let best,score=Infinity;
+ function row(y){
+  if(y<6||y+h>1018||Math.abs(y-top)>=score)return;
+  const blocked=obstacles.filter(([,b,,height])=>Math.abs(y+h/2-b)<(h+height)/2+6);
+  function tryX(x){
+   const cost=Math.abs(x-preferred)+Math.abs(y-top);
+   if(x<min||x>max||cost>=score)return;
+   if(blocked.some(([a,,width])=>Math.abs(x-a)<(w+width)/2+8))return;
+   best=[x,y];score=cost
+  }
+  tryX(preferred);
+  if(!score)return;
+  for(const [x,,width] of blocked){
+   const gap=(w+width)/2+8;
+   tryX(x-gap);tryX(x+gap)
+  }
+ }
+ row(top);
+ if(score)for(const [,y,,height] of obstacles){
+  row(y-height/2-6-h);row(y+height/2+6)
+ }
+ return best||[preferred,top]
+}
+
 // On a small overview show names instead of shrinking task text to a few
 // pixels. Each visible name has its own hit box, even at a shared desk.
 // Expand restores the full captions without changing the underlying notes.
-function namePlate(c,i,p,group,total,scale,t,main){
+function namePlate(c,i,p,group,total,scale,t,main,obstacles){
  const size=Math.min(56,Math.round(11/scale)),line=size+14;
  const start=4*(Math.floor(t/4)%Math.ceil(group.length/4));
  const shown=group.slice(start,start+4),cols=Math.min(2,shown.length);
@@ -599,9 +622,9 @@ function namePlate(c,i,p,group,total,scale,t,main){
  const cell=Math.min(cols===2?244:394,Math.ceil(Math.max(...names.map(s=>c.measureText(s).width)))+pad+14);
  const w=cols*cell,h=line*Math.ceil(shown.length/cols);
  const center=p.x+(p.x<770?-1:1)*p.s*w*.42;
- const x=Math.min(1526-w/2,Math.max(10+w/2,center)),left=x-w/2;
  const below=p.s>.5&&p.y>510;
- const top=below?p.y+52:Math.max(6,p.y-52-(shown[0].n.waiting?26:0)-h);
+ const desired=below?p.y+52:Math.max(6,p.y-52-(shown[0].n.waiting?26:0)-h);
+ const [x,top]=placePlate(center,desired,w,h,obstacles),left=x-w/2;
  rect(c,left,top,w,h,16,'#192f2d','#fffefa');
  for(const [j,{n,hit}] of shown.entries()){
   const a=left+(j%cols)*cell,b=top+(Math.floor(j/cols)+.5)*line;
@@ -631,7 +654,7 @@ function groupBalloon(c,i,p,group,small,t,main,placed,total){
  const step=4,page=Math.floor(t/4)%Math.ceil(list.length/step);
  const start=page*step,shown=list.slice(start,start+step);
  const line=small?29:27,top=small?36:32,w=small?444:408,h=top+shown.length*line+6;
- const x=Math.max(w/2+8,Math.min(1528-w/2,p.x)),y=Math.max(6,p.y-48-h),left=x-w/2;
+ const [x,y]=placePlate(p.x,Math.max(6,p.y-48-h),w,h,placed),left=x-w/2;
  c.save();c.shadowColor='#130f0a9c';c.shadowOffsetY=4;c.shadowBlur=9;
  rect(c,left,y,w,h,11,'#192f2d','#fff9ec');c.shadowColor='transparent';
  rect(c,left+1,y+top,w-2,h-top-1,[0,0,11,11],'#fffefa');
@@ -754,27 +777,28 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  if(overlay.darkness>0)night(c,overlay.darkness,fullWidth>officeWidth);
  // Anchor edge desks first. The central desks have room to move their
  // captions inward when the QA and Reviewer goals both need several lines.
+ const occupied=hits.map(({x,y,r})=>[x,y,Math.round(r*1.4),Math.round(r*1.4)]);
  const outerFirst=[...visible].sort((a,b)=>Math.abs(poses[b].x-768)-Math.abs(poses[a].x-768));
  for(const i of outerFirst){
    const desk=groups[i].filter(p=>!p.guest);
    if(!desk.length)continue;
-   const box=mini?namePlate(c,i,poses[i],desk,groups[i].length,overlay.scale,time,main)
-     :groups[i].length>1?groupBalloon(c,i,poses[i],desk,compact,time,main,placed,groups[i].length)
-     :balloon(c,i,poses[i],notes[i],compact,main,counts[i],time,placed);
+   const box=mini?namePlate(c,i,poses[i],desk,groups[i].length,overlay.scale,time,main,occupied)
+     :groups[i].length>1?groupBalloon(c,i,poses[i],desk,compact,time,main,occupied,groups[i].length)
+     :balloon(c,i,poses[i],notes[i],compact,main,counts[i],time,occupied);
    if(!mini)for(const [index,{hit}] of desk.entries()){
     if(box.rows){
      const {start,count,top,line}=box.rows,j=index-start;
      if(j>=0&&j<count)hit.cap=[box[0],top+(j+.5)*line,box[2],line]
     }else if(hit.index===(box.number??0))hit.cap=box
    }
-   badges[i]=box;placed.push(box)
+   badges[i]=box;placed.push(box);occupied.push(box)
  }
  for(const {i,p} of guests){
    const total=groups[i].length;
-   const box=mini?namePlate(c,i,p,[p],total,overlay.scale,time,p.n.owner)
-     :balloon(c,i,p,[p.n],compact,p.n.owner,total,time,placed,total>1?p.j+1:0);
+   const box=mini?namePlate(c,i,p,[p],total,overlay.scale,time,p.n.owner,occupied)
+     :balloon(c,i,p,[p.n],compact,p.n.owner,total,time,occupied,total>1?p.j+1:0);
    p.hit.cap=box;
-   badges[i]??=box;placed.push(box)
+   badges[i]??=box;placed.push(box);occupied.push(box)
  }
  for(const edge of arrows){
    if((edge.sender&&!peers.has(edge.sender))||(edge.receiver&&!peers.has(edge.receiver)))continue;
