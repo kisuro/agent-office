@@ -264,16 +264,28 @@ assert.deepEqual(motionFrame(0),paused);
 console.log('Motion preserves click targets, routes and the paused frame');
 
 assert.equal(env.weather(0).sun,1);
-assert.equal(env.weather(24).rain,1);
-assert.equal(env.weather(48).snow,1);
-assert.equal(env.weather(60).sun,1);
-for(const t of [18,38,58]){
+assert.equal(env.weather(270).sun,1);
+assert.equal(env.weather(300).rain,1);
+assert.equal(env.weather(570).rain,1);
+assert.equal(env.weather(600).snow,1);
+assert.equal(env.weather(870).snow,1);
+assert.equal(env.weather(900).sun,1);
+for(const t of [285,585,885]){
  const {sun,rain,snow}=env.weather(t);
  assert.equal(sun+rain+snow,1);
  assert.equal(Math.max(sun,rain,snow),.5);
  const scene=env.paint(c,{}, {},new Set(),'alone',1,false,false,[],{sceneryTime:t},0);
  assert.equal(scene.hits.length,0);
  assert.equal(scene.routes.length,0)
+}
+// Two west columns, main hall and two kitchen sections share the same sky.
+for(const [t,op] of [[310,'lineTo'],[610,'arc']]){
+ calls.length=0;
+ env.windowWeather(c,t,env.weather(t),960,2504);
+ const windows=calls.filter(([key,,,w,h])=>key==='rect'&&h===39);
+ assert.equal(windows.length,11+4*3);
+ for(const [,x,,w] of windows)assert.ok(calls.some(([key,px])=>key===op&&px>=x&&px<x+w));
+ assert.ok(calls.some(([key,x,,w])=>key==='fillRect'&&x===-960&&w===3464))
 }
 for(let i=0;i<=360;i++){
  const {x,y}=env.catPose(i/10);

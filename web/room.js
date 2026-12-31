@@ -419,7 +419,7 @@ function kitchen(c,bg,t,offset,width){
   c.drawImage(bg,136,296+(k%2)*2,264,44,0,40+k*40,w,40);
   c.fillStyle='#371e101a';c.fillRect(0,40+k*40,w-21,2)
  }
- c.drawImage(bg,515,0,299,68,0,0,w-20,68);
+ c.drawImage(bg,520,0,298,68,0,0,w-20,68);
  if(offset+w===width)c.drawImage(bg,1495,50,41,910,w-27,50,27,910);
  c.drawImage(bg,480,978,179,46,0,979,w-20,45);
  const dark=c.createLinearGradient(0,0,w,0);
@@ -794,36 +794,50 @@ const lamps=[[389,134],[946,139],[1384,133],[324,400],[1392,402],[330,690],[1379
 const foliage=[[78,66,49],[499,77,64],[1052,78,60],[1472,69,48],[82,889,64],[1449,900,64],[765,480,44],
  [168,137,32],[604,143,30],[1340,110,34],[140,399,40],[1208,398,32],[141,691,40],[1206,702,33],[508,778,31]];
 
-// Local scenery only. Crossfade each weather front over the last four seconds.
+// Five minutes per weather type, including a 30-second crossfade.
 function weather(t){
- const phase=t%60,front=ease(clamp((phase%20-16)/4));
- const rain=phase<20?front:phase<40?1-front:0;
- const snow=phase<20?0:phase<40?front:1-front;
+ const duration=300,transition=30,phase=Math.floor(t/duration)%3;
+ const front=ease(clamp((t%duration-duration+transition)/transition));
+ const rain=phase===0?front:phase===1?1-front:0;
+ const snow=phase===0?0:phase===1?front:1-front;
  return {rain,snow,sun:1-rain-snow,wind:.55+rain+.25*Math.sin(t*1.7)}
 }
-function outdoors(c,bg,t,{rain,snow,wind}){
+function windowWeather(c,t,{rain,snow},west,east){
+ if(!rain&&!snow)return;
  c.save();c.beginPath();
  for(const [x,w] of panes)c.rect(x,0,w,39);
+ // Both side rooms stretch the same three panes of the original illustration.
+ function sideWindows(offset,width){
+  const scale=width/298;
+  c.rect(offset,0,70*scale,39);
+  c.rect(offset+81*scale,0,107*scale,39);
+  c.rect(offset+201*scale,0,93*scale,39)
+ }
+ for(let x=-west;x<0;x+=wingColumn)sideWindows(x,wingColumn);
+ for(let x=officeWidth;x<east;x+=kitchenWidth)sideWindows(x,kitchenWidth-20);
  c.clip();
- c.fillStyle=`rgba(44,73,101,${rain*.76})`;c.fillRect(0,0,officeWidth,40);
- c.fillStyle=`rgba(153,191,214,${snow*.74})`;c.fillRect(0,0,officeWidth,40);
+ c.fillStyle=`rgba(44,73,101,${rain*.76})`;c.fillRect(-west,0,west+east,40);
+ c.fillStyle=`rgba(153,191,214,${snow*.74})`;c.fillRect(-west,0,west+east,40);
+ // World-space indices keep the drops in place when rooms open or close.
  if(rain){
   c.globalAlpha=rain;c.beginPath();
-  for(let j=0;j<150;j++){
-   const y=(j*37+t*(164+j%5*24))%64-12,x=126+j*277%1300-y*.36;
+  for(let j=Math.floor((-west-24)/9);j*9<east+24;j++){
+   const seed=Math.abs(j),y=(seed*37+t*(164+seed%5*24))%64-12,x=j*9+4*Math.sin(j*71)-y*.36;
    c.moveTo(x,y);c.lineTo(x-5,y+14)
   }
   c.lineWidth=2;c.strokeStyle='#d4efffc9';c.stroke()
  }
  if(snow){
   c.globalAlpha=snow;c.fillStyle='#fff';c.beginPath();
-  for(let j=0;j<122;j++){
-   const x=124+j*277%1300+9*Math.sin(t*1.5+j),y=(j*37+t*(15+j%5*6))%52-6;
-   c.moveTo(x,y);c.arc(x,y,1.7+j%3,0,2*Math.PI)
+  for(let j=Math.floor((-west-14)/11);j*11<east+14;j++){
+   const seed=Math.abs(j),x=j*11+9*Math.sin(t*1.5+j),y=(seed*37+t*(15+seed%5*6))%52-6;
+   c.moveTo(x,y);c.arc(x,y,1.7+seed%3,0,2*Math.PI)
   }
   c.fill()
  }
  c.restore();
+}
+function swayPlants(c,bg,t,{wind}){
  // Move the illustrated crowns around the stems, leaving the pots anchored.
  for(const [x,y,r] of foliage){
   const sway=wind*(.062*Math.sin(t*2+x*.012)+.026*Math.sin(t*3.3+y));
@@ -949,7 +963,6 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  c.save();c.translate(west,0);c.drawImage(bg,0,0,1536,1024);
  if(west)workroom(c,bg,west,wing);
  const sceneryTime=overlay.sceneryTime??time,sky=weather(sceneryTime);
- outdoors(c,bg,sceneryTime,sky);
  const deskRole=(i,owner=main&&i===0)=>owner?'Product owner':overlay.deskLabels?.[i]?.toUpperCase()||tags[i];
  const away=overlay.away||[],actors=new Set(visible);
  const poses=people.map((_,i)=>{
@@ -962,6 +975,8 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  const fullWidth=roomWidth(trips);
  const mini=overlay.scale>0&&overlay.scale<.33;
  for(let offset=officeWidth;offset<fullWidth;offset+=kitchenWidth)kitchen(c,bg,time,offset,fullWidth);
+ windowWeather(c,sceneryTime,sky,west,fullWidth);
+ swayPlants(c,bg,sceneryTime,sky);
  if(overlay.door>0)slidingDoors(c,bg,overlay.door);
  for(const {i,p,exiting} of trips)if(!actors.has(i)&&(!exiting||p.w<1)){poses[i]=p;actors.add(i)}
  const groups=poses.map((p,i)=>(visible.has(i)?notes[i]||[]:[]).map((n,j)=>{
