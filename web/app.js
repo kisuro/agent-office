@@ -726,7 +726,7 @@ async function init(prefer){
 function choose(id,restore){
  clearDetails();failedPoll=false;
  rev++;projectId=id;data=null;demo=playing=false;roleFilter=-1;roster.clear();
- $('session').value='';$('session').replaceChildren(new Option(tr('Все сеансы','All sessions'),''));$('channel').value='';
+ $('session').value='';$('session').replaceChildren(new Option(tr('Все чаты','All chats'),''));$('channel').value='';
  try{localStorage.setItem('ao-'+account.name,id)}catch{}
  $('tabs').replaceChildren(...account.projects.map(p=>button(p.name,()=>choose(p.id),p.id===id?'on':'')));
  $('tabs').querySelector('.on')?.scrollIntoView({block:'nearest',inline:'nearest'});
@@ -1165,78 +1165,112 @@ canvas.onclick=e=>{
  if(i>=0)filterRole(i);else{let j=people.findIndex(([,,,[a,d,w,h]])=>x>a&&x<a+w&&y>d&&y<d+h);if(j===0&&mainOnMap)return notify(tr('Product owner · основной сеанс Codex','Product owner · main Codex session'));if(j>=0)filterRole(j)}
 };
 let ticking=[],clockUpdated=0;
-function sessionOptions(items,rows){
- const groups=new Map(),prefixes=new Map();
- function groupFor(id){
-  if(!groups.has(id)){
-   const prefix=id.slice(0,6);
-   prefixes.set(prefix,(prefixes.get(prefix)||0)+1);
-   groups.set(id,{members:[]})
+// Follow only explicit parent relationships within this project. Keep the
+// original session on every record for history, stops and time accounting.
+function chatRoots(items,rows){
+ const parents=new Map(),roots=new Map();
+ for(const e of [...items,...rows]){
+  if(!e.actor||e.actor===e.session||['report','stream'].includes(e.source))continue;
+  const previous=parents.get(e.actor);
+  parents.set(e.actor,previous&&previous!==e.session?e.actor:e.session)
+ }
+ for(const id of parents.keys()){
+  let key=id;
+  const seen=new Set();
+  while(parents.has(key)&&!seen.has(key)){
+   seen.add(key);
+   key=parents.get(key)
   }
-  return groups.get(id)
+  if(!seen.has(key))roots.set(id,key)
  }
- for(const item of items){
-  const group=groupFor(item.session);
-  if(item.actor)group.members.push(item);
-  else group.main=item
+ return e=>['report','stream'].includes(e.source)?e.session:roots.get(e.session)||e.session
+}
+function sessionOptions(items,rows,chatId=chatRoots(items,rows)){
+ const groups=new Map(),prefixes=new Map();
+ function groupFor(e){
+  const id=chatId(e),prefix=id.slice(0,6);
+  if(!groups.has(id)){
+   prefixes.set(prefix,(prefixes.get(prefix)||0)+1);
+   groups.set(id,{id,stamp:0})
+  }
+  const group=groups.get(id);
+  group.stamp=Math.max(group.stamp,e.stamp||0);
+  return group
  }
- for(const row of rows){
-  const group=groupFor(row.session);
-  group.event ||= row;
-  const turn=group.main?.turn||group.event.turn;
-  if(!turn||row.turn===turn)group.ticket ||= row.ticket
+ for(const e of items){
+  const group=groupFor(e);
+  if(e.session!==group.id)continue;
+  if(!e.actor)group.main=e;
+  else if(e.assignment&&['active','recent'].includes(e.status))group.child ||= e
  }
+ for(const e of rows)groupFor(e).event ||= e;
  const labels=new Map();
- for(const [id,{main,members,event,ticket}] of groups){
-  // Don't borrow an assignment from an earlier turn in the same session.
-  const current=main?members.filter(e=>main.turn&&main.turn===e.turn):members;
-  const live=e=>!['idle','uncertain','systemError'].includes(e.status);
-  const child=current.find(e=>e.assignment||e.step||e.progress);
-  const task=main?.sessionTitle||(main&&live(main)&&(main.step||main.assignment||main.progress))
-   ||child?.assignment||child?.step||child?.progress;
-  const item=main||members[0];
-  let title=task?.replace(/^(?:цель|goal)\s*:\s*/i,'').replace(/\s+/g,' ').trim();
-  if(title?.length>56){
+ for(const [id,{main,child,event,stamp}] of groups){
+  const prefix=id.slice(0,6);
+  const external=['stream','report'].includes(event?.source);
+  const current=main&&['recent','active'].includes(main.status);
+  const assignment=child&&(!main||current&&main.turn&&main.turn===child.turn)?child.assignment:'';
+  const task=main?.sessionTitle||(current&&(main.step||main.progress))||assignment||'';
+  let title=task.replace(/^(?:цель|goal)\s*:\s*/i,'').replace(/\s+/g,' ').trim();
+  if(title.length>56){
    const space=title.lastIndexOf(' ',55);
    title=title.slice(0,space>30?space:55)+'…'
   }
-  if(!title&&item&&!live(item))title=describeStatus(memberStatus(item));
-  if(!title)title=item?(en?actionEN:actions)[item.action]||describeStatus(memberStatus(item))
-   :[event.source==='stream'?'CLI':roles[event.role],descriptions[event.event],roles[event.target]].filter(Boolean).join(' · ');
-  const prefix=id.slice(0,6);
-  const issue=main?.ticket||current.find(e=>e.ticket)?.ticket||ticket;
-  labels.set(id,[prefixes.get(prefix)>1?id:prefix,issue,title].filter(Boolean).join(' · '))
+  if(external)title=[event.source==='stream'?'CLI':roles[event.role],descriptions[event.event],roles[event.target]].filter(Boolean).join(' · ');
+  if(!title){
+   const time=stamp&&new Date(stamp*1000).toLocaleString(en?'en-GB':'ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+   title=tr('Без названия','Untitled')+(time?' · '+time:'')
+  }
+  const ticket=main?.ticket||(!main||event?.turn===main.turn?event?.ticket:'');
+  labels.set(id,[prefixes.get(prefix)>1?id:prefix,ticket,title].filter(Boolean).join(' · '))
  }
  return labels
 }
-function updateSessions(items,rows){
+function updateSessions(state,rows,chatId){
  const select=$('session'),selected=select.value;
- const labels=sessionOptions(items,rows);
- // A missing snapshot must not silently switch the dashboard to all sessions.
+ const labels=sessionOptions(state.sessionRows,rows,chatId);
  if(selected&&!labels.has(selected))labels.set(selected,selected.slice(0,6)+' · '+tr('Нет данных','No data'));
- const choices=[['',tr('Все сеансы','All sessions')],...labels];
- if(select.options.length!==choices.length||choices.some(([id,label],i)=>
-   select.options[i].value!==id||select.options[i].textContent!==label)){
-  select.replaceChildren(...choices.map(([id,label])=>new Option(label,id)));
+ const live=new Set(state.active.map(chatId));
+ const other=new Set(rows.filter(e=>['stream','report'].includes(e.source)).map(chatId));
+ const groups=[tr('С активностью','With activity'),tr('Другие чаты','Other chats'),tr('CLI и отчёты','CLI and reports')];
+ const choices=[['',tr('Все чаты','All chats'),'']];
+ for(const [index,group] of groups.entries()){
+  for(const [id,label] of labels){
+   if((other.has(id)?2:live.has(id)?0:1)===index)choices.push([id,label,group])
+  }
+ }
+ if(select.options.length!==choices.length||choices.some(([id,label,group],i)=>{
+  const opt=select.options[i];
+  return opt.value!==id||opt.textContent!==label||(opt.parentElement?.label||'')!==group
+ })){
+  const nodes=[new Option(choices[0][1],'')];
+  for(const [id,label,group] of choices.slice(1)){
+   if(nodes.at(-1).label!==group){
+    const block=el('optgroup');block.label=group;nodes.push(block)
+   }
+   nodes.at(-1).append(new Option(label,id))
+  }
+  select.replaceChildren(...nodes);
   select.value=selected
  }
  select.title=labels.get(selected)||'';
  return labels
 }
-function showWorkTimes(people,sessions){
+function showWorkTimes(people,sessions,chatId=e=>e.session){
  times=new Map(people.map(e=>[demo?e.actor:memberKey(e),e]));
  const groups=new Map(),list=$('workList');
  ticking=[];
  for(const e of people){
-  if(!groups.has(e.session))groups.set(e.session,[]);
-  groups.get(e.session).push(e)
+  const id=chatId(e);
+  if(!groups.has(id))groups.set(id,[]);
+  groups.get(id).push(e)
  }
- $('workScope').textContent=demo?tr('Симуляция','Simulation'):tr('За сеанс','Per session');
+ $('workScope').textContent=demo?tr('Симуляция','Simulation'):tr('По чатам','By chat');
  const out=[];
  for(const id of (demo?groups:sessions).keys()){
   const group=groups.get(id);
   if(!group)continue;
-  if(!demo)out.push(el('div',tr('Сеанс ','Session ')+(sessions.get(id)||id.slice(0,6)),'workSession'));
+  if(!demo)out.push(el('div',tr('Чат ','Chat ')+(sessions.get(id)||id.slice(0,6)),'workSession'));
   const max=Math.max(1,...group.map(e=>e.seconds));
   group.sort((a,b)=>a.role-b.role||identity(a).localeCompare(identity(b)));
   for(const e of group){
@@ -1308,7 +1342,7 @@ function entry(e){
  top.append(name,time);row.append(top,el('div',[sources[e.source],e.ticket||e.session.slice(0,6),date.toLocaleDateString((en?'en-GB':'ru-RU'),{day:'2-digit',month:'2-digit'}),e.event].join(' · '),'meta'));
  return row
 }
-function showSessions(state,online){
+function showSessions(state,online,chatId){
  const wrap=$('sessions');
  wrap.hidden=!state.sessionRows.length;
  if(wrap.hidden){wrap.replaceChildren();return}
@@ -1317,16 +1351,16 @@ function showSessions(state,online){
  const out=[title],members=new Map(state.sessionRows.map(e=>[e.actor||e.session,e]));
  for(const e of state.sessionRows){
    if(roleFilter>=0&&roleFilter!==e.role)continue;
-   const node=button('',()=>{$('session').value=$('session').value===e.session?'':e.session;$('session').onchange()},'liveItem');
-   const selected=$('session').value===e.session;
+   const root=chatId(e),selected=$('session').value===root;
+   const node=button('',()=>{$('session').value=selected?'':root;$('session').onchange()},'liveItem');
    node.ariaPressed=String(selected);
    node.dataset.focus='session:'+memberKey(e);
-   node.title=selected?tr('Показать все сеансы','Show all sessions'):tr('Показать только сеанс ','Show only session ')+e.session.slice(0,6);
+   node.title=selected?tr('Показать все чаты','Show all chats'):tr('Показать только чат ','Show only chat ')+root.slice(0,6);
    const group=state.overlay.notes[e.role<0&&!e.actor?0:e.role];
    const index=group?.findIndex(n=>n.session===e.session&&n.id===identity(e));
    const name=memberName(e)+(group?.length>1&&index>=0?' №'+(index+1):'')+' · '+nickname(e);
    const live=online&&state.current.includes(e);
-   const id=e.ticket||e.session.slice(0,6);
+   const id=e.ticket||root.slice(0,6);
    const kind=memberStatus(e);
    const flag=el('span',online?describeStatus(kind):tr('Нет связи','Offline'),!online?'hint':kind==='systemError'?'danger':live?(kind==='active'?'running':'recent'):'hint');
    const first=el('div',null,'row'),label=el('b');
@@ -1370,7 +1404,7 @@ if(document.documentElement){
 function showOverview(state,online){
  const wrap=$('overview'),out=[],counts=new Map();
  const scope=[$('channel').value&&$('channel').selectedOptions?.[0]?.textContent,
-  $('session').value&&tr('Сеанс ','Session ')+$('session').value.slice(0,6)].filter(Boolean);
+  $('session').value&&tr('Чат ','Chat ')+$('session').value.slice(0,6)].filter(Boolean);
  if(scope.length)out.push(el('span',scope.join(' · '),'scope'));
  for(const e of [...state.sessionRows,...state.active.filter(e=>e.source==='mac')]){
   const kind=memberStatus(e);
@@ -1397,7 +1431,7 @@ function showOverview(state,online){
 function showFilters(){
  const channel=$('channel'),session=$('session');
  const labels=[channel.value&&channel.selectedOptions?.[0]?.textContent,
-  session.value&&tr('Сеанс ','Session ')+session.value.slice(0,6),
+  session.value&&tr('Чат ','Chat ')+session.value.slice(0,6),
   roleFilter>=0&&tr('Журнал · ','Log · ')+roles[roleFilter]].filter(Boolean);
  $('filterScope').hidden=demo||!labels.length;
  $('filterLabel').textContent=labels.join(' · ')
@@ -1445,9 +1479,10 @@ function renderBoard(){
  // Resolve stop hooks and stale signals before filtering their source out.
  if(!online)roster.clear();
  const projectState=derive(data?.rows||[],data?.now,online,snap?.items||[],snap?.links||[],roster);
- const sessions=updateSessions(projectState.sessionRows,data?.rows||[]);
+ const chatId=chatRoots(projectState.sessionRows,data?.rows||[]);
+ const sessions=updateSessions(projectState,data?.rows||[],chatId);
  const selected=$('session').value,channel=$('channel').value;
- const matchesSession=e=>!selected||e.session===selected;
+ const matchesSession=e=>!selected||chatId(e)===selected;
  const items=projectState.sessionRows.filter(matchesSession);
  const events=(data?.rows||[]).filter(matchesSession);
  if(snap?.hooks==='mixed'||snap?.hooks==='missing'){
@@ -1463,10 +1498,10 @@ function renderBoard(){
   &&!isOfficeMismatch(project(),data?.folder)&&data?.folder?.exists!==false;
  showFilters();
  sessionState=new Map(state.sessionRows.map(e=>[memberKey(e),e]));
- showWorkTimes(workTimes(state,rows,data?.now,online,hookEvidence),sessions);
+ showWorkTimes(workTimes(state,rows,data?.now,online,hookEvidence),sessions,chatId);
  showOverview(state,online);
  rememberPairs(state.overlay.arrows);
- showSessions(state,online);
+ showSessions(state,online,chatId);
  refreshChat();
  refreshAgent(state);
  const {visible,counts,parallel,meeting,latest,active}=state;
@@ -1534,8 +1569,8 @@ function renderBoard(){
  const wrong=isOfficeMismatch(project(),data?.folder);
  const missing=data?.folder&&!data.folder.exists;
  if(online&&selected&&!state.sessionRows.length&&!rows.length){
-   headline=tr('Нет событий в этом сеансе','No events in this session');
-   hint=channel?tr('Попробуйте выбрать «Все источники».','Try selecting All sources.'):tr('Выберите другой сеанс или дождитесь новых событий.','Choose another session or wait for new events.')
+   headline=tr('Нет событий в этом чате','No events in this chat');
+   hint=channel?tr('Попробуйте выбрать «Все источники».','Try selecting All sources.'):tr('Выберите другой чат или дождитесь новых событий.','Choose another chat or wait for new events.')
  }else if(online&&!$('filterScope').hidden&&!shown.length&&!state.sessionRows.some(e=>roleFilter<0||roleFilter===e.role)){
    headline=tr('Совпадений нет','No matches');
    hint=tr('Измените фильтры журнала.','Change the log filters.')
@@ -1551,7 +1586,7 @@ function renderBoard(){
  if(!projectId)box.append(el('br'),button(tr('Подключить первый проект','Connect first project'),()=>$('add').onclick(),'primary'));
  if(projectId&&data&&!data.paired)box.append(el('br'),button(account.local?tr('Выбрать папку','Choose folder'):tr('Подключение','Connection'),manage));
  Array.from(box.querySelectorAll?.('button')||[]).forEach((b,i)=>b.dataset.focus='context:'+i);
- log.replaceChildren(...shown.slice(0,100).map(entry));if(shown.length>100)log.append(el('p',tr('Показаны 100 последних событий. Выберите сеанс для уточнения.','Showing the latest 100 events. Choose a session to narrow the results.')));
+ log.replaceChildren(...shown.slice(0,100).map(entry));if(shown.length>100)log.append(el('p',tr('Показаны 100 последних событий. Выберите чат для уточнения.','Showing the latest 100 events. Choose a chat to narrow the results.')));
 }
 async function poll(){
  if(!projectId||demo||pending||!account?.name)return;

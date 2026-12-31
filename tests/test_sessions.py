@@ -295,17 +295,17 @@ class Files(unittest.TestCase):
             self.assertFalse(scan())
             self.assertNotIn('заказе',str(self.watch.cache))
 
-    def test_completed_session_title(self):
+    def test_chat_titles_across_turns_and_index_renames(self):
         main=self.write()
         key=sessions.observe.anon('parent')
         def scan():
-            snapshot=self.watch.scan(self.roots)['Catalog']
+            snapshot=self.watch.scan(self.roots)
             self.assertNotRegex(str(snapshot),'sessionTitle|Поиск|secret')
-            return self.watch.titles['Catalog'].get(key)
+            return sessions.chat_titles(self.home,snapshot,self.watch.operations).get('Catalog',{}).get(key)
         self.append(main,'user_message',message='secret')
         self.append(main,'agent_message',phase='commentary',message='Цель: Поиск по каталогу.')
         self.append(main,'agent_message',phase='commentary',message='Проверяю изменения.')
-        self.assertIsNone(scan())
+        self.assertEqual(scan()[2],'Поиск по каталогу')
         self.append(main,'task_complete')
         self.assertEqual(scan()[2],'Поиск по каталогу')
         self.watch=sessions.Scanner(self.home)
@@ -316,7 +316,23 @@ class Files(unittest.TestCase):
         self.append(main,'agent_message',phase='commentary',message='Проверяю пароль secret')
         self.append(main,'agent_message',phase='final_answer',message='secret')
         self.append(main,'task_complete')
-        self.assertIsNone(scan())
+        self.assertEqual(scan()[2],'Поиск по каталогу')
+        index=self.home/'session_index.jsonl'
+        def rename(thread,title):
+            with index.open('a',encoding='utf-8') as f:
+                f.write(json.dumps(dict(id=thread,thread_name=title))+'\n')
+        rename('parent','Первый чат')
+        rename('outside','Другой проект')
+        self.assertEqual(scan()[2],'Первый чат')
+        rename('parent','Поиск товаров')
+        self.assertEqual(scan()[2],'Поиск товаров')
+        with index.open('ab') as f:f.write(b'bad json\n')
+        self.assertEqual(sessions.chat_names(self.home,{key}),{key:'Поиск товаров'})
+        rename('parent','password=secret')
+        self.assertFalse(sessions.chat_names(self.home,{key})[key])
+        self.assertEqual(scan()[2],'Поиск по каталогу')
+        with patch.dict(os.environ,OFFICE_PLAN_TITLES='0'):
+            self.assertIsNone(scan())
 
     def test_plan_and_wait_lifecycle(self):
         p=self.write()
@@ -874,6 +890,8 @@ class Files(unittest.TestCase):
         self.append(review,'agent_message',phase='commentary',message='Проверяю правки в списке.')
         self.response(qa,'function_call',name='update_plan',arguments='{"plan":[{"step":"Verify the product","status":"in_progress"}]}')
         parent=self.write()
+        index=self.home/'session_index.jsonl'
+        index.write_text(json.dumps(dict(id='parent',thread_name='Товары в каталоге'))+'\n')
         self.append(parent,'collab_agent_spawn_end',new_thread_id='R',prompt='Проверь меню товара.')
         self.append(qa,'collab_agent_interaction_end',sender_thread_id='A',receiver_thread_id='R',prompt='Сверь панель инструментов.')
         self.write('writer','pipeline_writer',1)
@@ -944,6 +962,7 @@ class Files(unittest.TestCase):
                 self.fail('missing live activity '+str(r))
             wait(left,{-1,5,6});wait(right,{2});wait(portal,{4})
             result=c.get(left).json()['snapshot']
+            self.assertEqual(next(x for x in result['items'] if not x['actor'])['sessionTitle'],'Товары в каталоге')
             self.assertEqual(result['links'][0]['kind'],'send')
             self.assertEqual(next(x for x in result['items'] if x['role']==6)['step'],'Verify the product')
             review_item=next(x for x in result['items'] if x['role']==5)
@@ -972,7 +991,7 @@ class Files(unittest.TestCase):
             self.assertEqual(c.get(right+suffix).json()['rows'],[])
             self.assertNotIn('operations',str(result))
             self.assertNotRegex(c.get(left,headers={'X-Forwarded-For':'127.0.0.1'}).text,
-                                'Verify the product|List.tsx|assignment|меню товара|Проверяю правки|progress|activity|dispatch|Сверь')
+                                'Verify the product|List.tsx|assignment|меню товара|Проверяю правки|progress|activity|dispatch|Сверь|sessionTitle|Товары в каталоге')
             with closing(sqlite3.connect(self.root/'.local/share/agent-office-server/office.db')) as db:
                 self.assertNotRegex(str(db.execute('SELECT payload FROM snapshots').fetchall()),'Verify the product|List.tsx|assignment|меню товара|progress|activity')
             stop(running[-1])
@@ -990,7 +1009,7 @@ class Files(unittest.TestCase):
             self.append(parent,'agent_message',phase='commentary',message='Цель: Поиск по каталогу.')
             self.append(parent,'task_complete')
             finished=next(x for x in wait(left,{5}) if not x['actor'])
-            self.assertEqual(finished['sessionTitle'],'Поиск по каталогу')
+            self.assertEqual(finished['sessionTitle'],'Товары в каталоге')
             self.assertNotIn('sessionTitle',c.get(left,headers={'X-Forwarded-For':'127.0.0.1'}).text)
             with closing(sqlite3.connect(self.root/'.local/share/agent-office-server/office.db')) as db:
                 self.assertNotIn('sessionTitle',str(db.execute('SELECT payload FROM snapshots').fetchall()))
@@ -1014,7 +1033,7 @@ class Files(unittest.TestCase):
                 snap=json.loads(json.dumps(result))
                 self.assertEqual(c.post('/ingest',headers=auth,json={'rows':[],'snapshot':snap}).status_code,422)
                 for member in snap['items']:
-                    for field in ('step','activity','progress','progressAt','previous','assignment','dispatch'):member.pop(field,None)
+                    for field in ('step','activity','progress','progressAt','previous','assignment','dispatch','sessionTitle'):member.pop(field,None)
                 snap['links'][0]['receiver']='0'*16
                 self.assertEqual(c.post('/ingest',headers=auth,json={'rows':[],'snapshot':snap}).status_code,400)
                 self.assertEqual(c.post('/device/link',headers={'Authorization':'Bearer '+mac},json={'pid':me['projects'][0]['id']}).status_code,409)

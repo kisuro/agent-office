@@ -3,8 +3,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const web=__dirname+'/../web/';
 class Element{
  constructor(tag){this.tag=tag;this.children=[];this.value='';this.dataset={};this.style={};this.classList={contains:()=>false,toggle(){}}}
- get options(){return this.children}
- append(...nodes){this.children.push(...nodes)}
+ get options(){return this.children.flatMap(n=>n.tag==='optgroup'?n.children:[n])}
+ append(...nodes){if(this.tag==='optgroup')for(const node of nodes)node.parentElement=this;this.children.push(...nodes)}
  replaceChildren(...nodes){this.children=nodes}
  getContext(){return {}}
  querySelector(){return null}
@@ -65,10 +65,10 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.equal(nodes.summary.textContent,ctx.nickname({session:'PS'})+' (Product owner) → '+alias('C')+' (Developer)');
  assert.equal(card(2).children[0].children[0].children[1],'Developer №4 · '+alias('D'));
  assert.equal(nodes.roster.children[4].children.length,5);
- assert.equal(nodes.workScope.textContent,'За сеанс');
+ assert.equal(nodes.workScope.textContent,'По чатам');
  nodes.session.value='PS';nodes.session.onchange();
  assert.equal(nodes.workList.children.length,6);
- assert.equal(nodes.workList.children[0].textContent,'Сеанс PS · Ожидание агентов');
+ assert.match(nodes.workList.children[0].textContent,/^Чат PS · Без названия/);
  assert.equal(nodes.workList.children[2].children[0].children[1].textContent,alias('A'));
  assert.equal(nodes.workList.children[2].children[2].textContent,'—');
  nodes.session.value='';nodes.session.onchange();
@@ -178,13 +178,17 @@ const flush=()=>new Promise(r=>setImmediate(r));
     {...data.snapshot.items[0],session:'active12',turn:'T',step:'Добавить фильтр цены',ticket:'SHOP-4'}
    ],links:[{sender:'active12',receiver:'D',stamp:101,kind:'send'}]},
    rows:[{...data.rows[0],session:'idle1234',actor:'',role:-1,event:'Stop'},...data.rows]};render()`,ctx);
- assert.deepEqual(labels(),['Все сеансы','idle12 · Поиск по каталогу','active · SHOP-4 · Добавить фильтр цены','S · Reviewer · Старт']);
+ assert.equal(labels()[0],'Все чаты');
+ assert.equal(labels()[1],'active · SHOP-4 · Добавить фильтр цены');
+ assert.equal(labels()[3],'idle12 · Поиск по каталогу');
+ assert.equal(nodes.session.options[1].parentElement.label,'С активностью');
+ assert.equal(nodes.session.options[3].parentElement.label,'Другие чаты');
  const samePrefix=ctx.sessionOptions([
   {session:'abcdef01',turn:'new',action:'plan'},
   {session:'abcdef01',turn:'old',actor:'R',assignment:'Старая задача'},
-  {session:'abcdef02',turn:'other',progress:'Цель: Проверить поиск'}
+  {session:'abcdef02',turn:'other',status:'recent',progress:'Цель: Проверить поиск'}
  ],[{session:'abcdef01',turn:'old',ticket:'OLD-1'}]);
- assert.equal(samePrefix.get('abcdef01'),'abcdef01 · План');
+ assert.equal(samePrefix.get('abcdef01'),'abcdef01 · Без названия');
  assert.equal(samePrefix.get('abcdef02'),'abcdef02 · Проверить поиск');
  assert.equal(nodes.pairs.hidden,false);
  await card(1).onclick();
@@ -207,8 +211,8 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.equal(nodes.workList.children.length,3);
  assert.equal(nodes.events.children.length,0);
  nodes.language.onclick();
- assert.equal(labels()[0],'All sessions');
- assert.match(labels()[2],/Добавить фильтр цены/);
+ assert.equal(labels()[0],'All chats');
+ assert.match(labels()[1],/Добавить фильтр цены/);
  assert.equal(nodes.session.value,'active12');
  vm.runInContext('data={...data,snapshot:null};render()',ctx);
  assert.equal(nodes.session.value,'active12');
@@ -221,6 +225,44 @@ const flush=()=>new Promise(r=>setImmediate(r));
  const report={session:'A',source:'report',role:5,ticket:'SHOP-1',event:'start',target:-1,stamp:101};
  assert.equal(ctx.activityRows({note:report,i:5,localRows:[]},{now:102,rows:[report,{...report,session:'B'}]}).length,1);
  console.log('Session titles, scoped activity, source changes and snapshot gaps passed');
+ // Two simultaneous chats with the same role, a nested agent and multiple turns.
+ vm.runInContext(`{
+   const root={source:'log',status:'recent',action:'plan',role:-1,stamp:101,actor:'',turn:'T'};
+   const hook={source:'mac',role:-1,stamp:100,actor:'',event:'UserPromptSubmit',target:-1};
+   data={...beforeSelection,rows:[
+    {...hook,session:'Alpha',turn:'T'},{...hook,session:'Beta',turn:'T'},
+    {...hook,session:'Alpha',turn:'first',stamp:90}
+   ],snapshot:{logs:true,items:[
+    {...root,session:'Alpha',sessionTitle:'Поиск товаров'},
+    {...root,session:'Alpha',actor:'A',role:4},
+    {...root,session:'A',actor:'nested',role:6},
+    {...root,session:'Beta',sessionTitle:'Корзина'},
+    {...root,session:'Beta',actor:'B',role:4}
+   ],links:[{sender:'Alpha',receiver:'A',stamp:101,kind:'send'},
+            {sender:'Beta',receiver:'B',stamp:101,kind:'send'}]}};
+   render()
+ }`,ctx);
+ assert.deepEqual(labels(),['Все чаты','Alpha · Поиск товаров','Beta · Корзина']);
+ await card(3).onclick();
+ assert.equal(nodes.session.value,'Alpha');
+ assert.equal(nodes.sessions.children.length,4);
+ assert.equal(nodes.workList.children.length,4);
+ assert.equal(nodes.events.children.length,2);
+ assert.equal(nodes.pairs.children.length,1);
+ assert.match(read(nodes.overview),/Недавний сигнал · 3/);
+ assert.doesNotMatch(read(nodes.workList)+read(nodes.events),/Beta|Корзина/);
+ vm.runInContext("Object.assign(data.snapshot.items[0],{turn:'next',step:'Изменить стили'});render()",ctx);
+ assert.equal(nodes.session.value,'Alpha');
+ assert.equal(labels()[1],'Alpha · Поиск товаров');
+ nodes.session.value='Beta';nodes.session.onchange();
+ assert.equal(nodes.sessions.children.length,3);
+ assert.equal(nodes.workList.children.length,3);
+ assert.equal(nodes.events.children.length,1);
+ assert.match(read(nodes.overview),/Недавний сигнал · 2/);
+ assert.doesNotMatch(read(nodes.workList)+read(nodes.events),/Alpha|Поиск товаров/);
+ nodes.clearFilters.onclick();
+ vm.runInContext('data=beforeSelection;render()',ctx);
+ console.log('Parallel Codex chats, nested agents and multi-turn continuity passed');
  nodes.channel.value='report';ctx.render();
  assert.doesNotMatch(nodes.summary.textContent,/свет выключен/);
  nodes.channel.value='';
@@ -311,6 +353,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
  scoped.rows=[{...event,stamp:115,event:'SubagentStop'}];
  await ctx.poll();
  assert.match(read(card(1)),/Остановлено/);
+ assert.doesNotMatch(labels().join(' '),/Checking cart|Шаг завершён/);
  nodes.channel.value='sessions';nodes.channel.onchange();
  scoped.now+=4;await ctx.poll();
  assert.match(read(nodes.sessions.children[1]),/Остановлено.*00:00:52/);

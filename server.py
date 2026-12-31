@@ -585,7 +585,7 @@ def feed(r:Request,pid:str):
                         if (saved and saved[:2]==(item['turn'],item['stamp'])
                                 and item['status'] in ('active','recent')):
                             item.update(saved[2])
-                        if not item['actor'] and item['status']=='idle':
+                        if not item['actor']:
                             title=titles.get(item['session'])
                             if title and title[:2]==(item['turn'],item['stamp']):
                                 item['sessionTitle']=title[2]

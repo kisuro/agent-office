@@ -39,12 +39,12 @@ body.sim .team .hint{display:none}
 #workHint{font-size:13px}
 i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;flex-shrink:0}
 #filters{margin:18px 0 12px;gap:6px}select{font-size:13px;min-width:0;flex:1;padding:8px}
-#sessionFilter{position:relative;display:flex;align-items:center;gap:12px;min-width:340px;flex:1 1 420px;max-width:620px;margin:0 12px}
+#sessionFilter{position:relative;display:flex;align-items:center;gap:12px;min-width:368px;flex:1 1 420px;max-width:620px;margin:0 12px}
 #sessionFilter::after{content:"";position:absolute;right:16px;bottom:20px;width:6px;height:6px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);pointer-events:none}
 #session{appearance:none;height:44px;padding:8px 36px 8px 12px;font-size:14px;font-weight:400;text-overflow:ellipsis;cursor:pointer}
 #session:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .heading .buttons{flex-shrink:0}
-@media(max-width:900px){
+@media(max-width:1050px){
  .heading{flex-wrap:wrap}
  #sessionFilter{order:3;flex-basis:100%;min-width:0;max-width:none;margin:4px 0 0}
 }

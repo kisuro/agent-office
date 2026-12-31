@@ -520,15 +520,47 @@ def public(s,status,source):
     return dict(record,status=status,source=source)
 
 
-def completed_title(state,now):
-    """Use only the main thread's public commentary from the last completed turn."""
-    turn=state.get('own_turn')
-    if state['actor'] or state['phase']!='idle' or not turn:return ''
-    for key,row in state.get('operations',[]):
-        if (row['kind']=='commentary' and key[1]==turn
-                and state['began']<=row['stamp']<=state['stamp'] and 0<=now-row['stamp']<HISTORY):
-            return task_details.progress_line(row['label'])
-    return ''
+def chat_names(home,wanted):
+    """Read only explicit Codex thread names for known local chats, never previews."""
+    if not wanted or os.getenv('OFFICE_PLAN_TITLES')=='0':return {}
+    path=home/'session_index.jsonl'
+    try:
+        if path.is_symlink() or not path.is_file():return {}
+        with path.open('rb') as f:
+            start=max(0,f.seek(0,2)-MAX_FILE)
+            f.seek(start)
+            lines=f.read(MAX_FILE).split(b'\n')
+    except OSError:return {}
+    # The index is append-only. A hidden or cleared rename supersedes older names.
+    names={}
+    for line in reversed(lines[1 if start else 0:-1]):
+        if not line or len(line)>16384:continue
+        try:
+            row=obj(json.loads(line))
+            key=observe.anon(row.get('id'))
+        except (ValueError,TypeError,RecursionError):continue
+        if key in wanted and key not in names:
+            names[key]=task_details.title(row.get('thread_name'))
+            if len(names)==len(wanted):break
+    return names
+
+
+def chat_titles(home,snapshots,histories):
+    """Local only. A title belongs to a chat across turns, never to its child agents."""
+    if os.getenv('OFFICE_PLAN_TITLES')=='0':return {}
+    roots={p:[e for e in snapshots[p]['items'] if not e['actor']] for p in histories}
+    names=chat_names(home,{e['session'] for items in roots.values() for e in items})
+    titles={p:{} for p in roots}
+    for pid,items in roots.items():
+        for item in items:
+            key=item['session']
+            title=names.get(key)
+            if not title:
+                rows=histories[pid].get((key,key),[])
+                first=next((r for r in reversed(rows) if r['kind']=='commentary' and r['stamp']<=item['stamp']),None)
+                if first:title=task_details.progress_line(first['label'])
+            if title:titles[pid][key]=(item['turn'],item['stamp'],title)
+    return titles
 
 
 def local_messages(group,histories,details,resolve,now):
@@ -579,7 +611,6 @@ class Scanner:
         self.rpc_due=0
         self.connected=False
         self.details={}
-        self.titles={}
         self.operations={}
 
     def scan(self,roots,now=None):
@@ -601,7 +632,6 @@ class Scanner:
         started={}
         turns={}
         self.details={pid:{} for pid in roots}
-        self.titles={pid:{} for pid in roots}
         self.operations={pid:{} for pid in roots}
         for path in self.paths:
             try:
@@ -631,10 +661,7 @@ class Scanner:
                 assignments[s['pid'],key]=s.get('assigned',{})
                 if s.get('waiting_for'):record['waiting_for']=s['waiting_for']
                 self.details[s['pid']].pop(key,None)
-                self.titles[s['pid']].pop(key,None)
                 if os.getenv('OFFICE_PLAN_TITLES')!='0':
-                    if title:=completed_title(s,now):
-                        self.titles[s['pid']][key]=(s['turn'],s['stamp'],title)
                     self.operations[s['pid']][s['session'],key]=[
                         row for _,row in reversed(s.get('operations',[])) if -30<=now-row['stamp']<HISTORY]
                 if status=='recent' and os.getenv('OFFICE_PLAN_TITLES')!='0':
