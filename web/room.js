@@ -78,7 +78,7 @@ function pose(i,which,t,place=parties[which][i],origin=people[i]){
  angle+=s*delta;
  return {x:ax,y:ay,angle,leg:Math.sin(dist/58*Math.PI)*(1-s),w,s,u}
 }
-function setFont(c,size,bold=true){c.font=(bold?'700 ':'400 ')+size+'px '+(typeof window==='undefined'?(bold?'OfficeBold':'OfficeRegular'):'Inter,Arial,sans-serif')}
+function setFont(c,size,bold=true){c.font=(bold?'700 ':'400 ')+size+'px '+(typeof window==='undefined'?(bold?'OfficeBold':'OfficeRegular'):'system-ui,"Segoe UI",sans-serif')}
 function rect(c,x,y,w,h,r,col,stroke){
  c.beginPath();c.roundRect(x,y,w,h,r);c.fillStyle=col;c.fill();if(stroke){c.lineWidth=1.5;c.strokeStyle=stroke;c.stroke()}
 }
@@ -124,17 +124,17 @@ function badge(c,i,p,small=false,placed=[],main=false,count=0){
  if(lower)dx+=Math.sin(Math.PI*p.s)*(p.x>770?140:-140);
  dx+=(p.x<770?-24:24)*p.s
  }
- let size=small?30:20;
+ let size=small?34:21;
  if(small&&i===0&&p.w===0)dy+=3;
 
- setFont(c,size);let tw=c.measureText(name).width+57,h=small?46:34;
+ setFont(c,size);let tw=c.measureText(name).width+57,h=small?50:34;
  for(const [x,y,width,height] of placed){
    let gap=(width+tw)/2+7;
    if(Math.abs(y-dy)<(height+h)/2+4 && Math.abs(dx-x)<gap)dx=x+(dx>x?gap:-gap)
  }
  dx=Math.min(1530-tw/2,Math.max(6+tw/2,dx));
  c.save();c.translate(dx,dy);c.shadowBlur=7;c.shadowOffsetY=3;c.shadowColor='#29170966';
- rect(c,-tw/2,-h/2,tw,h,h/2,'#191718f5','#ffffffbb');c.shadowColor='transparent';
+ rect(c,-tw/2,-h/2,tw,h,11,'#172d2bf5','#ffffffaa');c.shadowColor='transparent';
  orb(c,-tw/2+21,0,small?8:6.5,col);
  c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';c.fillText(name,10,1);c.restore();
  return [dx,dy,tw,h]
@@ -447,18 +447,18 @@ function transfer(c,p,q,edge,t,small,blocks){
   const v=curve(u),prev=curve(u-.01);
   c.save();c.translate(v.x,v.y);c.rotate(Math.atan2(v.y-prev.y,v.x-prev.x));
   c.beginPath();c.moveTo(size*.5,0);c.lineTo(-size*.62,-size*.57);c.lineTo(-size*.36,0);c.lineTo(-size*.62,size*.57);c.closePath();
-  c.lineWidth=small?5:3.5;c.strokeStyle='#282123';c.stroke();c.fillStyle=color;c.fill();c.restore()
+  c.lineWidth=small?5:3.5;c.strokeStyle='#13211f';c.stroke();c.fillStyle=color;c.fill();c.restore()
  }
- const phase=(t*.69+.32)%1,w=small?8:5;
- stroke(0,1,w+5,'#271d1bd9');stroke(0,1,w,col);
+ const phase=(t*.65+.32)%1,w=small?9:5;
+ stroke(0,1,w+4,'#102321e6');stroke(0,1,w,col);
  const from=curve(0);
- orb(c,from.x,from.y,w+4,'#271d1b');orb(c,from.x,from.y,w+1,col);
- stroke(Math.max(0,phase-.14),phase,w*.67,'#fffdf6');
- if(phase>.03&&phase<.92){
+ orb(c,from.x,from.y,w+4,'#102321');orb(c,from.x,from.y,w+1,col);
+ if(t&&phase>.04&&phase<.94){
   const dot=curve(phase);
-  c.shadowBlur=15;c.shadowColor=col;orb(c,dot.x,dot.y,w+3,'#fffdf6');c.shadowBlur=0
+  const radius=(w+2)*clamp(Math.min(phase-.04,.94-phase)*12);
+  orb(c,dot.x,dot.y,radius,'#fffefa')
  }
- pointer(1,small?29:22,col);c.restore()
+ pointer(1,small?33:23,col);c.restore()
  return Array.from({length:33},(_,i)=>curve(i/32))
 }
 
@@ -469,7 +469,7 @@ function balloon(c,i,p,list,small,main,count,t,placed,number=0){
  const title=(i===0&&main?'Product owner':tags[i])+suffix+(n.nickname?' · '+n.nickname:'')+(origin?' · '+origin:'');
  const bottom=p.y-(p.w?41:46)-(z?28:0);
  const high=i===0&&bottom<145&&!z;
- const head=small?(high?22:24):18,margin=small?19:16,top=small?(high?35:42):32;
+ const head=small?(high?26:29):22,margin=small?17:15,top=small?(high?37:42):34;
  // Use the gap between the two neighbouring desks for a third line of
  // context above the owner. Never expand into an occupied caption.
  let limit=small?422:374;
@@ -484,9 +484,9 @@ function balloon(c,i,p,list,small,main,count,t,placed,number=0){
  const width=s=>c.measureText(s).width;
  // Show the entire condition whenever there is room. At the top desks
  // allow less height so a long goal won't cover the agent's head.
- let font=small?32:22,lines,line;
+ let font=small?31:24,lines,line;
  for(;;font--){
-  setFont(c,font);
+  setFont(c,font,false);
   lines=[''];line=font+(high?2:4);
   const maxLines=Math.max(2,Math.min(5,Math.floor((bottom-top-(high?15:30))/line)));
   let clipped=false;
@@ -508,31 +508,25 @@ function balloon(c,i,p,list,small,main,count,t,placed,number=0){
  }
  const bodyWidth=Math.max(...lines.map(width));
  setFont(c,head);
- const zz=small?97:70,w=Math.ceil(Math.max(bodyWidth,Math.min(limit,width(title)+26+(z?zz:0)))+2*margin);
+ const zz=small?96:74,w=Math.ceil(Math.max(bodyWidth,Math.min(limit,width(title)+26+(z?zz:0)))+2*margin);
  const h=top+line*lines.length+(high?10:small?13:12);
  // Bottom-row captions would otherwise cover the people in the top chairs.
- const below=p.guest&&p.s>.5&&p.y>510;
- let x=p.x+(p.x<770?-1:1)*p.s*w*.38,y=below?p.y+54+h/2:bottom-h/2-9;
- const fit=v=>Math.min(1525-w/2,Math.max(11+w/2,v));
- x=fit(x);y=Math.max(h/2+7,y);
- for(const [a,b,bw,bh] of placed){
-  const gap=(bw+w)/2+8;
-  if(Math.abs(y-b)<(bh+h)/2+6&&Math.abs(x-a)<gap){
-   const a1=fit(a-gap),a2=fit(a+gap);
-   x=Math.abs(a1-a)<gap-.1?a2:Math.abs(a2-a)<gap-.1?a1:Math.abs(a1-p.x)<Math.abs(a2-p.x)?a1:a2
-  }
- }
- const left=x-w/2,base=y+h/2,cap=base-h,tip=Math.max(left+24,Math.min(left+w-24,p.x));
- const bg=z?'#ebe6ff':'#fffdf6',dark=z?'#382e55':'#222022';
- c.save();c.shadowColor='#160d087d';c.shadowBlur=15;c.shadowOffsetY=6;
- rect(c,left,cap,w,h,small?20:15,dark,'#ffffffaa');c.shadowColor='transparent';
+ const below=p.s>.5&&p.y>510;
+ // Leave a clear band between headers at the table and those at side desks.
+ const center=p.x+(p.x<770?-1:1)*p.s*w*.25;
+ const desired=below?p.y+54:Math.max(7,bottom-h-9-24*p.s);
+ const [x,cap]=placePlate(center,desired,w,h,placed);
+ const left=x-w/2,base=cap+h,tip=Math.max(left+24,Math.min(left+w-24,p.x));
+ const bg=z?'#f0ebff':'#fffefa',dark=z?'#3f345a':'#192f2d';
+ c.save();c.shadowColor='#160d0866';c.shadowBlur=9;c.shadowOffsetY=4;
+ rect(c,left,cap,w,h,small?15:11,dark,'#ffffffaa');c.shadowColor='transparent';
  if(below){
   c.beginPath();c.moveTo(tip-12,cap+3);c.lineTo(p.x,cap-13);c.lineTo(tip+12,cap+3);
   c.fillStyle=dark;c.fill()
  }
- c.beginPath();c.roundRect(left+1,cap+top,w-2,h-top-1,[0,0,14,14]);
+ c.beginPath();c.roundRect(left+1,cap+top,w-2,h-top-1,[0,0,11,11]);
  if(!below){
-  c.moveTo(tip+12,base-3);c.lineTo(p.x,Math.max(base+7,bottom+4));c.lineTo(tip-12,base-3);c.closePath()
+  c.moveTo(tip+12,base-3);c.lineTo(p.x,base+13);c.lineTo(tip-12,base-3);c.closePath()
  }
  c.fillStyle=bg;c.fill();
  orb(c,left+margin+5,cap+top/2,small?8:6,palette[i]);
@@ -542,9 +536,9 @@ function balloon(c,i,p,list,small,main,count,t,placed,number=0){
   setFont(c,small?29:21);
   c.fillStyle='#e2d5ff';c.fillText('Zzzz…',left+w-margin-zz+6,cap+top/2+Math.sin(t*3)*2)
  }
- c.textAlign='center';c.fillStyle=dark;setFont(c,font);
+ c.textAlign='center';c.fillStyle=dark;setFont(c,font,false);
  lines.forEach((s,j)=>c.fillText(s,x,cap+top+line*(j+.5)+(high?4:small?7:6)));
- c.restore();return [x,y,w,h]
+ c.restore();return [x,cap+h/2,w,h]
 }
 
 // Each desk has one chair. Coworkers lean towards the same screen from the sides.
@@ -584,13 +578,74 @@ function marker(c,x,y,i,num,r){
  orb(c,x,y,r+2,'#221f20');orb(c,x,y,r,palette[i]);
  setFont(c,r*1.33);c.textAlign='center';c.textBaseline='middle';c.fillStyle='#171416';c.fillText(String(num),x,y+1,r*1.7)
 }
+// Shared desks can be closer together than the combined width of their
+// nameplates. Keep each plate near its desk, clear of earlier plates and
+// heads. Try the original row first, then the edges of occupied rows.
+function placePlate(cx,top,w,h,obstacles){
+ const min=8+w/2,max=officeWidth-min;
+ const preferred=Math.min(max,Math.max(min,cx));
+ let best,score=Infinity;
+ function row(y){
+  if(y<6||y+h>1018||Math.abs(y-top)>=score)return;
+  const blocked=obstacles.filter(([,b,,height])=>Math.abs(y+h/2-b)<(h+height)/2+6);
+  function tryX(x){
+   const cost=Math.abs(x-preferred)+Math.abs(y-top);
+   if(x<min||x>max||cost>=score)return;
+   if(blocked.some(([a,,width])=>Math.abs(x-a)<(w+width)/2+8))return;
+   best=[x,y];score=cost
+  }
+  tryX(preferred);
+  if(!score)return;
+  for(const [x,,width] of blocked){
+   const gap=(w+width)/2+8;
+   tryX(x-gap);tryX(x+gap)
+  }
+ }
+ row(top);
+ if(score)for(const [,y,,height] of obstacles){
+  row(y-height/2-6-h);row(y+height/2+6)
+ }
+ return best||[preferred,top]
+}
+
+// On a small overview show names instead of shrinking task text to a few
+// pixels. Each visible name has its own hit box, even at a shared desk.
+// Expand restores the full captions without changing the underlying notes.
+function namePlate(c,i,p,group,total,scale,t,main,obstacles){
+ const size=Math.min(56,Math.round(11/scale)),line=size+14;
+ const start=4*(Math.floor(t/4)%Math.ceil(group.length/4));
+ const shown=group.slice(start,start+4),cols=Math.min(2,shown.length);
+ const role=main&&i===0?'Product owner':tags[i];
+ const names=shown.map(({n})=>(n.nickname||role)+(n.waiting?' Zzzz…':''));
+ c.save();setFont(c,size);
+ const numbered=total>1,pad=numbered?size+16:40;
+ const cell=Math.min(cols===2?244:394,Math.ceil(Math.max(...names.map(s=>c.measureText(s).width)))+pad+14);
+ const w=cols*cell,h=line*Math.ceil(shown.length/cols);
+ const center=p.x+(p.x<770?-1:1)*p.s*w*.42;
+ const below=p.s>.5&&p.y>510;
+ const desired=below?p.y+52:Math.max(6,p.y-52-(shown[0].n.waiting?26:0)-h);
+ const [x,top]=placePlate(center,desired,w,h,obstacles),left=x-w/2;
+ rect(c,left,top,w,h,16,'#192f2d','#fffefa');
+ for(const [j,{n,hit}] of shown.entries()){
+  const a=left+(j%cols)*cell,b=top+(Math.floor(j/cols)+.5)*line;
+  if(numbered)marker(c,a+pad/2,b,i,hit.index+1,size*.46);
+  else orb(c,a+20,b,11,palette[i]);
+  setFont(c,size);c.textAlign='left';c.textBaseline='middle';
+  c.fillStyle=n.waiting?'#e1d3ff':'#fffefa';
+  c.fillText(names[j],a+pad,b+1,cell-pad-10);
+  hit.cap=[a+cell/2,b,cell,line]
+ }
+ c.restore();
+ return [x,top+h/2,w,h]
+}
+
 function groupBalloon(c,i,p,group,small,t,main,placed,total){
  const list=group.map(p=>p.n);
  // A clipped prefix can hide the actual requirement or its negation.
  // Page through full captions when the compact list cannot fit them.
- setFont(c,small?23:19);
+ setFont(c,small?26:23,false);
  const caption=n=>(n.nickname?n.nickname+' · ':'')+(n.waiting?'Zzzz… ':n.previous?(n.en?'Last · ':'Было · '):'')+n.text;
- if(list.some(n=>n.origin||c.measureText(caption(n)).width>(small?382:311))){
+ if(list.some(n=>n.origin||c.measureText(caption(n)).width>(small?390:354))){
   const index=Math.floor(t/5)%list.length;
   const number=group[index].j;
   const box=balloon(c,i,p,[list[index]],small,main,total,t,placed,number+1);
@@ -598,17 +653,17 @@ function groupBalloon(c,i,p,group,small,t,main,placed,total){
  }
  const step=4,page=Math.floor(t/4)%Math.ceil(list.length/step);
  const start=page*step,shown=list.slice(start,start+step);
- const line=small?27:24,top=small?32:29,w=small?436:365,h=top+shown.length*line+6;
- const x=Math.max(w/2+8,Math.min(1528-w/2,p.x)),y=Math.max(6,p.y-48-h),left=x-w/2;
- c.save();c.shadowColor='#130f0a9c';c.shadowOffsetY=5;c.shadowBlur=12;
- rect(c,left,y,w,h,15,'#211f20','#fff9ec');c.shadowColor='transparent';
- rect(c,left+1,y+top,w-2,h-top-1,[0,0,14,14],'#fffdf6');
+ const line=small?29:27,top=small?36:32,w=small?444:408,h=top+shown.length*line+6;
+ const [x,y]=placePlate(p.x,Math.max(6,p.y-48-h),w,h,placed),left=x-w/2;
+ c.save();c.shadowColor='#130f0a9c';c.shadowOffsetY=4;c.shadowBlur=9;
+ rect(c,left,y,w,h,11,'#192f2d','#fff9ec');c.shadowColor='transparent';
+ rect(c,left+1,y+top,w-2,h-top-1,[0,0,11,11],'#fffefa');
  orb(c,left+19,y+top/2,7,palette[i]);c.fillStyle='#fff';c.textAlign='left';c.textBaseline='middle';
- setFont(c,small?24:19);c.fillText((main&&i===0?'Product owner':tags[i])+' ×'+total,left+35,y+top/2+1);
+ setFont(c,small?26:22);c.fillText((main&&i===0?'Product owner':tags[i])+' ×'+total,left+35,y+top/2+1);
  shown.forEach((note,j)=>{
   const cy=y+top+(j+.5)*line;
   marker(c,left+20,cy,i,group[start+j].j+1,line*.39);
-  setFont(c,small?23:19);c.textAlign='left';c.fillStyle=note.waiting?'#593887':'#211f20';
+  setFont(c,small?26:23,false);c.textAlign='left';c.fillStyle=note.waiting?'#593887':'#192f2d';
   let text=caption(note);
   if(c.measureText(text).width>w-54){
    while(text.length&&c.measureText(text+'…').width>w-54)text=text.slice(0,-1);
@@ -666,6 +721,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  const trips=away.map((a,j)=>({...a,p:leavePose(a.i,a.elapsed??Infinity,a.slot??j,a.returning,a.route)}));
  for(const a of overlay.departures||[])trips.push({...a,exiting:true,p:exitPose(a.route,a.elapsed)});
  const fullWidth=roomWidth(trips);
+ const mini=overlay.scale>0&&overlay.scale<.33;
  for(let offset=officeWidth;offset<fullWidth;offset+=kitchenWidth)kitchen(c,bg,time,offset,fullWidth);
  if(overlay.door>0)slidingDoors(c,bg,overlay.door);
  for(const {i,p,exiting} of trips)if(!actors.has(i)&&(!exiting||p.w<1)){poses[i]=p;actors.add(i)}
@@ -704,7 +760,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
   }
   if(group.length>1){
    c.save();
-   for(const p of group)marker(c,p.x+(p.x<poses[i].x?-29:29)*p.size,p.y+23*p.size,i,p.j+1,(compact?20:15)*p.size);
+   for(const p of group)marker(c,p.x+(p.x<poses[i].x?-29:29)*p.size,p.y+23*p.size,i,p.j+1,(mini?26:compact?20:16)*p.size);
    c.restore()
   }
  }
@@ -721,25 +777,28 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  if(overlay.darkness>0)night(c,overlay.darkness,fullWidth>officeWidth);
  // Anchor edge desks first. The central desks have room to move their
  // captions inward when the QA and Reviewer goals both need several lines.
+ const occupied=hits.map(({x,y,r})=>[x,y,Math.round(r*1.4),Math.round(r*1.4)]);
  const outerFirst=[...visible].sort((a,b)=>Math.abs(poses[b].x-768)-Math.abs(poses[a].x-768));
  for(const i of outerFirst){
    const desk=groups[i].filter(p=>!p.guest);
    if(!desk.length)continue;
-   const box=groups[i].length>1?groupBalloon(c,i,poses[i],desk,compact,time,main,placed,groups[i].length)
-     :balloon(c,i,poses[i],notes[i],compact,main,counts[i],time,placed);
-   for(const [index,{hit}] of desk.entries()){
+   const box=mini?namePlate(c,i,poses[i],desk,groups[i].length,overlay.scale,time,main,occupied)
+     :groups[i].length>1?groupBalloon(c,i,poses[i],desk,compact,time,main,occupied,groups[i].length)
+     :balloon(c,i,poses[i],notes[i],compact,main,counts[i],time,occupied);
+   if(!mini)for(const [index,{hit}] of desk.entries()){
     if(box.rows){
      const {start,count,top,line}=box.rows,j=index-start;
      if(j>=0&&j<count)hit.cap=[box[0],top+(j+.5)*line,box[2],line]
     }else if(hit.index===(box.number??0))hit.cap=box
    }
-   badges[i]=box;placed.push(box)
+   badges[i]=box;placed.push(box);occupied.push(box)
  }
  for(const {i,p} of guests){
    const total=groups[i].length;
-   const box=balloon(c,i,p,[p.n],compact,p.n.owner,total,time,placed,total>1?p.j+1:0);
+   const box=mini?namePlate(c,i,p,[p],total,overlay.scale,time,p.n.owner,occupied)
+     :balloon(c,i,p,[p.n],compact,p.n.owner,total,time,occupied,total>1?p.j+1:0);
    p.hit.cap=box;
-   badges[i]??=box;placed.push(box)
+   badges[i]??=box;placed.push(box);occupied.push(box)
  }
  for(const edge of arrows){
    if((edge.sender&&!peers.has(edge.sender))||(edge.receiver&&!peers.has(edge.receiver)))continue;
@@ -765,16 +824,17 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
    const badge=rest.nickname||label;
    const x=Math.min(fullWidth-101,Math.max(100,v.x)),y=v.phone>.8?v.y+52:Math.max(28,v.y-75);
    c.save();if(exiting)c.globalAlpha=clamp((1000-v.y)/52);
-   setFont(c,compact?22:17);const width=Math.min(193,c.measureText(badge).width+44);
-   rect(c,x-width/2,y-17,width,34,17,'#191718f5','#ffffff99');orb(c,x-width/2+15,y,6,palette[i]);
+   const size=mini?48:compact?29:22,h=size+12;
+   setFont(c,size);const width=Math.min(193,c.measureText(badge).width+44);
+   rect(c,x-width/2,y-h/2,width,h,12,'#192f2d','#ffffffaa');orb(c,x-width/2+15,y,mini?10:7,palette[i]);
    c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';c.fillText(badge,x+8,y+1,width-32);
-   const cap=[x,y,width,34];
+   const cap=[x,y,width,h];
    hits.push({x:v.x,y:v.y,posture:v,slot,exiting,r:50,i,index,label,note:{...rest,owner,away:!returning&&!exiting},cap});
    c.restore();badges[i]??=cap
  }
  for(const i of [0,1,2,3,4,5,6,7].sort((a,b)=>poses[a].u-poses[b].u)){
    if(badges[i])continue;
-   c.save();if(!visible.has(i))c.globalAlpha=.70-.17*(overlay.darkness||0);
+   c.save();if(!visible.has(i))c.globalAlpha=.86-.08*(overlay.darkness||0);
    badges[i]=badge(c,i,poses[i],compact,badges.filter(Boolean),main,counts[i]);c.restore()
  }
  c.restore();badges.hits=hits;badges.routes=routes;return badges

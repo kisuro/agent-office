@@ -179,3 +179,57 @@ for(const compact of [false,true]){
  }
 }
 console.log('All four chairs and unobstructed participant hit targets passed');
+
+// A small overview trades body text for readable names. It must still point
+// to the same people and transfers as the expanded view, including namesakes.
+for(const scale of [.15,.3,.55]){
+ calls.length=0;
+ const scene=env.paint(c,{}, {},visible,'alone',1,scale<.44,true,[],{notes,arrows,away,scale},0);
+ const captions=calls.filter(([op])=>op==='fillText').map(v=>v[1]);
+ assert.equal(scene.routes.length,2);
+ assert.ok(captions.some(s=>s.includes('Zzzz…')));
+ assert.equal(captions.some(s=>s.includes('Поиск D4')),scale===.55);
+ const devs=scene.hits.filter(h=>h.i===4);
+ assert.equal(devs.length,4);
+ for(const person of devs){
+  assert.ok(captions.some(s=>s.includes(person.note.nickname)));
+  const [x,y,w,h]=person.cap;
+  assert.ok(x-w/2>=0&&y-h/2>=0);
+  assert.ok(y+h/2<person.y);
+  for(const other of devs){
+   if(person===other)continue;
+   const [a,b,width,height]=other.cap;
+   assert.ok(Math.abs(x-a)>=(w+width)/2||Math.abs(y-b)>=(h+height)/2)
+  }
+ }
+}
+console.log('Narrow and expanded room labels, shared desk targets and transfer routes passed');
+
+// Reviewer and QA share a narrow corner. Neither desk's captions may mask
+// an adjacent name or receive clicks intended for that person's face.
+for(const scale of [.19,.24,.34,.55]){
+ const context=scale<.33?Object.create(c,{measureText:{value:s=>({width:s.length*26})}}):c;
+ for(const count of [2,3,4]){
+  const adjacent=Array.from({length:8},()=>[]);
+  for(const i of [5,6]){
+   const names=i===5?['Николь','Вадим','Элла','Максим']:['Филипп','Вика','Майкл','Анна'];
+   adjacent[i]=names.slice(0,count).map((nickname,j)=>({id:i+'-'+j,nickname,text:'Выполняет команду'}))
+  }
+  for(const meeting of [false,true]){
+   const guests=meeting?env.meetingSeats([5,6].map(i=>({i,id:i+'-0'}))):[];
+   const {hits}=env.paint(context,{}, {},new Set([5,6]),meeting?'explicit':'alone',1,
+    scale<.44,false,[],{notes:adjacent,scale,guests},0);
+   assert.equal(hits.length,count*2);
+   for(const hit of hits){
+    const [x,y,w,h]=hit.cap;
+    for(const other of hits){
+     assert.ok(Math.abs(other.x-x)>w/2||Math.abs(other.y-y)>h/2);
+     if(other===hit)continue;
+     const [a,b,width,height]=other.cap;
+     assert.ok(Math.abs(x-a)>=(w+width)/2||Math.abs(y-b)>=(h+height)/2)
+    }
+   }
+  }
+ }
+}
+console.log('Adjacent shared desks and meeting labels keep distinct name and face targets');
