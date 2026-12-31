@@ -204,7 +204,7 @@ function deskMotion(c,bg,photo,i,t,sleep){
 }
 
 // The right-hand passage is level with the aisle between the two east desks.
-const officeWidth=1536,fullWidth=2020;
+const officeWidth=1536,kitchenWidth=484;
 const exits=[
  [[775,277],[1007,310],[1064,377],[1088,592]],
  [[240,570],[413,596],[507,683],[655,713],[954,718],[1084,621]],
@@ -215,44 +215,126 @@ const exits=[
  [[949,930],[1091,918],[1102,654]],
  [[1260,290],[1097,329],[1076,518],[1105,617]]
 ];
-const restY=[367,516,665,814];
-function leavePose(i,elapsed,slot){
- const left=slot%2===0,y=restY[Math.floor(slot/2)],x=left?1654:1900;
- const path=[people[i].slice(0,2),...exits[i],[1400,618],[1536,618],[1596,618]];
- if(!left)path.push([1596,934],[1956,934],[1956,y]);
+const restY=[318,423,528,633,738,843];
+const kitchenSeats=restY.length*2;
+function roomWidth(trips){
+ const last=trips.reduce((max,a,j)=>Math.max(max,a.slot??j),-1);
+ return officeWidth+kitchenWidth*Math.ceil((last+1)/kitchenSeats)
+}
+function kitchenRoute(i,slot,origin){
+ const offset=kitchenWidth*Math.floor(slot/kitchenSeats);
+ const left=slot%2===0,y=restY[Math.floor(slot%kitchenSeats/2)],x=offset+(left?1654:1900);
+ const desk=people[i].slice(0,2);
+ const standing=origin&&(origin.x!==desk[0]||origin.y!==desk[1]);
+ const path=[standing?[origin.x,origin.y]:desk];
+ // Leave the meeting table by its nearest aisle, without flashing back
+ // to an empty workstation. Coworkers start from their own desk positions.
+ if(standing&&origin.x>520&&origin.x<1020&&origin.y>300&&origin.y<700){
+  const aisle=origin.y<510?310:710;
+  path.push([origin.x,aisle],[1008,aisle],[1090,618])
+ }else path.push(...exits[i]);
+ path.push([1400,618],[1536,618],[1596,618]);
+ if(offset||!left){
+  const aisle=offset+(left?1596:1956);
+  path.push([1596,934],[aisle,934],[aisle,y])
+ }
  else path.push([1596,y]);
  path.push([x,y]);
+ const route=walkPath(path),duration=.55+route.total/850;
+ return {...route,duration,left,standing,end:duration+.55}
+}
+function walkPath(path){
  const lengths=path.map(([px,py],k)=>k?Math.hypot(px-path[k-1][0],py-path[k-1][1]):0);
- const total=lengths.reduce((sum,n)=>sum+n,0),duration=1+total/740;
- const u=clamp(elapsed/duration),d=total*(u*.72+.28*ease(u));
- function pos(at){
-  for(let j=1;j<path.length;j++){
-   if(at<=lengths[j])return path[j].map((v,a)=>path[j-1][a]+(v-path[j-1][a])*at/lengths[j]);
-   at-=lengths[j]
-  }
-  return path.at(-1)
+ return {path,lengths,total:lengths.reduce((sum,n)=>sum+n,0)}
+}
+function pathPoint({path,lengths},at){
+ for(let j=1;j<path.length;j++){
+  if(lengths[j]&&at<=lengths[j])return path[j].map((v,a)=>path[j-1][a]+(v-path[j-1][a])*at/lengths[j]);
+  at-=lengths[j]
  }
- const [px,py]=pos(d),a=pos(Math.max(0,d-21)),b=pos(Math.min(total,d+21));
- const face=ease(clamp((u-.92)/.08)),sit=ease(clamp((elapsed-duration-1.6)/.7));
+ return path.at(-1)
+}
+function leavePose(i,elapsed,slot,returning=false,route=kitchenRoute(i,slot)){
+ const {total,duration,left}=route;
+ const u=clamp(elapsed/duration),d=total*(u*.72+.28*ease(u));
+ const [px,py]=pathPoint(route,d),a=pathPoint(route,Math.max(0,d-21)),b=pathPoint(route,d+21);
+ const face=ease(clamp((u-.92)/.08)),sit=ease(clamp((elapsed-duration)/.55));
  let angle=Math.atan2(b[0]-a[0],a[1]-b[1])*180/Math.PI;
+ if(returning)angle=(angle+360)%360-180;
  angle+=(((left?90:-90)-angle+540)%360-180)*face;
- return {x:px+(left?1:-1)*sit*18,y:py,u,w:ease(clamp(d/58)),leg:Math.sin(d/48*Math.PI)*(1-face),s:sit,angle,phone:face}
+ return {x:px+(left?1:-1)*sit*18,y:py,u,w:route.standing?1:ease(clamp(d/58)),leg:Math.sin(d/48*Math.PI)*(1-face),s:sit,angle,phone:face}
+}
+// The double doors are south of the planter between the two low desks.
+// Approach along the narrow strip behind the desks, then cross the threshold.
+const exitSpeed=510;
+function exitRoute({x,y,i,slot,posture={}}){
+ const path=[[x,y]],left=x<768;
+ if(x>1536){
+  const offset=kitchenWidth*Math.floor(slot/kitchenSeats);
+  const aisle=offset+(slot%2?1956:1596);
+  if(y>=925)path.push([1596,934]);
+  else if(x>1610){
+   path.push([aisle,y]);
+   if(aisle>1596)path.push([aisle,934],[1596,934])
+  }
+  if(x>=1596)path.push([1596,618]);
+  path.push([1120,618])
+ }else if(y<310){
+  path.push([x,315],[left?468:1068,315])
+ }else if(y<690){
+  if(x<406||x>1130)path.push([x,610],[left?450:1090,618]);
+  else path.push([left?470:1068,y])
+ }else if(y>740&&(x<400||x>1140)){
+  path.push([x,895])
+ }
+ if(y<740||x>1536)path.push([left?421:1115,732]);
+ if(x<445||x>1090||y<740)path.push([left?414:1122,911],[left?444:1092,950]);
+ else path.push([x,950]);
+ path.push([left?738:798,950],[768,966],[768,1090]);
+ const route=walkPath(path);
+ const desk=x===people[i][0]&&y===people[i][1];
+ const rise=desk||posture.s>.1 ? .48 : .12;
+ return {...route,desk,posture,rise,end:rise+route.total/exitSpeed}
+}
+function exitPose(route,elapsed){
+ const {posture,rise,desk}=route;
+ const stand=ease(clamp(elapsed/rise));
+ // Take a small first step away from the chair before reaching walking speed.
+ const d=elapsed<rise?18*stand:18+(route.total-18)*clamp((elapsed-rise)/(route.end-rise));
+ const [x,y]=pathPoint(route,d),a=pathPoint(route,Math.max(0,d-28)),b=pathPoint(route,d+28);
+ const heading=Math.atan2(b[0]-a[0],a[1]-b[1])*180/Math.PI;
+ const angle=heading+(((posture.angle||0)-heading+540)%360-180)*(1-stand);
+ return {x,y,angle,w:desk?stand:1,s:(posture.s||0)*(1-stand),phone:(posture.phone||0)*(1-stand),
+         leg:Math.sin(d/48*Math.PI),u:d/route.total,j:posture.j}
+}
+function slidingDoors(c,bg,open){
+ // Slide the original glass panels into the wall pockets.
+ c.save();c.beginPath();c.rect(674,963,188,61);c.clip();
+ c.drawImage(bg,463,483,68,64,674,963,188,61);
+ const light=c.createLinearGradient(0,963,0,1024);
+ light.addColorStop(0,'#ffdea800');light.addColorStop(1,'#ffedc7ee');
+ c.fillStyle=light;c.fillRect(674,963,188,61);
+ for(const side of [-1,1]){
+  const x=side<0?674:768;
+  c.drawImage(bg,x,963,94,61,x+side*94*open,963,94,61)
+ }
+ c.restore()
 }
 function cup(c,x,y){
  c.save();c.shadowColor='#220e0880';c.shadowBlur=6;c.shadowOffsetY=3;
  rect(c,x+8,y-5,12,10,5,'#ece2c9');orb(c,x,y,15,'#fff2d6');c.shadowColor='transparent';
  orb(c,x,y,12,'#974d21');orb(c,x,y,10,'#482718');orb(c,x-6,y-5,2,'#d7b378');c.restore()
 }
-function kitchen(c,bg,t){
- const w=fullWidth-officeWidth;
- c.save();c.translate(officeWidth,0);
+function kitchen(c,bg,t,offset,width){
+ const w=kitchenWidth;
+ c.save();c.translate(offset,0);
  c.fillStyle='#282522';c.fillRect(0,0,w,1024);
  for(let k=0;k<24;k++){
-  c.drawImage(bg,136,296+(k%2)*2,264,44,0,40+k*40,w-21,40);
+  c.drawImage(bg,136,296+(k%2)*2,264,44,0,40+k*40,w,40);
   c.fillStyle='#371e101a';c.fillRect(0,40+k*40,w-21,2)
  }
  c.drawImage(bg,515,0,299,68,0,0,w-20,68);
- c.drawImage(bg,1495,50,41,910,w-27,50,27,910);
+ if(offset+w===width)c.drawImage(bg,1495,50,41,910,w-27,50,27,910);
  c.drawImage(bg,480,978,179,46,0,979,w-20,45);
  const dark=c.createLinearGradient(0,0,w,0);
  dark.addColorStop(0,'#22171487');dark.addColorStop(.18,'#22171414');dark.addColorStop(.76,'#ffc07911');dark.addColorStop(1,'#130f0a99');
@@ -291,11 +373,12 @@ function kitchen(c,bg,t){
   c.lineCap='round';c.lineWidth=4+u*5;c.strokeStyle='rgba(255,255,255,'+.78*Math.sin(u*Math.PI)+')';c.stroke()
  }
  c.restore();
- for(const [x,y,r] of [[85,133,42],[241,578,36],[430,926,44]]){
+ for(const [x,y,r] of [[85,133,42],[241,578,36]]){
   c.save();c.translate(x,y);c.rotate(.06*Math.sin(t*1.4+x));c.beginPath();c.arc(0,0,r,0,2*Math.PI);c.clip();
   c.drawImage(bg,40,18,85,87,-r,-r,r*2,r*2);c.restore()
  }
  c.restore();
+ if(offset!==officeWidth)return;
  c.drawImage(bg,450,416,71,77,1454,579,121,78);
  for(const y of [573,655]){
   rect(c,1453,y,123,9,3,'#493122','#dfb974');
@@ -580,9 +663,12 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
   const stay=group.length>1||group[0]?.waiting;
   return pose(i,which,stay?0:overlay.arrived?.[group[0]?.id]??progress)
  });
- const trips=away.map((a,j)=>({...a,p:leavePose(a.i,a.elapsed??10,a.slot??j)}));
- if(trips.length)kitchen(c,bg,time);
- for(const {i,p} of trips)if(!actors.has(i)){poses[i]=p;actors.add(i)}
+ const trips=away.map((a,j)=>({...a,p:leavePose(a.i,a.elapsed??Infinity,a.slot??j,a.returning,a.route)}));
+ for(const a of overlay.departures||[])trips.push({...a,exiting:true,p:exitPose(a.route,a.elapsed)});
+ const fullWidth=roomWidth(trips);
+ for(let offset=officeWidth;offset<fullWidth;offset+=kitchenWidth)kitchen(c,bg,time,offset,fullWidth);
+ if(overlay.door>0)slidingDoors(c,bg,overlay.door);
+ for(const {i,p,exiting} of trips)if(!actors.has(i)&&(!exiting||p.w<1)){poses[i]=p;actors.add(i)}
  const groups=poses.map((p,i)=>groupPositions(i,visible.has(i)?notes[i]||[]:[],p));
  // A live meeting moves individuals, including two people with the same role.
  // Keep everyone else's desk position and number unchanged.
@@ -613,7 +699,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
    if(p.j&&p.guest&&p.w>0)upper(c,photo,i,p);
    else if(p.j)coworker(c,photo,i,p,time);
    const name=p.n.owner||main&&i===0?'Product owner':tags[i];
-   p.hit={x:p.x,y:p.y,r:52*p.size,i,index:p.j,label:name+(group.length>1?' №'+(p.j+1):'')+(p.n.nickname?' · '+p.n.nickname:''),note:p.n};
+   p.hit={x:p.x,y:p.y,posture:{s:p.s,angle:p.angle,j:p.j},r:52*p.size,i,index:p.j,label:name+(group.length>1?' №'+(p.j+1):'')+(p.n.nickname?' · '+p.n.nickname:''),note:p.n};
    hits.push(p.hit)
   }
   if(group.length>1){
@@ -632,7 +718,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
   }else upper(c,photo,i,v);
   c.restore()
  }
- if(overlay.darkness>0)night(c,overlay.darkness,trips.length>0);
+ if(overlay.darkness>0)night(c,overlay.darkness,fullWidth>officeWidth);
  // Anchor edge desks first. The central desks have room to move their
  // captions inward when the QA and Reviewer goals both need several lines.
  const outerFirst=[...visible].sort((a,b)=>Math.abs(poses[b].x-768)-Math.abs(poses[a].x-768));
@@ -673,15 +759,17 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
    if(points)routes.push({edge,points});
    c.restore()
  }
- for(const {i,p:v,owner,...rest} of trips){
+ for(const {i,p:v,owner,index=0,route,returning,exiting,slot,...rest} of trips){
+   if(exiting&&v.y>=1024)continue;
    const label=(owner?'Product owner':tags[i])+(rest.nickname?' · '+rest.nickname:'');
    const badge=rest.nickname||label;
-   const x=Math.min(fullWidth-101,Math.max(100,v.x)),y=v.phone>.8?v.y+61:Math.max(28,v.y-75);
-   c.save();setFont(c,compact?22:17);const width=Math.min(193,c.measureText(badge).width+44);
+   const x=Math.min(fullWidth-101,Math.max(100,v.x)),y=v.phone>.8?v.y+52:Math.max(28,v.y-75);
+   c.save();if(exiting)c.globalAlpha=clamp((1000-v.y)/52);
+   setFont(c,compact?22:17);const width=Math.min(193,c.measureText(badge).width+44);
    rect(c,x-width/2,y-17,width,34,17,'#191718f5','#ffffff99');orb(c,x-width/2+15,y,6,palette[i]);
    c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';c.fillText(badge,x+8,y+1,width-32);
    const cap=[x,y,width,34];
-   hits.push({x:v.x,y:v.y,r:50,i,index:0,label,note:{...rest,owner,away:true},cap});
+   hits.push({x:v.x,y:v.y,posture:v,slot,exiting,r:50,i,index,label,note:{...rest,owner,away:!returning&&!exiting},cap});
    c.restore();badges[i]??=cap
  }
  for(const i of [0,1,2,3,4,5,6,7].sort((a,b)=>poses[a].u-poses[b].u)){

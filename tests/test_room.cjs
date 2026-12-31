@@ -36,15 +36,23 @@ function frame(t,small=false){
 assert.notDeepEqual(frame(0),frame(1));
 frame(3,true);
 const slots=new Set();
-for(let i=0;i<8;i++){
- const walking=env.leavePose(i,1,i),seated=env.leavePose(i,12,i);
+const largeTeam=Array.from({length:25},(_,slot)=>({i:slot%8,slot,id:'member'+slot}));
+for(const {i,slot} of largeTeam){
+ const walking=env.leavePose(i,1,slot),seated=env.leavePose(i,12,slot);
+ const back=env.leavePose(i,1,slot,true);
+ assert.equal(back.x,walking.x);assert.equal(back.y,walking.y);
+ assert.ok(Math.abs(Math.abs(back.angle-walking.angle)-180)<1e-8);
  assert.ok(walking.u>0&&walking.u<1);
- assert.ok(seated.x>1536&&seated.x<2020);
+ assert.ok(seated.x>1536&&seated.x<env.roomWidth(largeTeam));
  assert.equal(seated.s,1);assert.equal(seated.phone,1);
  slots.add([seated.x,seated.y].join(','))
 }
-assert.equal(slots.size,8);
-console.log('Office canvas, motion, group positions and eight kitchen seats passed');
+assert.equal(slots.size,largeTeam.length);
+assert.equal(env.roomWidth(largeTeam.slice(0,12)),2020);
+const kitchen=env.paint(c,{}, {},new Set(),'alone',1,false,false,[],{away:largeTeam},10);
+assert.equal(kitchen.hits.length,largeTeam.length);
+assert.ok(kitchen.hits.every(h=>h.cap&&h.cap[0]>1536&&h.cap[0]<env.roomWidth(largeTeam)));
+console.log('Office canvas, two-way motion, group positions and additional kitchen tables passed');
 for(const darkness of [0,.5,1]){
  calls.length=0;
  env.paint(c,{}, {},new Set(),'alone',1,false,false,[],{away,darkness},3);
@@ -138,6 +146,20 @@ for(const id of ['owner','D2','D4']){
 }
 assert.notEqual(byId(during,'D2').cap[1],byId(during,'D4').cap[1]);
 console.log('Shared-desk participants, distinct central chairs, captions and transfers passed');
+for(const hit of [...during.hits,...kitchen.hits,...historyMarks.hits]){
+ const route=env.exitRoute(hit);
+ const start=env.exitPose(route,0);
+ assert.equal(start.x,hit.x);assert.equal(start.y,hit.y);
+ if(hit.note.away){
+  assert.equal(start.s,1);
+  assert.equal(env.exitPose(route,route.rise).s,0);
+  assert.ok(route.path.some(([x,y])=>x===1596&&y===618))
+ }
+ const door=env.exitPose(route,route.end-.19);
+ assert.equal(door.x,768);assert.ok(door.y>963&&door.y<1024);
+ assert.ok(env.exitPose(route,route.end).y>1070)
+}
+console.log('Exits from desks, meetings and all kitchen tables cross the front door');
 const four=env.meetingSeats(notes[4].map(({id})=>({id,i:4})),guests,500);
 assert.equal(new Set(four.map(g=>g.place)).size,4);
 for(const original of guests)assert.deepEqual(four.find(g=>g.id===original.id),original);

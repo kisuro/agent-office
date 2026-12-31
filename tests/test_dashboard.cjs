@@ -222,6 +222,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
  await ctx.init();await flush();
  assert.equal(nodes.title.textContent,'Inventory');assert.equal(nodes.channel.value,'sessions');
  assert.equal(saved.size,0);
+ const paintRoom=ctx.paint;
  let queued=null,now=100,lightLevel;
  ctx.performance={now:()=>now};ctx.matchMedia=()=>({matches:false});
  ctx.requestAnimationFrame=cb=>{queued=cb;return 1};ctx.cancelAnimationFrame=()=>{queued=null};
@@ -236,7 +237,33 @@ const flush=()=>new Promise(r=>setImmediate(r));
  ctx.matchMedia=()=>({matches:true});switchLight(true);
  assert.equal(lightLevel,1);assert.equal(queued,null);
  let drawn;
+ ctx.paint=(...args)=>{drawn={desks:args[3],...args[9]};return []};
+ const agent={id:'Q',i:6,nickname:'Nora',text:'Testing'};
+ const showBreak=(idle,stamp)=>ctx.scene(new Set(idle?[]:[6]),'alone',0,false,[],{
+  notes:Array.from({length:8},(_,i)=>!idle&&i===6?[agent]:[]),
+  arrows:[],away:idle?[{...agent,stamp}]:[]
+ });
+ showBreak(true,1);
+ assert.equal(drawn.away[0].elapsed,drawn.away[0].route.end);
+ assert.equal(queued,null);
  ctx.matchMedia=()=>({matches:false});
+ showBreak(false);
+ assert.equal(drawn.desks.size,0);
+ assert.ok(drawn.away[0].returning);
+ assert.equal(nodes.room.width,2020);
+ tick(1000);
+ const position=drawn.away[0].elapsed;
+ assert.ok(position>0&&position<drawn.away[0].route.end);
+ showBreak(true,2);
+ assert.equal(drawn.away[0].elapsed,position);
+ tick(200);showBreak(true,3);
+ assert.ok(drawn.away[0].elapsed>position);
+ showBreak(false);tick(5000);
+ assert.equal(nodes.room.width,1536);
+ assert.equal(drawn.away.length,0);
+ assert.ok(drawn.desks.has(6));
+ assert.equal(drawn.notes[6][0].id,'Q');
+ console.log('Stable kitchen seat, mid-walk reversal and desk arrival passed');
  ctx.paint=(...args)=>{drawn={which:args[4],progress:args[5],...args[9]};return []};
  vm.runInContext(`data={now:102,beat:101,paired:true,rows:[],snapshot:{logs:true,items:[
    {role:-1,session:'S',actor:'',stamp:101,status:'recent',source:'log',action:'delegate'},
@@ -271,5 +298,46 @@ const flush=()=>new Promise(r=>setImmediate(r));
  vm.runInContext("data.now=114;render()",ctx);
  assert.equal(drawn.which,'alone');assert.equal(drawn.guests,null);
  console.log('Live dashboard seats the same pair across replies until the transfer expires');
+ const gradient={addColorStop(){}};
+ const canvasContext=new Proxy({
+   measureText:s=>({width:s.length*10}),
+   createLinearGradient:()=>gradient,createRadialGradient:()=>gradient
+ },{get:(obj,key)=>obj[key]??(()=>{})});
+ ctx.paint=(...args)=>{
+  const marks=paintRoom(canvasContext,...args.slice(1));
+  drawn={...args[9],hits:marks.hits};
+  return marks
+ };
+ vm.runInContext("Object.assign(data.snapshot.items[1],{status:'idle',action:'done',stamp:114});render()",ctx);
+ tick(5000);
+ assert.equal(drawn.away.length,1);
+ assert.equal(nodes.room.width,2020);
+ vm.runInContext("Object.assign(data.snapshot.items[0],{status:'idle',action:'done',stamp:114});render()",ctx);
+ assert.equal(drawn.away.length,0);
+ assert.equal(drawn.notes.flat().length,0);
+ assert.equal(drawn.departures.length,2);
+ assert.equal(drawn.hits.length,2);
+ assert.equal(nodes.room.width,2020);
+ const [first,last]=drawn.departures.map(a=>a.until);
+ assert.ok(last-first>=260);
+ tick(900);
+ assert.ok(drawn.hits.every(h=>h.exiting));
+ assert.equal(drawn.darkness,0);
+ ctx.innerWidth++;
+ ctx.render();
+ assert.equal(drawn.departures[0].until,first);
+ tick(first-now-190);
+ assert.equal(drawn.door,1);
+ assert.ok(drawn.hits.some(h=>h.x===768&&h.y>=963));
+ tick(last-now+50);
+ assert.equal(drawn.hits.length,0);
+ assert.equal(drawn.darkness,0);
+ tick(1400);
+ assert.equal(drawn.door,0);
+ assert.equal(drawn.darkness,1);
+ assert.equal(queued,null);
+ assert.equal(nodes.room.width,1536);
+ assert.doesNotMatch(nodes.active.textContent,/Перерыв|On break/);
+ console.log('Team walks out once, the doors close and the lights go off');
  console.log('Dashboard, task details and automatic reload passed')
 })().catch(err=>{console.error(err);process.exitCode=1});

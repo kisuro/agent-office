@@ -9,7 +9,7 @@ demoSteps=[
  ['alone',tr('Четыре разработчика за одним столом','Four developers sharing one desk'),[4]],['reports',tr('Review и QA параллельно','Parallel review and QA'),[0,1,2,3,4,5,6,7]],['wait',tr('Review готов · ждём QA','Review complete · waiting for QA'),[0,5,6]],
  ['issue',tr('QA обнаружил ошибку','QA found a bug'),[0,6]],['fix',tr('Возврат на исправление','Returned for fixes'),[0,4]],['alone',tr('Вторая версия','Second version'),[4]],
  ['review',tr('Повторные Review и QA','Review and QA rerun'),[4,5,6]],['reports',tr('Обе проверки пройдены','Both checks passed'),[0,5,6]],['release',tr('Передача в Release','Handoff to Release'),[0,7]],
- ['alone',tr('Релиз завершён · перерыв на кухне','Release complete · kitchen break'),[]]];
+ ['alone',tr('Релиз завершён · команда уходит','Release complete · team heading out'),[]]];
 }
 const actions={test:'Тесты',build:'Сборка',read:'Чтение файлов',diff:'Проверка изменений',plan:'План',command:'Команда',result:'Получен результат',edit:'Изменение файлов',tool:'Инструмент',search:'Поиск',agents:'Ожидание агентов',message:'Ответ',request:'Получен запрос',approval:'Запрос разрешения',input:'Запрос ответа',delegate:'Делегирование',stopped:'Прервано',done:'Шаг завершён',work:'Обработка'};
 const statuses={active:'В работе',approval:'Ждёт разрешения',input:'Ждёт ответа',idle:'Нет активного шага',systemError:'Ошибка сеанса',recent:'Недавний сигнал',uncertain:'Нет свежих данных'};
@@ -164,7 +164,35 @@ function describe(e,members){
          id:mapId(e),session:e.session,source:e.source,ticket:e.ticket,owner:e.role<0&&!e.actor}
 }
 const mapId=e=>e.source==='report'?e.ticket+':'+e.role:identity(e);
-function overlays(active,sessionRows,reports,rows,links,now,connected){
+// A child's stop closes its assignment only. Keep the team scoped to the
+// current parent turn (or the ticket for manual reports), never the project.
+function taskMembership(participants,sessionRows,rows,reports,now){
+ const tasks=new Map(),tickets=new Set();
+ for(const e of [...rows].reverse()){
+  if(e.source!=='mac'||e.stamp>now+2)continue;
+  if(e.event==='UserPromptSubmit')tasks.set(e.session,e);
+  if(e.event==='SessionEnd'||['Interrupt','Stop'].includes(e.event)&&
+    (!e.turn||!tasks.get(e.session)?.turn||tasks.get(e.session).turn===e.turn))tasks.delete(e.session)
+ }
+ for(const e of participants)if(e.actor&&!tasks.has(e.session))tasks.set(e.session,e);
+ for(const e of sessionRows){
+  if(e.actor)continue;
+  const task=tasks.get(e.session);
+  const prompt=task?.event==='UserPromptSubmit';
+  if(prompt&&task.stamp>e.stamp)continue;
+  if(['idle','systemError'].includes(e.status))tasks.delete(e.session);
+  else if(e.turn||!prompt&&e.status!=='uncertain')tasks.set(e.session,e)
+ }
+ for(const e of reports.values())if(['start','waiting'].includes(e.event)&&e.stamp<=now+2)tickets.add(e.ticket);
+ return e=>{
+  if(e.source==='report')return tickets.has(e.ticket);
+  const task=tasks.get(e.session);
+  if(!task)return false;
+  if(e.turn&&task.turn)return task.turn===e.turn;
+  return task.event!=='UserPromptSubmit'||e.stamp>=task.stamp
+ }
+}
+function overlays(active,sessionRows,reports,rows,links,now,connected,{belongs,roster}){
  const notes=roles.map(()=>[]),arrows=[],members=new Map(),edges=new Set();
  const seat=e=>e.role>=0?e.role:e.actor?-1:0;
  const add=(a,b,stamp,kind,sender='',receiver='')=>{
@@ -214,19 +242,29 @@ function overlays(active,sessionRows,reports,rows,links,now,connected){
  }
  // The snapshot is sorted by latest activity. Keep seat assignments stable across polls.
  for(const group of notes)group.sort((a,b)=>Number(!!b.waiting)-Number(!!a.waiting)||String(a.id).localeCompare(String(b.id)));
- const away=new Map();
+ const away=new Map(),working=new Set(notes.flat().map(n=>n.id));
  function leave(e){
-  const i=seat(e);
-  const id=mapId(e);
-  if(!connected||i<0||now<e.stamp-2||now-e.stamp>=60)return;
-  if(notes[i].some(n=>n.id===id||!n.id)||e.source==='report'&&notes[i].length)return;
+  const i=seat(e),id=mapId(e);
+  if(!connected||i<0||now<e.stamp-2||working.has(id)||!belongs(e))return;
+  if(e.source==='report'&&notes[i].length)return;
   if(!away.has(id)||away.get(id).stamp<e.stamp)away.set(id,{i,id,stamp:e.stamp,owner:e.role<0,nickname:nickname(e),
     session:e.session,source:e.source,ticket:e.ticket})
  }
- for(const e of sessionRows)if(e.status==='idle'&&['done','stopped'].includes(e.action))leave(e);
- for(const e of rows)if(e.source==='mac'&&e.event==='SubagentStop'&&e.role>=0)leave(e);
- for(const e of reports.values())if(['done','pass','fail'].includes(e.event))leave(e);
- const trips=[...away.values()].sort((a,b)=>b.stamp-a.stamp).slice(0,8);
+ for(const e of sessionRows)if(['idle','uncertain'].includes(e.status))leave(e);
+ for(const e of rows)if(e.source==='mac'&&e.actor&&['SubagentStop','SubagentStart'].includes(e.event))leave(e);
+ for(const e of reports.values())leave(e);
+ // A busy project may push an idle member out of the bounded snapshot.
+ if(roster&&connected){
+  for(const [id,e] of roster){
+   if(!belongs(e))roster.delete(id);
+   else if(!members.has(id))leave(e)
+  }
+  for(const e of members.values())if(belongs(e)&&seat(e)>=0){
+   const {actor,session,role,turn,stamp,source,ticket}=e;
+   roster.set(identity(e),{actor,session,role,turn,stamp,source,ticket})
+  }
+ }
+ const trips=[...away.values()].sort((a,b)=>b.stamp-a.stamp);
  const mapped=new Set([...notes.flat(),...trips].map(n=>n.id));
  return {notes,arrows:arrows.filter(e=>!e.sender||mapped.has(e.sender)&&mapped.has(e.receiver)),away:trips}
 }
@@ -275,7 +313,7 @@ const samples=[
  [{0:'Согласует выпуск',7:'Готовит релиз'},[[0,7],[7,0]]],
  [{},[]]
 ];
-function demoOverlay(step){
+function demoWork(step){
  const [texts,edges]=samples[step];
  if(step===4){
    const tasks=[
@@ -292,19 +330,27 @@ function demoOverlay(step){
      const id='demo'+i+'-'+j;
      return {id,nickname:given(id),text:tr(ru,eng),waiting:i===7}
    }));
-   return {notes,away:[],arrows:[[4,0],[1,0],[3,5],[5,6]].map(([a,b])=>({a,b}))}
+   return {notes,arrows:[[4,0],[1,0],[3,5],[5,6]].map(([a,b])=>({a,b}))}
  }
  if(step===3){
    const notes=roles.map(()=>[]);
    notes[4]=['Добавляет поиск','Верстает фильтры','Пишет тесты','Правит запрос'].map((text,j)=>({text:en?['Adding search','Building filters','Writing tests','Editing the query'][j]:text,id:'demo4-'+j,nickname:given('demo4-'+j)}));
-   return {notes,away:[],arrows:[{a:4,b:4,sender:'demo4-1',receiver:'demo4-0'}]}
+   return {notes,arrows:[{a:4,b:4,sender:'demo4-1',receiver:'demo4-0'}]}
  }
- const rests={6:[5],7:[5,6],8:[5,6],11:[5,6],12:[5,6,7,0]};
- return {away:(rests[step]||[]).map(i=>({i,nickname:given('demo'+i+'-0'),stamp:i+(step>=11?20:0)})),notes:roles.map((_,i)=>texts[i]?[{text:en?englishSamples[step][Object.keys(texts).indexOf(String(i))]:texts[i].replace(/^~/,''),nickname:given('demo'+i+'-0'),waiting:texts[i].startsWith('~')}]:[]),
+ return {notes:roles.map((_,i)=>texts[i]?[{id:'demo'+i+'-0',text:en?englishSamples[step][Object.keys(texts).indexOf(String(i))]:texts[i].replace(/^~/,''),nickname:given('demo'+i+'-0'),waiting:texts[i].startsWith('~')}]:[]),
          arrows:edges.map(([a,b])=>({a,b}))}
 }
+function demoOverlay(step){
+ const work=demoWork(step),away=new Map();
+ if(step===demoSteps.length-1)return {...work,away:[],finale:true};
+ for(let k=0;k<step;k++)demoWork(k).notes.forEach((group,i)=>{
+  group.forEach(({id,nickname},index)=>away.set(id,{i,id,nickname,index}))
+ });
+ for(const n of work.notes.flat())away.delete(n.id);
+ return {...work,away:[...away.values()]}
+}
 
-function derive(rows,now,connected,items=[],links=[]){
+function derive(rows,now,connected,items=[],links=[],roster){
  const open=new Map(),reports=new Map(),latest=new Map(),counts=roles.map(()=>0);
  for(const e of [...rows].reverse()){
   if(e.source==='report'){reports.set(e.ticket+':'+e.role,e);continue}
@@ -345,13 +391,23 @@ function derive(rows,now,connected,items=[],links=[]){
   const parent=parents.get(e.session);
   if(parent?.turn===e.turn)e.teamStep=parent.step
  }
- const active=[...open.values()].filter(e=>recent(e)&&!seen.has(e.actor)).concat(current);
+ const hooks=[...open.values()].filter(e=>!seen.has(e.actor));
+ const active=hooks.filter(recent).concat(current);
  for(const e of active)if(e.role>=0)counts[e.role]++;
  const parallel=active.some(e=>e.role===5&&e.turn&&active.some(v=>v.role===6&&v.turn===e.turn&&v.session===e.session));
  const visible=new Set(active.map(e=>e.role).filter(i=>i>=0));
  const reported=new Set([...reports.values()].filter(e=>recent(e)&&['start','waiting'].includes(e.event)).map(e=>e.role));
  for(const role of reported)visible.add(role);
- const overlay=overlays(active,sessionRows,reports,rows,links,now,connected);
+ const belongs=taskMembership([...current,...hooks],sessionRows,rows,reports,now);
+ const overlay=overlays(active,sessionRows,reports,rows,links,now,connected,{belongs,roster});
+ // A missing snapshot, filter change or lost connection is not a departure.
+ const completed=new Set();
+ if(connected){
+  for(const e of sessionRows)if(e.status==='idle'&&!belongs(e))completed.add(e.session);
+  for(const e of rows)if(e.source==='mac'&&['SessionEnd','Stop','Interrupt','SubagentStop'].includes(e.event)&&!belongs(e))completed.add(e.session);
+  for(const e of reports.values())if(['done','pass','fail'].includes(e.event)&&!belongs(e))completed.add(e.session)
+ }
+ overlay.completed=completed;
  const meeting=chooseMeeting(overlay);
  for(const edge of overlay.arrows)if(edge.kind==='handoff'||edge.kind==='fix'){
   visible.add(edge.a);visible.add(edge.b)
@@ -495,6 +551,7 @@ function syncLanguage(){
  }
 }
 let account,projectId='',data=null,rev=0,roleFilter=-1,demo=false,step=0,playing=false,deadline=0,pending=false;
+const roster=new Map();
 const project=()=>account.projects.find(p=>p.id===projectId);
 function connectGPT(){return api('/api/oidc',{}).then(d=>location.assign(d.url))}
 $('openai').onclick=act(connectGPT);
@@ -542,7 +599,7 @@ function choose(id,restore){
  if(openedAgent)$('modal').close();
  closeChat();
  cacheText.clear();queueText.clear();translateLive=false;localModel=false;translationFailure=false;
- rev++;projectId=id;data=null;demo=playing=false;roleFilter=-1;
+ rev++;projectId=id;data=null;demo=playing=false;roleFilter=-1;roster.clear();
  $('session').value='';$('session').replaceChildren(new Option(tr('Все сеансы','All sessions'),''));$('channel').value='';
  try{localStorage.setItem('ao-'+account.name,id)}catch{}
  $('tabs').replaceChildren(...account.projects.map(p=>button(p.name,()=>choose(p.id),p.id===id?'on':'')));
@@ -676,7 +733,69 @@ async function manage(){
 $('manage').onclick=act(manage);
 const bg=new Image(),photo=new Image(),canvas=$('room'),ctx=canvas.getContext('2d');
 let frame,marks=[],lastScene='',mainOnMap=false,darkness=0;
-let motionKey='',departed=new Map(),resting=new Map(),meetingKey='',meetingStart=0,guests=null;
+let motionKey='',journeys=new Map(),resting=new Map(),meetingKey='',meetingStart=0,guests=null;
+const departures=new Map();
+function planDepartures(overlay,start,reduced){
+ const here=new Set([...overlay.notes.flat(),...(overlay.away||[])].map(n=>n.id));
+ for(const [id,a] of departures){
+  if(reduced||here.has(id)||a.until+350<=start)departures.delete(id)
+ }
+ if(reduced)return;
+ const leaving=[];
+ for(const hit of marks.hits||[]){
+  const {note,i,index,slot,exiting}=hit;
+  if(exiting||!note.id||here.has(note.id)||departures.has(note.id))continue;
+  if(!overlay.finale&&!overlay.completed?.has(note.session))continue;
+  leaving.push({...note,i,index,slot:slot??-1,route:exitRoute(hit)})
+ }
+ // Give each person a distinct arrival time at the shared doorway.
+ let last=Math.max(start,...Array.from(departures.values(),a=>a.until));
+ for(const a of leaving.sort((a,b)=>a.route.end-b.route.end)){
+  const duration=a.route.end*1000;
+  const until=Math.max(start+duration,last+260);
+  departures.set(a.id,{...a,since:until-duration,until});
+  last=until
+ }
+}
+function travelTime(trip,t){
+ const dt=(t-trip.since)/1000;
+ return Math.min(trip.route.end,Math.max(0,trip.elapsed+(trip.returning?-dt:dt)))
+}
+function planJourneys(away,notes,start,still){
+ const next=new Map(),slots=new Set();
+ for(const a of away){
+  const old=journeys.get(a.id);
+  if(!old||old.i!==a.i)continue;
+  const elapsed=still?old.route.end:travelTime(old,start);
+  next.set(a.id,{...a,slot:old.slot,route:old.route,elapsed,since:still?start:Math.max(old.since,start)});
+  slots.add(old.slot)
+ }
+ // Reverse the same path, even if a new assignment arrives mid-walk.
+ if(!still)notes.forEach((group,i)=>group.forEach((n,index)=>{
+  const old=journeys.get(n.id);
+  if(!old||old.i!==i)return;
+  let elapsed=travelTime(old,start),route=old.route;
+  if(!old.returning&&elapsed>=route.duration){
+   const desk=groupPositions(i,group,pose(i,'alone',0))[index];
+   route=kitchenRoute(i,old.slot,desk);
+   elapsed+=route.duration-old.route.duration
+  }
+  if(elapsed>0){
+   slots.add(old.slot);
+   next.set(n.id,{...n,i,index,slot:old.slot,route,returning:true,elapsed,since:start})
+  }
+ }));
+ let slot=0,delay=0;
+ for(const a of away){
+  if(next.has(a.id))continue;
+  while(slots.has(slot))slot++;
+  const origin=marks.hits?.find(h=>h.note.id===a.id&&h.i===a.i);
+  const route=kitchenRoute(a.i,slot,origin);
+  next.set(a.id,{...a,slot,route,since:still?start:start+delay,elapsed:still?route.end:0});
+  slot++;delay+=180
+ }
+ journeys=next
+}
 function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows:[]}){
  mainOnMap=main||!!overlay.away?.some(a=>a.owner)&&!visible.has(0);
  if(main)visible=new Set([...visible,0]);
@@ -685,49 +804,62 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
  lastScene=key;cancelAnimationFrame(frame);
  const start=performance.now(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const instance=[projectId,demo,rev,$('session').value,$('channel').value].join('/');
- if(instance!==motionKey){departed.clear();resting.clear();motionKey=instance;meetingKey='';guests=null}
+ if(instance!==motionKey){journeys.clear();departures.clear();resting.clear();marks=[];motionKey=instance;meetingKey='';guests=null}
  guests=overlay.participants?meetingSeats(overlay.participants,guests||[],start):null;
  const movement=[which,stamp].join('/');
  if(movement!==meetingKey){meetingStart=start;meetingKey=movement}
  const still=reduced||demo&&!playing,duration=which==='alone'||still?0:1750;
+ planDepartures(overlay,start,reduced);
+ const exiting=[...departures.values()];
+ const first=Math.min(...exiting.map(a=>a.until)),last=Math.max(...exiting.map(a=>a.until));
+ const close=last+350;
  const from=darkness,to=overlay.lightsOff?1:0;
- const fade=still||from===to?0:to?950:400;
+ const fade=from===to||still&&!exiting.length?0:to?950:400;
+ const fadeStart=to?Math.max(start,close):start;
  const away=overlay.away||[];
- const width=away.length?fullWidth:officeWidth;
- if(canvas.width!==width)canvas.width=width;
- const keyOf=a=>a.id??a.i;
- const arrivals=new Map(),slots=new Set();
- for(const a of away){
-   const old=departed.get(keyOf(a));
-   if(old?.stamp===a.stamp){arrivals.set(keyOf(a),old);slots.add(old.slot)}
- }
- let delay=0;
- for(const a of away){
-   if(arrivals.has(keyOf(a)))continue;
-   const slot=[0,1,2,3,4,5,6,7].find(n=>!slots.has(n));
-   slots.add(slot);arrivals.set(keyOf(a),{slot,stamp:a.stamp,since:start+delay});delay+=340
- }
- departed=arrivals;
+ planJourneys(away,overlay.notes,start,still);
  resting=new Map(overlay.notes.flatMap((list,i)=>list.some(n=>n.waiting)?[[i,resting.get(i)??start]]:[]));
  const loop=!still&&(visible.size||away.length||overlay.arrows.length);
  let previous=-Infinity;
  function draw(t){
   const x=duration?clamp((t-meetingStart)/duration):1;
-  const progress=fade?clamp((t-start)/fade):1;
-  if(x<1||t-previous>40||!loop&&progress===1){
+  const progress=fade?clamp((t-fadeStart)/fade):1;
+  const leaving=t<close;
+  if(x<1||t-previous>40||!loop&&!leaving&&progress===1){
    darkness=from+(to-from)*ease(progress);
    previous=t;
    const rest=Object.fromEntries([...resting].map(([i,since])=>[i,still?1:ease(clamp((t-since)/740))]));
-   const arrived={};
+   const trips=[],returning=new Set(),arrived={};
    // A changing group must not send seated participants back to their desks.
    for(const guest of guests||[])arrived[guest.id]=duration?clamp((t-guest.since)/duration):1;
-   const trips=away.map(a=>{
-    const {slot,since}=departed.get(keyOf(a));
-    return {...a,slot,elapsed:still?10:Math.max(0,(t-since)/1000)}
+   for(const a of journeys.values()){
+    const elapsed=travelTime(a,t);
+    if(a.returning){
+     if(!elapsed){
+      arrived[a.id]=clamp((t-a.since-a.elapsed*1000)/1200);
+      continue
+     }
+     returning.add(a.id)
+    }
+    trips.push({...a,elapsed})
+   }
+   const outgoing=exiting.filter(a=>t<a.until).map(a=>({...a,elapsed:Math.max(0,(t-a.since)/1000)}));
+   const door=leaving?ease(clamp(Math.min((t-first+710)/360,(close-t)/350))):0;
+   const width=roomWidth(trips.concat(outgoing));
+   if(canvas.width!==width){
+    canvas.width=width;
+    canvas.style.minWidth=width>officeWidth+2*kitchenWidth?Math.round(width*.34)+'px':''
+   }
+   const desks=new Set(visible);
+   const notes=overlay.notes.map((group,i)=>{
+    const seated=group.filter(n=>!returning.has(n.id));
+    if(group.length&&!seated.length)desks.delete(i);
+    return seated
    });
-   marks=paint(ctx,bg,photo,visible,which,x,innerWidth<760,main,counts,{...overlay,guests,away:trips,rest,darkness,arrived},still?0:t/1000)
+   marks=paint(ctx,bg,photo,desks,which,x,innerWidth<760,main,counts,{...overlay,guests,notes,away:trips,rest,darkness,arrived,departures:outgoing,door},still?0:t/1000);
+   if(!leaving)departures.clear()
   }
-  if(x<1||progress<1||loop)frame=requestAnimationFrame(draw)
+  if(x<1||progress<1||loop||leaving)frame=requestAnimationFrame(draw)
  }
  draw(start)
 }
@@ -748,8 +880,8 @@ function activityRows(view,board){
  if(view.demo){
   const result=[];
   for(let k=0;k<=view.step;k++){
-   const group=demoOverlay(k).notes[i];
-   const item=group.length>1?group[view.index]:view.index===0?group[0]:null;
+   const group=demoWork(k).notes[i];
+   const item=n.id?group.find(member=>member.id===n.id):group[view.index];
    if(item)result.unshift({stamp:k*4.5,label:item.text,kind:'event'})
   }
   return result
@@ -967,7 +1099,7 @@ function render(){
   const sample=demoOverlay(step);
   if(openedChat?.demo&&openedChat.step!==step)closeChat();
   rememberPairs(sample.arrows);
-  if(step===4)signal.textContent=tr('Симуляция · 10 агентов · 8 ролей','Simulation · 10 agents · 8 roles');
+  if(step===4)signal.textContent=tr('Симуляция · 10 за столами · 1 на кухне','Simulation · 10 at desks · 1 on break');
   sample.lightsOff=!set.size;scene(set,party,step,step===4,sample.notes.map(group=>group.length),sample);showTeam(set,[],new Map(),new Set(),[],sample.notes);return
  }
  const online=data?.paired&&data.beat&&data.now-data.beat<40;
@@ -990,7 +1122,7 @@ function render(){
   if(sessions.has(prev))select.value=prev
  }
  const rows=all.filter(e=>!select.value||e.session===select.value);
- const projectState=derive(data?.rows||[],data?.now,online,snap?.items||[],snap?.links||[]);
+ const projectState=derive(data?.rows||[],data?.now,online,snap?.items||[],snap?.links||[],roster);
  const state=select.value||$('channel').value
   ?derive(rows,data?.now,online,items.filter(e=>!select.value||e.session===select.value),snap?.links||[])
   :projectState;

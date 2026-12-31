@@ -542,6 +542,7 @@ class Scanner:
         aliases={pid:{} for pid in roots}
         assignments={}
         started={}
+        turns={}
         self.details={pid:{} for pid in roots}
         self.operations={pid:{} for pid in roots}
         for path in self.paths:
@@ -564,6 +565,7 @@ class Scanner:
             if not s['actor']:
                 aliases[s['pid']].setdefault((s['session'],observe.anon('/root')),set()).add(key)
             if key not in d or d[key]['stamp']<s['stamp']:
+                turns[s['pid'],key]=(s.get('began'),s.get('own_turn'))
                 if s.get('began')==s.get('first_start'):
                     started[s['pid'],key]=s.get('began')
                 else:
@@ -609,6 +611,8 @@ class Scanner:
                 if not entry['actor'] and last['actor']:
                     entry.update(actor=last['actor'],session=last['session'])
                 if entry['role']==-1:entry['role']=last['role']
+                if (entry['status']=='idle')==(last['status']=='idle'):
+                    entry['turn']=last['turn']
                 if entry['status']=='idle' and last['status']=='idle':
                     entry.update(action=last['action'],stamp=last['stamp'])
                 if last['status']=='recent' and entry['status']=='active':
@@ -617,6 +621,17 @@ class Scanner:
             rows[pid][key]=entry
         result={}
         for pid,group in rows.items():
+            # Some logs give a child only its own turn ID. For completed work
+            # we can still place it in the parent's current turn by start time.
+            # Never infer a shared plan or assignment for an active child.
+            for key,item in group.items():
+                if not item['actor'] or item['status']!='idle':continue
+                parent=group.get(item['session'])
+                if not parent or parent['actor'] or parent['status']=='idle' or not parent['turn']:continue
+                began,own=turns.get((pid,key),(None,None))
+                root_start=turns.get((pid,item['session']),(None,None))[0]
+                if began and root_start and began>=root_start and item['turn']==own:
+                    item['turn']=parent['turn']
             items=sorted(group.values(),key=lambda x:(x['status'] in ('idle','uncertain'),-x['stamp']))[:60]
             # Match a confirmed delegation to that child's initial turn in
             # this project. A role, a similar name or a shared ticket won't do.

@@ -613,6 +613,19 @@ class Files(unittest.TestCase):
         old=self.watch.scan(self.roots,time.time()+181)
         self.assertTrue(all(e['status']!='recent' for e in old['Catalog']['items']))
         self.assertEqual(self.watch.scan({'new':self.roots['Inventory']})['new']['items'][0]['role'],2)
+    def test_break_belongs_to_parent_turn(self):
+        self.clock=time.time()-60
+        main=self.write()
+        child=self.write('A','pipeline_qa')
+        self.append(child,'task_started',turn_id='personal')
+        self.append(child,'task_complete',turn_id='personal')
+        def turn():
+            items=self.watch.scan(self.roots)['Catalog']['items']
+            return next(e['turn'] for e in items if e['actor'])
+        self.assertEqual(turn(),sessions.observe.anon('root'))
+        self.append(main,'task_started',turn_id='next')
+        self.assertEqual(turn(),sessions.observe.anon('personal'))
+
     def test_runtime(self):
         self.write('A','pipeline_qa')
         live=[dict(id='A',agentRole='pipeline_qa',cwd=self.roots['Catalog'],
@@ -625,6 +638,7 @@ class Files(unittest.TestCase):
             self.assertTrue(data['Catalog']['runtime'])
             self.assertEqual(len(data['Catalog']['items']),1)
             self.assertEqual(data['Catalog']['items'][0]['status'],'approval')
+            self.assertEqual(data['Catalog']['items'][0]['turn'],sessions.observe.anon('root'))
             self.assertNotIn('secret',json.dumps(data))
     def test_runtime_state_changes(self):
         self.write('A','pipeline_qa')
@@ -760,10 +774,11 @@ class Files(unittest.TestCase):
             self.assertFalse(diag['office'])
             self.assertEqual(diag['matched'],3)
             self.assertFalse((self.home/'hooks.json').exists())
-            def wait(path,expected):
+            def wait(path,expected,after=0):
                 for _ in range(80):
                     r=c.get(path).raise_for_status().json()
-                    if r['snapshot'] and {x['role'] for x in r['snapshot']['items'] if x['status']=='recent'}==expected:return
+                    if r['snapshot'] and r['beat']>after and {x['role'] for x in r['snapshot']['items'] if x['status']=='recent'}==expected:
+                        return r['snapshot']['items']
                     time.sleep(.15)
                 self.fail('missing live activity '+str(r))
             wait(left,{-1,5,6});wait(right,{2});wait(portal,{4})
@@ -798,11 +813,17 @@ class Files(unittest.TestCase):
             with closing(sqlite3.connect(self.root/'.local/share/agent-office-server/office.db')) as db:
                 self.assertNotRegex(str(db.execute('SELECT payload FROM snapshots').fetchall()),'Verify the product|List.tsx|assignment|меню товара|progress|activity')
             stop(running[-1])
+            # The persisted snapshot can predate the restarted collector and
+            # its in-memory operation history. Wait for a fresh scan.
+            restart=time.time()
             self.assertEqual(launch(),url)
-            wait(left,{-1,5,6});wait(right,{2});wait(portal,{4})
+            wait(left,{-1,5,6},restart);wait(right,{2});wait(portal,{4})
             self.assertEqual(c.get(left+suffix).json()['rows'],history)
             self.append(qa,'task_complete')
-            wait(left,{-1,5})
+            items=wait(left,{-1,5})
+            resting=next(x for x in items if x['role']==6)
+            self.assertEqual(resting['status'],'idle')
+            self.assertEqual(resting['turn'],next(x['turn'] for x in items if not x['actor']))
             iv=c.post('/api/invite',json={}).json()['url'].split('=')[-1]
             with httpx.Client(base_url=url,headers=headers,trust_env=False) as guest:
                 guest.post('/api/login',json=dict(name='other',password='isolated-password',invite=iv)).raise_for_status()
