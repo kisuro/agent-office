@@ -179,3 +179,28 @@ for(const compact of [false,true]){
  }
 }
 console.log('All four chairs and unobstructed participant hit targets passed');
+
+// A small overview trades body text for readable names. It must still point
+// to the same people and transfers as the expanded view, including namesakes.
+for(const scale of [.15,.3,.55]){
+ calls.length=0;
+ const scene=env.paint(c,{}, {},visible,'alone',1,scale<.44,true,[],{notes,arrows,away,scale},0);
+ const captions=calls.filter(([op])=>op==='fillText').map(v=>v[1]);
+ assert.equal(scene.routes.length,2);
+ assert.ok(captions.some(s=>s.includes('Zzzz…')));
+ assert.equal(captions.some(s=>s.includes('Поиск D4')),scale===.55);
+ const devs=scene.hits.filter(h=>h.i===4);
+ assert.equal(devs.length,4);
+ for(const person of devs){
+  assert.ok(captions.some(s=>s.includes(person.note.nickname)));
+  const [x,y,w,h]=person.cap;
+  assert.ok(x-w/2>=0&&y-h/2>=0);
+  assert.ok(y+h/2<person.y);
+  for(const other of devs){
+   if(person===other)continue;
+   const [a,b,width,height]=other.cap;
+   assert.ok(Math.abs(x-a)>=(w+width)/2||Math.abs(y-b)>=(h+height)/2)
+  }
+ }
+}
+console.log('Narrow and expanded room labels, shared desk targets and transfer routes passed');

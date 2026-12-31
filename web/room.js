@@ -511,8 +511,9 @@ function balloon(c,i,p,list,small,main,count,t,placed,number=0){
  const zz=small?96:74,w=Math.ceil(Math.max(bodyWidth,Math.min(limit,width(title)+26+(z?zz:0)))+2*margin);
  const h=top+line*lines.length+(high?10:small?13:12);
  // Bottom-row captions would otherwise cover the people in the top chairs.
- const below=p.guest&&p.s>.5&&p.y>510;
- let x=p.x+(p.x<770?-1:1)*p.s*w*.38,y=below?p.y+54+h/2:bottom-h/2-9;
+ const below=p.s>.5&&p.y>510;
+ // Leave a clear band between headers at the table and those at side desks.
+ let x=p.x+(p.x<770?-1:1)*p.s*w*.25,y=below?p.y+54+h/2:bottom-h/2-9-24*p.s;
  const fit=v=>Math.min(1525-w/2,Math.max(11+w/2,v));
  x=fit(x);y=Math.max(h/2+7,y);
  for(const [a,b,bw,bh] of placed){
@@ -532,7 +533,7 @@ function balloon(c,i,p,list,small,main,count,t,placed,number=0){
  }
  c.beginPath();c.roundRect(left+1,cap+top,w-2,h-top-1,[0,0,11,11]);
  if(!below){
-  c.moveTo(tip+12,base-3);c.lineTo(p.x,Math.max(base+7,bottom+4));c.lineTo(tip-12,base-3);c.closePath()
+  c.moveTo(tip+12,base-3);c.lineTo(p.x,base+13);c.lineTo(tip-12,base-3);c.closePath()
  }
  c.fillStyle=bg;c.fill();
  orb(c,left+margin+5,cap+top/2,small?8:6,palette[i]);
@@ -597,9 +598,10 @@ function namePlate(c,i,p,group,total,scale,t,main){
  const numbered=total>1,pad=numbered?size+16:40;
  const cell=Math.min(cols===2?244:394,Math.ceil(Math.max(...names.map(s=>c.measureText(s).width)))+pad+14);
  const w=cols*cell,h=line*Math.ceil(shown.length/cols);
- const x=Math.min(1526-w/2,Math.max(10+w/2,p.x)),left=x-w/2;
+ const center=p.x+(p.x<770?-1:1)*p.s*w*.42;
+ const x=Math.min(1526-w/2,Math.max(10+w/2,center)),left=x-w/2;
  const below=p.s>.5&&p.y>510;
- const top=below?p.y+52:Math.max(6,p.y-52-(p.n?.waiting?26:0)-h);
+ const top=below?p.y+52:Math.max(6,p.y-52-(shown[0].n.waiting?26:0)-h);
  rect(c,left,top,w,h,16,'#192f2d','#fffefa');
  for(const [j,{n,hit}] of shown.entries()){
   const a=left+(j%cols)*cell,b=top+(Math.floor(j/cols)+.5)*line;

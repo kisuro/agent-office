@@ -860,7 +860,7 @@ async function manage(){
 }
 $('manage').onclick=act(manage);
 const bg=new Image(),photo=new Image(),canvas=$('room'),ctx=canvas.getContext('2d');
-let frame,marks=[],lastScene='',mainOnMap=false,darkness=0;
+let frame,redrawZoom,marks=[],lastScene='',mainOnMap=false,darkness=0;
 let motionKey='',journeys=new Map(),resting=new Map(),meetingKey='',meetingStart=0,guests=null;
 const departures=new Map();
 function planDepartures(overlay,start,reduced){
@@ -927,7 +927,7 @@ function planJourneys(away,notes,start,still){
 function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows:[]}){
  mainOnMap=main||!!overlay.away?.some(a=>a.owner)&&!visible.has(0);
  if(main)visible=new Set([...visible,0]);
- const key=[rev,detailEpoch,projectId,$('session').value,$('channel').value,[...visible],which,stamp,innerWidth,$('map').classList.contains('large'),demo,main,...counts,JSON.stringify(overlay),playing].join('|');
+ const key=[rev,detailEpoch,projectId,$('session').value,$('channel').value,[...visible],which,stamp,innerWidth,demo,main,...counts,JSON.stringify(overlay),playing].join('|');
  if(!bg.naturalWidth||!photo.naturalWidth||!bg.complete||!photo.complete||key===lastScene)return;
  lastScene=key;cancelAnimationFrame(frame);
  const start=performance.now(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -992,12 +992,24 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
   }
   if(x<1||progress<1||loop||leaving)frame=requestAnimationFrame(draw)
  }
+ // Rescale the existing scene without refreshing chats or restarting trips.
+ redrawZoom=()=>{
+  displayWidth=0;
+  previous=-Infinity;
+  cancelAnimationFrame(frame);
+  draw(performance.now())
+ };
  draw(start)
 }
 bg.onload=photo.onload=()=>{if(account?.name)render()};
 bg.src='/assets/room.webp';photo.src='/assets/people.webp';
 window.addEventListener('resize',()=>{if(account?.name)render()});
-$('zoom').onclick=()=>{let on=$('map').classList.toggle('large');$('zoom').textContent=on?tr('Уместить ↙','Fit ↙'):tr('Увеличить ↗','Expand ↗');render();$('map').scrollLeft=($('map').scrollWidth-$('map').clientWidth)/2};
+$('zoom').onclick=()=>{
+ const on=$('map').classList.toggle('large');
+ $('zoom').textContent=on?tr('Уместить ↙','Fit ↙'):tr('Увеличить ↗','Expand ↗');
+ redrawZoom?.();
+ $('map').scrollLeft=($('map').scrollWidth-$('map').clientWidth)/2
+};
 function filterRole(i){if(demo)return;roleFilter=roleFilter===i?-1:i;render()}
 function agentAt(x,y){
  const hits=marks.hits||[];

@@ -2,7 +2,7 @@
  color-scheme:light;
  --text:#202c29; --muted:#56665f; --line:#d8ded6;
  --paper:#fffefa; --page:#f1f2ec; --wash:#f2f5ef;
- --console:#192f2d; --edge:#43605a; --brass:#e8bd7f;
+ --console:#192f2d; --edge:#57756f; --brass:#e8bd7f;
  --teal:#116354; --mint:#def0e9; --warn:#fff0d2; --error:#a33325;
  --gutter:clamp(16px,2.25vw,32px); --gap:18px; --pad:19px;
  --control:38px; --compact:32px;
@@ -31,7 +31,7 @@ time,#clock,#active,#stage,#overview,.opMeta,.workRow,.workLabel,.agentMeta,.met
 .danger,#notice,.opMeta.danger{color:var(--error)}
 button,input,select{
  font:inherit;color:inherit;padding:7px 13px;border-radius:8px;
- border:1px solid #cbd4cb;background:var(--paper);min-height:var(--control);
+ border:1px solid #b9c6bc;background:var(--paper);min-height:var(--control);
 }
 button{cursor:pointer;font-size:14px;font-weight:600;line-height:1.35;transition:background-color .16s,border-color .16s,color .16s}
 button:enabled:hover{background:#e8eee8;border-color:#94aba2}
@@ -84,8 +84,9 @@ aside,.team,.workTime,#chatPanel{padding:var(--pad)}
 #overview .danger{color:#ffb5a7}
 #overview .scope{color:#abe2d0}
 #overview .attention{color:#ffe0b0;border-color:#978264;text-align:left;overflow-wrap:anywhere;white-space:normal}
-#languageInfo{padding:0 var(--inset) 10px;font-size:13px;color:#c2d6cf}
-#languageInfo button{margin-right:6px;white-space:normal}
+#languageInfo{display:flex;align-items:center;gap:6px;padding:0 var(--inset) 10px;font-size:13px;color:#c2d6cf}
+#languageInfo button{flex:none;white-space:normal}
+#languageInfo:has(button+button){display:block}
 #map{overflow:auto;background:#292622}
 canvas{display:block;width:100%;height:auto;background:center/cover url(/assets/room.webp)}
 #map.large canvas{width:160%;min-width:1040px}
@@ -248,6 +249,7 @@ dialog.agentWindow{max-width:min(560px,94vw)}
  .scene{--inset:12px}
  .toolbar,.foot,#playback{font-size:13px;padding-block:8px}
  .toolbar{gap:5px}
+ .toolbar .buttons{margin-left:auto}
  #overview{gap:6px 12px}
  .workRow{grid-template-columns:1fr auto;gap:5px 8px}
  .workBar{grid-column:1/-1;grid-row:2}
