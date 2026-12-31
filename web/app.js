@@ -652,10 +652,22 @@ function share(title,text,info){
 }
 const params=new URLSearchParams(location.hash.slice(1)),invite=params.get('invite')||'',authError=location.hash==='#auth-error';
 if(location.hash)history.replaceState(null,'','/');
+let lightTheme=false;
+try{lightTheme=localStorage.getItem('ao:theme')==='light'}catch{}
+function syncTheme(){
+ document.documentElement.classList.toggle('light',lightTheme);
+ $('theme').ariaLabel=$('theme').title=lightTheme?tr('Тёмная тема','Dark theme'):tr('Светлая тема','Light theme')
+}
+$('theme').onclick=()=>{
+ lightTheme=!lightTheme;
+ syncTheme();
+ try{localStorage.setItem('ao:theme',lightTheme?'light':'dark')}catch{}
+};
 function syncLanguage(){
  localizeEvents();
  if(!document.documentElement)return;
  document.documentElement.lang=en?'en':'ru';
+ syncTheme();
  for(const node of document.querySelectorAll('[data-ru]')){
   node.dataset.en ??= node.textContent;
   node.textContent=tr(node.dataset.ru,node.dataset.en)
@@ -675,7 +687,6 @@ function syncLanguage(){
  if(account?.name){
   if(!projectId)$('title').textContent=tr('Ваш офис','Your office');
   $('manage').textContent=project()?.paired?tr('Подключение','Connection'):tr('Выбрать папку','Choose folder');
-  if($('map').classList.contains('large'))$('zoom').textContent=tr('Уместить ↙','Fit ↙');
  }
 }
 let account,projectId='',data=null,rev=0,roleFilter=-1,demo=false,step=0,playing=false,deadline=0,pending=false;
@@ -985,7 +996,7 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
     return seated
    });
    // Measure once per scene or backing-size change, never on every animation frame.
-   displayWidth ||= canvas.clientWidth;
+   displayWidth ||= expanded?Math.min(canvas.clientWidth,canvas.clientHeight*width/canvas.height):canvas.clientWidth;
    const scale=displayWidth/width;
    marks=paint(ctx,bg,photo,desks,which,x,scale<.44,main,counts,{...overlay,scale,guests,notes,away:trips,rest,darkness,arrived,departures:outgoing,door},still?0:t/1000);
    if(!leaving)departures.clear()
@@ -1003,13 +1014,30 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
 }
 bg.onload=photo.onload=()=>{if(account?.name)render()};
 bg.src='/assets/room.webp';photo.src='/assets/people.webp';
-window.addEventListener('resize',()=>{if(account?.name)render()});
-$('zoom').onclick=()=>{
- const on=$('map').classList.toggle('large');
- $('zoom').textContent=on?tr('Уместить ↙','Fit ↙'):tr('Увеличить ↗','Expand ↗');
- redrawZoom?.();
- $('map').scrollLeft=($('map').scrollWidth-$('map').clientWidth)/2
+const mapView=$('map');
+let expanded=false;
+function setExpanded(on){
+ if(expanded===on)return;
+ expanded=on;
+ document.body.classList.toggle('expanded',on);
+ $(on?'exitZoom':'zoom').focus({preventScroll:true});
+ redrawZoom?.()
+}
+$('zoom').onclick=async()=>{
+ // Keep the viewport-sized view when the browser denies native fullscreen.
+ setExpanded(true);
+ try{await mapView.requestFullscreen?.()}catch{}
 };
+async function exitZoom(){
+ if(document.fullscreenElement===mapView){
+  try{await document.exitFullscreen()}catch{return}
+ }
+ setExpanded(false)
+}
+$('exitZoom').onclick=exitZoom;
+window.addEventListener('fullscreenchange',()=>setExpanded(document.fullscreenElement===mapView));
+window.addEventListener('keydown',e=>{if(expanded&&e.key==='Escape')exitZoom()});
+window.addEventListener('resize',()=>{if(expanded)redrawZoom?.();else if(account?.name)render()});
 function filterRole(i){if(demo)return;roleFilter=roleFilter===i?-1:i;render()}
 function agentAt(x,y){
  const hits=marks.hits||[];
@@ -1179,7 +1207,7 @@ canvas.onclick=e=>{
  if(i===0&&mainOnMap)return notify(tr('Product owner · основной сеанс Codex','Product owner · main Codex session'));
  if(i>=0)filterRole(i);else{let j=people.findIndex(([,,,[a,d,w,h]])=>x>a&&x<a+w&&y>d&&y<d+h);if(j===0&&mainOnMap)return notify(tr('Product owner · основной сеанс Codex','Product owner · main Codex session'));if(j>=0)filterRole(j)}
 };
-let ticking=[],clockUpdated=0;
+let tickWork,clockUpdated=0;
 // Follow only explicit parent relationships within this project. Keep the
 // original session on every record for history, stops and time accounting.
 function chatRoots(items,rows){
@@ -1271,43 +1299,48 @@ function updateSessions(state,rows,chatId){
  select.title=labels.get(selected)||'';
  return labels
 }
-function showWorkTimes(people,sessions,chatId=e=>e.session){
+function showWorkTimes(people){
+ // Keep individual times for the session cards and operation history.
  times=new Map(people.map(e=>[demo?e.actor:memberKey(e),e]));
- const groups=new Map(),list=$('workList');
- ticking=[];
+ const groups=new Map();
  for(const e of people){
-  const id=chatId(e);
-  if(!groups.has(id))groups.set(id,[]);
-  groups.get(id).push(e)
+  const owner=e.role<0&&!e.actor;
+  // Unmapped agents have no known role in common.
+  const key=e.role>=0?e.role:owner?'owner':memberKey(e);
+  if(!groups.has(key))groups.set(key,{
+   name:roles[e.role]||(owner?'Product owner':nickname(e)||memberName(e)),
+   color:owner?0:e.role,seconds:null,running:0,missing:0
+  });
+  const group=groups.get(key);
+  if(e.seconds==null){group.missing++;continue}
+  group.seconds=(group.seconds??0)+e.seconds;
+  if(e.running)group.running++
  }
- $('workScope').textContent=demo?tr('Симуляция','Simulation'):tr('По чатам','By chat');
- const out=[];
- for(const id of (demo?groups:sessions).keys()){
-  const group=groups.get(id);
-  if(!group)continue;
-  if(!demo)out.push(el('div',tr('Чат ','Chat ')+(sessions.get(id)||id.slice(0,6)),'workSession'));
-  const max=Math.max(1,...group.map(e=>e.seconds));
-  group.sort((a,b)=>a.role-b.role||identity(a).localeCompare(identity(b)));
-  for(const e of group){
-   const row=el('div',null,'workRow'),label=el('div'),role=e.role<0&&!e.actor?0:e.role;
-   const name=demo?given(e.actor):nickname(e);
-   label.append(dot(role),el('b',name||memberName(e)));
-   if(name)label.append(el('span',memberName(e)));
+ $('workScope').textContent=demo?tr('Симуляция','Simulation'):tr('По ролям','By role');
+ const totals=[...groups.values()];
+ function draw(elapsed){
+  // Each active agent adds one second per second, including parallel work.
+  for(const g of totals)g.total=g.seconds==null?null:g.seconds+elapsed*g.running;
+  totals.sort((a,b)=>(b.total??-1)-(a.total??-1)||a.name.localeCompare(b.name));
+  const max=Math.max(1,totals[0]?.total??0);
+  $('workList').replaceChildren(...totals.map(g=>{
+   const row=el('div',null,'workRow'),label=el('div');
+   label.append(dot(g.color),el('b',g.name));
+   if(g.missing&&g.total!=null)label.append(el('span',tr('неполные данные','partial data')));
    const bar=el('div',null,'workBar'),fill=el('div');
-   fill.style.width=(100*e.seconds/max)+'%';
-   fill.style.background=palette[role]||'#a39683';
+   fill.style.width=(100*(g.total??0)/max)+'%';
+   fill.style.background=palette[g.color]||'#a39683';
    bar.append(fill);
-   const value=el('b',(e.running?'≈ ':'')+workDuration(e.seconds),e.running?'counting':'');
-   if(e.running)ticking.push({value,seconds:e.seconds});
-   row.append(label,bar,value);
-   out.push(row)
-  }
+   row.append(label,bar,el('b',(g.running?'≈ ':'')+workDuration(g.total),g.running?'counting':''));
+   return row
+  }))
  }
- list.replaceChildren(...out);
+ draw(0);
+ tickWork=totals.some(g=>g.running)?draw:null;
  $('workHint').textContent=!people.length?tr('Пока нет данных о времени работы.','No work time recorded yet.'):
   demo?tr('Пример на конец текущего этапа.','Example through the end of this stage.'):
-  [people.some(e=>e.running)&&tr('≈ Время текущей работы уточняется по журналу.','≈ Ongoing work is estimated until confirmed.'),
-   people.some(e=>e.seconds==null)&&tr('Прочерк означает, что данных недостаточно.','A dash means there is not enough data.')].filter(Boolean).join(' ');
+  [tickWork&&tr('≈ Время текущей работы уточняется по журналу.','≈ Ongoing work is estimated until confirmed.'),
+   totals.some(g=>g.seconds==null)&&tr('Прочерк означает, что данных недостаточно.','A dash means there is not enough data.')].filter(Boolean).join(' ');
  $('workHint').hidden=!$('workHint').textContent
 }
 function showTeam(visible,notes,latest=new Map()){
@@ -1495,7 +1528,7 @@ function renderBoard(){
  if(!online)roster.clear();
  const projectState=derive(data?.rows||[],data?.now,online,snap?.items||[],snap?.links||[],roster);
  const chatId=chatRoots(projectState.sessionRows,data?.rows||[]);
- const sessions=updateSessions(projectState,data?.rows||[],chatId);
+ updateSessions(projectState,data?.rows||[],chatId);
  const selected=$('session').value,channel=$('channel').value;
  const matchesSession=e=>!selected||chatId(e)===selected;
  const items=projectState.sessionRows.filter(matchesSession);
@@ -1513,7 +1546,7 @@ function renderBoard(){
   &&!isOfficeMismatch(project(),data?.folder)&&data?.folder?.exists!==false;
  showFilters();
  sessionState=new Map(state.sessionRows.map(e=>[memberKey(e),e]));
- showWorkTimes(workTimes(state,rows,data?.now,online,hookEvidence),sessions,chatId);
+ showWorkTimes(workTimes(state,rows,data?.now,online,hookEvidence));
  showOverview(state,online);
  rememberPairs(state.overlay.arrows);
  showSessions(state,online,chatId);
@@ -1646,7 +1679,7 @@ setInterval(()=>{
   clearDetails();data.snapshot=null;data.beat=null;render();return
  }
  if(elapsed<0||elapsed>3)return;
- for(const {value,seconds} of ticking)value.textContent='≈ '+workDuration(seconds+elapsed)
+ tickWork?.(elapsed)
 },1000);
 setInterval(()=>{
  if(pageBuild&&account?.name&&(demo||!projectId))api('/api/me').catch(()=>{})

@@ -1,5 +1,6 @@
 const tags=['ORCHESTRATOR','ANALYSIS / PLAN','WRITER','DESIGNER','DEVELOPER','REVIEWER','QA','RELEASE'];
-const palette=['#ffc338','#438bff','#7bd336','#ff79a1','#1bcac9','#ff8b21','#ab70ec','#fb604c'];
+const graphite='#242529';
+const palette=['#ffc338','#438bff','#bfc4cf','#ff79a1','#54c6f5','#ff8b21','#ab70ec','#fb604c'];
 // Head pivot, coat colours, individual workstation clipping bounds and hair silhouettes.
 const people=[
  [771,171,'#303750',[556,68,413,239],[[0,-31],[14,-28],[22,-19],[22,-6],[18,10],[12,21],[0,26],[-16,19],[-21,9],[-21,-13],[-15,-24]],49],
@@ -134,7 +135,7 @@ function badge(c,i,p,small=false,placed=[],main=false,count=0){
  }
  dx=Math.min(1530-tw/2,Math.max(6+tw/2,dx));
  c.save();c.translate(dx,dy);c.shadowBlur=7;c.shadowOffsetY=3;c.shadowColor='#29170966';
- rect(c,-tw/2,-h/2,tw,h,11,'#172d2bf5','#ffffffaa');c.shadowColor='transparent';
+ rect(c,-tw/2,-h/2,tw,h,11,graphite+'f5','#ffffffaa');c.shadowColor='transparent';
  orb(c,-tw/2+21,0,small?8:6.5,col);
  c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';c.fillText(name,10,1);c.restore();
  return [dx,dy,tw,h]
@@ -447,12 +448,12 @@ function transfer(c,p,q,edge,t,small,blocks){
   const v=curve(u),prev=curve(u-.01);
   c.save();c.translate(v.x,v.y);c.rotate(Math.atan2(v.y-prev.y,v.x-prev.x));
   c.beginPath();c.moveTo(size*.5,0);c.lineTo(-size*.62,-size*.57);c.lineTo(-size*.36,0);c.lineTo(-size*.62,size*.57);c.closePath();
-  c.lineWidth=small?5:3.5;c.strokeStyle='#13211f';c.stroke();c.fillStyle=color;c.fill();c.restore()
+  c.lineWidth=small?5:3.5;c.strokeStyle='#18191d';c.stroke();c.fillStyle=color;c.fill();c.restore()
  }
  const phase=(t*.65+.32)%1,w=small?9:5;
- stroke(0,1,w+4,'#102321e6');stroke(0,1,w,col);
+ stroke(0,1,w+4,'#18191de6');stroke(0,1,w,col);
  const from=curve(0);
- orb(c,from.x,from.y,w+4,'#102321');orb(c,from.x,from.y,w+1,col);
+ orb(c,from.x,from.y,w+4,'#18191d');orb(c,from.x,from.y,w+1,col);
  if(t&&phase>.04&&phase<.94){
   const dot=curve(phase);
   const radius=(w+2)*clamp(Math.min(phase-.04,.94-phase)*12);
@@ -517,7 +518,7 @@ function balloon(c,i,p,list,small,main,count,t,placed,number=0){
  const desired=below?p.y+54:Math.max(7,bottom-h-9-24*p.s);
  const [x,cap]=placePlate(center,desired,w,h,placed);
  const left=x-w/2,base=cap+h,tip=Math.max(left+24,Math.min(left+w-24,p.x));
- const bg=z?'#f0ebff':'#fffefa',dark=z?'#3f345a':'#192f2d';
+ const bg=z?'#f0ebff':'#fffefa',dark=z?'#3f345a':graphite;
  c.save();c.shadowColor='#160d0866';c.shadowBlur=9;c.shadowOffsetY=4;
  rect(c,left,cap,w,h,small?15:11,dark,'#ffffffaa');c.shadowColor='transparent';
  if(below){
@@ -625,7 +626,7 @@ function namePlate(c,i,p,group,total,scale,t,main,obstacles){
  const below=p.s>.5&&p.y>510;
  const desired=below?p.y+52:Math.max(6,p.y-52-(shown[0].n.waiting?26:0)-h);
  const [x,top]=placePlate(center,desired,w,h,obstacles),left=x-w/2;
- rect(c,left,top,w,h,16,'#192f2d','#fffefa');
+ rect(c,left,top,w,h,16,graphite,'#fffefa');
  for(const [j,{n,hit}] of shown.entries()){
   const a=left+(j%cols)*cell,b=top+(Math.floor(j/cols)+.5)*line;
   if(numbered)marker(c,a+pad/2,b,i,hit.index+1,size*.46);
@@ -656,14 +657,14 @@ function groupBalloon(c,i,p,group,small,t,main,placed,total){
  const line=small?29:27,top=small?36:32,w=small?444:408,h=top+shown.length*line+6;
  const [x,y]=placePlate(p.x,Math.max(6,p.y-48-h),w,h,placed),left=x-w/2;
  c.save();c.shadowColor='#130f0a9c';c.shadowOffsetY=4;c.shadowBlur=9;
- rect(c,left,y,w,h,11,'#192f2d','#fff9ec');c.shadowColor='transparent';
+ rect(c,left,y,w,h,11,graphite,'#fff9ec');c.shadowColor='transparent';
  rect(c,left+1,y+top,w-2,h-top-1,[0,0,11,11],'#fffefa');
  orb(c,left+19,y+top/2,7,palette[i]);c.fillStyle='#fff';c.textAlign='left';c.textBaseline='middle';
  setFont(c,small?26:22);c.fillText((main&&i===0?'Product owner':tags[i])+' ×'+total,left+35,y+top/2+1);
  shown.forEach((note,j)=>{
   const cy=y+top+(j+.5)*line;
   marker(c,left+20,cy,i,group[start+j].j+1,line*.39);
-  setFont(c,small?26:23,false);c.textAlign='left';c.fillStyle=note.waiting?'#593887':'#192f2d';
+  setFont(c,small?26:23,false);c.textAlign='left';c.fillStyle=note.waiting?'#593887':graphite;
   let text=caption(note);
   if(c.measureText(text).width>w-54){
    while(text.length&&c.measureText(text+'…').width>w-54)text=text.slice(0,-1);
@@ -826,7 +827,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
    c.save();if(exiting)c.globalAlpha=clamp((1000-v.y)/52);
    const size=mini?48:compact?29:22,h=size+12;
    setFont(c,size);const width=Math.min(193,c.measureText(badge).width+44);
-   rect(c,x-width/2,y-h/2,width,h,12,'#192f2d','#ffffffaa');orb(c,x-width/2+15,y,mini?10:7,palette[i]);
+   rect(c,x-width/2,y-h/2,width,h,12,graphite,'#ffffffaa');orb(c,x-width/2+15,y,mini?10:7,palette[i]);
    c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';c.fillText(badge,x+8,y+1,width-32);
    const cap=[x,y,width,h];
    hits.push({x:v.x,y:v.y,posture:v,slot,exiting,r:50,i,index,label,note:{...rest,owner,away:!returning&&!exiting},cap});

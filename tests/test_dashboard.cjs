@@ -15,7 +15,8 @@ class Element{
 const nodes=Object.fromEntries([...fs.readFileSync(web+'index.html','utf8').matchAll(/id="(\w+)"/g)].map(m=>[m[1],new Element(m[1])]));
 const projects=[{id:'one',name:'Catalog',paired:true},{id:'two',name:'Inventory',paired:false}];
 const event={source:'mac',stamp:100,role:5,actor:'R',session:'S',event:'SubagentStart',turn:'T',target:-1};
-const ctx=vm.createContext({document:{documentElement:{},querySelectorAll:()=>[],createElement:t=>new Element(t),body:new Element(),getElementById:id=>nodes[id]},window:{addEventListener(){}},
+const listeners={};
+const ctx=vm.createContext({document:{documentElement:new Element('html'),querySelectorAll:()=>[],createElement:t=>new Element(t),body:new Element(),getElementById:id=>nodes[id]},window:{addEventListener(name,fn){listeners[name]=fn}},
   URLSearchParams,location:{hash:''},Image:class {},AbortController,Option:class{
    constructor(text,value){this.textContent=text;this.value=value}
   },localStorage:{getItem(){},setItem(){}},
@@ -30,8 +31,41 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.equal(ctx.document.documentElement.lang,'en');
  assert.equal(nodes.add.textContent,'＋ Add project');
  assert.equal(nodes.signal.textContent,'Collector online');
- assert.equal(nodes.workList.children.length,3);
- assert.equal(nodes.workList.children[1].children[2].textContent,'≈ 00:00:02');
+ assert.equal(nodes.workList.children.length,2);
+ assert.equal(nodes.workList.children[0].children[2].textContent,'≈ 00:00:02');
+ assert.equal(nodes.theme.title,'Light theme');
+ nodes.theme.onclick();
+ assert.equal(nodes.theme.title,'Dark theme');
+ nodes.theme.onclick();
+ // The map also fills the window when the native API is blocked.
+ nodes.map.requestFullscreen=async()=>{throw Error('fullscreen disabled')};
+ await nodes.zoom.onclick();
+ assert.equal(vm.runInContext('expanded',ctx),true);
+ listeners.keydown({key:'Escape'});
+ assert.equal(vm.runInContext('expanded',ctx),false);
+ nodes.map.requestFullscreen=async()=>{ctx.document.fullscreenElement=nodes.map};
+ ctx.document.exitFullscreen=async()=>{ctx.document.fullscreenElement=null};
+ await nodes.zoom.onclick();
+ await nodes.exitZoom.onclick();
+ assert.equal(ctx.document.fullscreenElement,null);
+ assert.equal(vm.runInContext('expanded',ctx),false);
+ const timesByRole=()=>nodes.workList.children.map(row=>[row.children[0].children[1].textContent,row.children[2].textContent]);
+ ctx.showWorkTimes([
+  {session:'S',actor:'R',role:5,seconds:null},
+  {session:'S',actor:'D',role:4,seconds:10.5,running:true},
+  {session:'S',actor:'E',role:4,seconds:1},
+  {session:'T',actor:'F',role:4,seconds:1.5,running:true},
+  {session:'T',actor:'G',role:4,seconds:null},
+  {session:'S',actor:'Q',role:6,seconds:15},
+  {session:'S',actor:'',role:-1,seconds:0}
+ ]);
+ assert.deepEqual(timesByRole(),[['QA','00:00:15'],['Developer','≈ 00:00:13'],['Product owner','00:00:00'],['Reviewer','—']]);
+ assert.equal(nodes.workList.children[1].children[0].children[2].textContent,'partial data');
+ vm.runInContext('tickWork(2)',ctx);
+ assert.deepEqual(timesByRole()[0],['Developer','≈ 00:00:17']);
+ assert.equal(nodes.workList.children[0].children[1].children[0].style.width,'100%');
+ assert.equal(vm.runInContext("times.get('S:D').seconds",ctx),10.5);
+ ctx.render();
  assert.equal(ctx.systemMessage('Логин занят'),'Username already taken.');
  nodes.demo.onclick();
  assert.equal(nodes.workScope.textContent,'Simulation');
@@ -44,6 +78,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
  nodes.language.onclick();
  assert.equal(ctx.document.documentElement.lang,'ru');
  assert.equal(nodes.signal.textContent,'Сборщик на связи');
+ assert.equal(nodes.theme.title,'Светлая тема');
  nodes.language.onclick();
  assert.equal(nodes.manage.textContent,'Connection');
  nodes.language.onclick();
@@ -65,12 +100,9 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.equal(nodes.summary.textContent,ctx.nickname({session:'PS'})+' (Product owner) → '+alias('C')+' (Developer)');
  assert.equal(card(2).children[0].children[0].children[1],'Developer №4 · '+alias('D'));
  assert.equal(nodes.roster.children[4].children.length,5);
- assert.equal(nodes.workScope.textContent,'По чатам');
+ assert.equal(nodes.workScope.textContent,'По ролям');
  nodes.session.value='PS';nodes.session.onchange();
- assert.equal(nodes.workList.children.length,6);
- assert.match(nodes.workList.children[0].textContent,/^Чат PS · Без названия/);
- assert.equal(nodes.workList.children[2].children[0].children[1].textContent,alias('A'));
- assert.equal(nodes.workList.children[2].children[2].textContent,'—');
+ assert.deepEqual(timesByRole(),[['Developer','—'],['Product owner','—']]);
  nodes.session.value='';nodes.session.onchange();
  assert.equal(ctx.folderKey('Demo Shop'),ctx.folderKey('demo-shop'));
  vm.runInContext(`Object.assign(data.snapshot.items[1],{action:'result',previous:true,activity:'Проверка правок · List.tsx',progress:'Проверяю панель инструментов'}); render()`,ctx);
@@ -194,7 +226,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
  await card(1).onclick();
  assert.equal(nodes.session.value,'idle1234');
  assert.equal(nodes.sessions.children.length,2);
- assert.equal(nodes.workList.children.length,2);
+ assert.equal(nodes.workList.children.length,1);
  assert.equal(nodes.events.children.length,1);
  assert.equal(nodes.pairs.hidden,true);
  assert.match(nodes.summary.textContent,/свет выключен/);
@@ -208,7 +240,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
  nodes.channel.value='';nodes.channel.onchange();
  nodes.session.value='active12';nodes.session.onchange();
  assert.equal(nodes.pairs.children.length,1);
- assert.equal(nodes.workList.children.length,3);
+ assert.equal(nodes.workList.children.length,2);
  assert.equal(nodes.events.children.length,0);
  nodes.language.onclick();
  assert.equal(labels()[0],'All chats');
@@ -246,7 +278,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
  await card(3).onclick();
  assert.equal(nodes.session.value,'Alpha');
  assert.equal(nodes.sessions.children.length,4);
- assert.equal(nodes.workList.children.length,4);
+ assert.equal(nodes.workList.children.length,3);
  assert.equal(nodes.events.children.length,2);
  assert.equal(nodes.pairs.children.length,1);
  assert.match(read(nodes.overview),/Недавний сигнал · 3/);
@@ -256,7 +288,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.equal(labels()[1],'Alpha · Поиск товаров');
  nodes.session.value='Beta';nodes.session.onchange();
  assert.equal(nodes.sessions.children.length,3);
- assert.equal(nodes.workList.children.length,3);
+ assert.equal(nodes.workList.children.length,2);
  assert.equal(nodes.events.children.length,1);
  assert.match(read(nodes.overview),/Недавний сигнал · 2/);
  assert.doesNotMatch(read(nodes.workList)+read(nodes.events),/Alpha|Поиск товаров/);
