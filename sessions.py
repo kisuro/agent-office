@@ -703,8 +703,24 @@ def oc_exchanges(db,parent,children,now,include_text=False):
         if child in children and isinstance(stamp,int):
             yield stamp/1000,child,parent,'reply',text
 
+def oc_comment(raw,before_tool):
+    """V2 persists assistant text at text.end. Unphased prose needs a following tool."""
+    try:part=json.loads(raw)
+    except (ValueError,TypeError,RecursionError):return None
+    if not isinstance(part,dict) or part.get('type','text')!='text':return None
+    if part.get('synthetic') or part.get('ignored'):return None
+    native=part.get('native',{})
+    if not isinstance(native,dict):return None
+    phases=[obj['phase'] for obj in (part,native,*native.values())
+            if isinstance(obj,dict) and obj.get('phase') is not None]
+    if phases:
+        if any(p!='commentary' for p in phases):return None
+    elif not before_tool:return None
+    # An empty filtered comment supersedes the previous caption.
+    return task_details.excerpt(part.get('text'))
+
 def opencode_sessions(roots,local,now,chats=None):
-    """OpenCode V2. Read lifecycle markers and allowlisted activity, never message bodies."""
+    """OpenCode V2. Public excerpts are restricted to the local detail scan."""
     try:
         with closing(opencode_db()) as db:
             return read_opencode(db,roots,local,now,chats)
@@ -712,6 +728,7 @@ def opencode_sessions(roots,local,now,chats=None):
 
 def read_opencode(db,roots,local,now,chats):
     found=[]
+    comments=chats is not None and os.getenv('OFFICE_PLAN_TITLES')!='0'
     with db:
         db.execute('BEGIN')
         candidates=db.execute('''SELECT id,parent_id,directory,agent,time_busy,time_idle
@@ -736,21 +753,38 @@ def read_opencode(db,roots,local,now,chats):
             stamp=(idle or busy)/1000
             action='stopped' if idle else 'work'
             calls=[]
-            # Limit the join to recent messages. Only extract a tool name, never its input or output.
-            messages=db.execute('''SELECT id,time_updated FROM session_message
+            notes=[]
+            # Only extract a tool name, never its input or output.
+            messages=db.execute('''SELECT id,time_updated,time_created FROM session_message
                 WHERE session_id=? AND type='assistant' ORDER BY seq DESC LIMIT 32''',(sid,))
-            for mid,updated in messages:
+            for mid,updated,created in messages:
                 if not isinstance(updated,int) or not busy<=updated<=(idle or (now+30)*1000):continue
                 stamp=max(stamp,updated/1000)
                 if now-updated/1000>=HISTORY or len(calls)>=task_details.HISTORY_LIMIT:continue
-                for at,name in db.execute('''SELECT time_updated,
+                last_tool=None
+                for at,name,ordinal in db.execute('''SELECT time_updated,
                         CASE WHEN length(CAST(data AS BLOB))<=262144 THEN
-                            CASE WHEN json_valid(data) THEN json_extract(data,'$.name') END END
+                            CASE WHEN json_valid(data) THEN json_extract(data,'$.name') END END,ordinal
                         FROM session_part WHERE session_id=? AND message_id=? AND type='tool'
                         ORDER BY ordinal DESC LIMIT 32''',(sid,mid)):
                     if not isinstance(at,int) or not busy<=at<=(idle or (now+30)*1000):continue
                     if now-at/1000>=HISTORY:continue
+                    if last_tool is None and isinstance(ordinal,int):last_tool=ordinal
                     calls.append((at/1000,OC_TOOLS.get(name,'tool')))
+                if not comments or len(notes)>=task_details.HISTORY_LIMIT:continue
+                if not isinstance(created,int) or created<busy:continue
+                # Parts can be persisted after the message timestamp while a tool is running.
+                floor=max(created,(now-HISTORY)*1000)
+                ceiling=min(idle or now*1000,now*1000)
+                for at,ordinal,raw in db.execute('''SELECT time_updated,ordinal,data FROM session_part
+                        WHERE session_id=? AND message_id=? AND type='text'
+                        AND length(CAST(data AS BLOB))<=262144 ORDER BY ordinal DESC LIMIT 32''',(sid,mid)):
+                    if not isinstance(at,int) or not floor<=at<=ceiling:continue
+                    if not isinstance(ordinal,int):continue
+                    text=oc_comment(raw,last_tool is not None and ordinal<last_tool)
+                    if text is not None:
+                        stamp=max(stamp,at/1000)
+                        notes.append(dict(kind='commentary',stamp=at/1000,label=text))
             calls.sort(key=lambda r:-r[0])
             if calls:
                 latest,kind=calls[0]
@@ -766,6 +800,8 @@ def read_opencode(db,roots,local,now,chats):
                 if child:families.setdefault((pid,parent),set()).add(sid)
             history=[dict(kind='call',stamp=at,label=OC_LABELS[kind])
                      for at,kind in calls[:task_details.HISTORY_LIMIT]]
+            if notes:
+                history=sorted(history+notes,key=lambda r:-r['stamp'])[:task_details.HISTORY_LIMIT]
             found.append((pid,key,item,observe.anon(agent),history))
         pairs={}
         for (pid,parent),children in families.items():
@@ -901,13 +937,18 @@ class Scanner:
                 self.opencode[pid].add(key)
                 profiles[pid,key]=profile
                 if os.getenv('OFFICE_PLAN_TITLES')!='0':
-                    self.operations[pid][item['session'],key]=history
+                    note=next((r for r in history if r['kind']=='commentary'),None)
+                    if note and note['label'] and item['status']=='recent' and now-note['stamp']<task_details.AGE:
+                        detail=dict(progress=task_details.progress_line(note['label']),progressAt=note['stamp'])
+                        self.details[pid][key]=(item['turn'],item['stamp'],detail)
+                    self.operations[pid][item['session'],key]=[r for r in history if r['label']]
             for pid,pairs in self.oc_chats.items():
                 for key,pair in pairs.items():
                     edge=pair.edge
                     if os.getenv('OFFICE_PLAN_TITLES')!='0':
                         child=rows[pid][key]
-                        self.details[pid][key]=(child['turn'],child['stamp'],{'chatLink':edge})
+                        detail=self.details[pid].setdefault(key,(child['turn'],child['stamp'],{}))
+                        detail[2]['chatLink']=edge
                     if 0<=now-edge['stamp']<FLOW_SECONDS:
                         flows[pid][edge['sender'],edge['receiver']]=edge
         result={}
