@@ -2,6 +2,7 @@
 """Agent Office desktop. Python 3.11+. Run with --help. No package installation required."""
 import argparse
 import contextlib
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -275,13 +276,34 @@ def flush(pid,v,snapshot=None):
         return len(records)
 
 # In-process only. Never include task details in HTTP ingestion or the disk queue.
-local_details={}
-local_titles={}
-local_profiles={}
-local_operations={}
-local_chats={}
+@dataclass(frozen=True)
+class LocalProject:
+    chat: tuple
+    details: dict
+    operations: dict
+    profiles: dict
+    titles: dict
+
+
+local_projects={}
+
+
+def collect_local(scanner,projects,roots,snaps,origin):
+    """Build one consistent view per local binding before publishing the scan."""
+    import conversations
+    histories={p:scanner.operations[p] for p in scanner.details if projects[p]['url']==origin}
+    chats=conversations.indexes(scanner,histories)
+    titles=sessions.chat_titles(scanner.home,snaps,histories)
+    result={}
+    for pid,operations in histories.items():
+        device=hashlib.sha256(projects[pid]['key'].encode()).hexdigest()
+        result[pid,roots[pid],device]=LocalProject(
+            chats[pid],scanner.details[pid],operations,scanner.profiles[pid],titles.get(pid,{}))
+    return result
+
+
 def run(remote=False,local_origin=None):
-    global local_details,local_titles,local_profiles,local_operations,local_chats
+    global local_projects
     prepare()
     nextbeat={};retry={};last={};keys={}
     scanner=None
@@ -298,15 +320,7 @@ def run(remote=False,local_origin=None):
                 try:
                     snaps=scanner.scan(roots)
                     if local_origin and local_origin.startswith('http://127.0.0.1:'):
-                        import conversations
-                        local_chats={(p,roots[p],hashlib.sha256(projects[p]["key"].encode()).hexdigest()):conversations.index(scanner,p)
-                                     for p in scanner.details if projects[p]["url"]==local_origin}
-                        local_details={p:details for p,details in scanner.details.items() if projects[p]['url']==local_origin}
-                        local_operations={(p,roots[p],hashlib.sha256(projects[p]['key'].encode()).hexdigest()):scanner.operations[p]
-                                          for p in local_details}
-                        local_profiles={key:scanner.profiles[key[0]] for key in local_operations}
-                        titles=sessions.chat_titles(home,snaps,{p:scanner.operations[p] for p in local_details})
-                        local_titles={key:titles.get(key[0],{}) for key in local_operations}
+                        local_projects=collect_local(scanner,projects,roots,snaps,local_origin)
                     status=hook_status()
                     for value in snaps.values():value['hooks']=status
                 except (ValueError,TypeError,OSError,RuntimeError,sqlite3.Error):

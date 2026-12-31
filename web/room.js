@@ -1056,17 +1056,19 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
    p.hit.cap=box;
    badges[i]??=box;placed.push(box);occupied.push(box)
  }
+ const participants=arrows.length?groups.flat():[];
  for(const edge of arrows){
    if((edge.sender&&!peers.has(edge.sender))||(edge.receiver&&!peers.has(edge.receiver)))continue;
    const from=peers.get(edge.sender)||groups[edge.a][0]||poses[edge.a],to=peers.get(edge.receiver)||groups[edge.b][0]||poses[edge.b];
-   const obstacles=placed.concat(groups.flat().filter(p=>p!==from&&p!==to).map(p=>[p.x,p.y,95,95]));
+   const obstacles=placed.slice();
    c.save();
    for(const [x,y,w,h] of placed){
     c.beginPath();c.rect(-west,0,west+fullWidth,1024);c.roundRect(x-w/2-2,y-h/2-2,w+4,h+4,16);c.clip('evenodd')
    }
    // Short paths across a crowded desk must not obscure another face or number.
-   for(const p of groups.flat()){
+   for(const p of participants){
     if(p===from||p===to)continue;
+    obstacles.push([p.x,p.y,95,95]);
     c.beginPath();c.rect(-west,0,west+fullWidth,1024);c.moveTo(p.x+43*p.size,p.y);
     c.arc(p.x,p.y,43*p.size,0,Math.PI*2);c.clip('evenodd')
    }

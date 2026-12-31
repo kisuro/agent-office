@@ -227,7 +227,9 @@ function overlays(active,sessionRows,reports,rows,links,now,connected,{belongs,r
  const add=(a,b,stamp,kind,sender='',receiver='')=>{
    const key=(sender||a)+':'+(receiver||b);
    if(!connected||a<0||b<0||stamp>now+2||now-stamp>=12||edges.has(key))return;
-   edges.add(key);arrows.push({a,b,stamp,kind,sender,receiver})
+   const edge={a,b,stamp,kind,sender,receiver};
+   edges.add(key);arrows.push(edge);
+   return edge
  };
  for(const e of [...sessionRows,...active])members.set(e.actor||e.session,e);
  // Prefer a confirmed transfer over a duplicate start hook for the same pair.
@@ -257,14 +259,11 @@ function overlays(active,sessionRows,reports,rows,links,now,connected,{belongs,r
  }
  for(const e of rows){
    if(e.source!=='report'||!['handoff','fix'].includes(e.event)||e.target<0||e.target===e.role)continue;
-   add(e.role,e.target,e.stamp,e.event);
- }
- for(const edge of arrows){
-   const {a,b,kind,stamp}=edge;
-   if(!['handoff','fix'].includes(kind))continue;
-   const report=rows.find(e=>e.source==='report'&&e.stamp===stamp&&e.role===a&&e.target===b&&e.event===kind);
-   edge.ticket=report?.ticket;
-   const ref={source:'report',ticket:report?.ticket,session:report?.session};
+   const edge=add(e.role,e.target,e.stamp,e.event);
+   if(!edge)continue;
+   const {a,b,kind}=edge;
+   edge.ticket=e.ticket;
+   const ref={source:'report',ticket:e.ticket,session:e.session};
    if(!notes[a].length)notes[a].push({...ref,id:mapId({...ref,role:a}),text:kind==='fix'?tr('Возврат на доработку','Returning for fixes'):tr('Передаёт задачу','Handing off work')});
    if(!notes[b].length)notes[b].push({...ref,id:mapId({...ref,role:b}),text:kind==='fix'?tr('Получает замечания','Receiving feedback'):tr('Получает задачу','Receiving work')})
  }
@@ -391,31 +390,46 @@ function pausedHook(hook,byMember){
  if(item.source==='log'&&hook.stamp>item.stamp&&(!hook.turn||!item.turn))return;
  return item
 }
-function derive(rows,now,connected,items=[],links=[],roster,hookEvidence){
- const open=new Map(),reports=new Map(),latest=new Map(),counts=roles.map(()=>0);
- for(const e of [...rows].reverse()){
+function indexEvents(rows){
+ const open=new Map(),reports=new Map(),latest=new Map(),byMember=new Map();
+ const memberStops=new Map(),sessionStops=new Map();
+ // Newest rows come first. Replay chronologically so ties follow the server's sequence.
+ for(let i=rows.length-1;i>=0;i--){
+  const e=rows[i];
   if(e.source==='report'){reports.set(e.ticket+':'+e.role,e);continue}
   if(e.source!=='mac')continue;
   const key=memberKey(e);
+  if(e.actor)byMember.set(key,e);
   if(e.event==='SubagentStart')open.set(key,e);
-  if(e.event==='SubagentStop')open.delete(key);
+  if(e.event==='SubagentStop'){
+   open.delete(key);
+   memberStops.set(key,Math.max(memberStops.get(key)??-Infinity,e.stamp))
+  }
   if(['SessionEnd','Interrupt','Stop'].includes(e.event)){
+   if(!sessionStops.has(e.session))sessionStops.set(e.session,[]);
+   sessionStops.get(e.session).push(e);
    for(const [k,v] of open)if(v.session===e.session&&(e.event==='SessionEnd'||!e.turn||!v.turn||v.turn===e.turn))open.delete(k);
   }
   if(e.role>=0)latest.set(e.role,e);
  }
+ function stopped(e,key){
+  return memberStops.get(key)>=e.stamp||sessionStops.get(e.session)?.some(x=>
+   x.stamp>=e.stamp&&(!x.turn||!e.turn||x.turn===e.turn))
+ }
+ return {open,reports,latest,byMember,stopped}
+}
+function derive(rows,now,connected,items=[],links=[],roster,hookEvidence){
+ const {open,reports,latest,byMember,stopped}=indexEvents(rows);
+ const counts=roles.map(()=>0);
  const recent=e=>connected&&now-e.stamp>=-30&&now-e.stamp<900;
  const current=[],seen=new Set(),sessionRows=[];
  for(const item of items){
   const key=memberKey(item);
   if(seen.has(key))continue;
-  const hook=rows.find(e=>e.source==='mac'&&e.actor&&memberKey(e)===key);
-  let e={...item};
+  const hook=byMember.get(key);
+  const e={...item};
   if(e.source==='log'&&e.status==='recent'&&now-e.stamp>180)e.status='uncertain';
-  const stopped=rows.some(x=>x.source==='mac'&&x.stamp>=e.stamp&&(
-    (x.event==='SubagentStop'&&memberKey(x)===key)||
-    (['Stop','SessionEnd','Interrupt'].includes(x.event)&&x.session===e.session&&(!x.turn||!e.turn||x.turn===e.turn))));
-  if(stopped&&e.source==='log'&&e.status!=='idle'){e.status='idle';e.action='stopped'}
+  if(e.source==='log'&&e.status!=='idle'&&stopped(e,key)){e.status='idle';e.action='stopped'}
   if(hook&&hook.role>=0&&e.role===-1)e.role=hook.role;
   // A stale opening hook is not evidence that an uncertain session is running.
   if(e.source==='runtime'||!hook||hook.stamp<=e.stamp||e.status==='recent')seen.add(key);
@@ -1628,7 +1642,7 @@ function renderBoard(fromPoll){
   $('summary').textContent=label;$('active').textContent=tr('Пример','Example');$('clock').textContent=tr('Сценарий','Scenario');
   box.replaceChildren(el('b',label),tr('Это вымышленная задача. Журнал проекта не изменяется.','This is a fictional task. Your project log stays unchanged.'));
   const sample=demoOverlay(step);
-  log.replaceChildren(...(sample.finale?[]:demoSteps.slice(0,step+1)).reverse().map(([p,l],j)=>el('div',(step+1-j)+'. '+l,'entry')));
+  log.replaceChildren(...(sample.finale?[]:demoSteps.slice(0,step+1)).reverse().map(([,l],j)=>el('div',(step+1-j)+'. '+l,'entry')));
   $('overview').hidden=$('filterScope').hidden=true;
   $('sessions').replaceChildren();sessionState.clear();
   showWorkTimes(sample.finale?[]:demoTimes(step),sample.finale);

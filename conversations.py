@@ -12,19 +12,24 @@ import sessions
 import task_details
 
 
-def index(scanner, project):
-    """Reuse the collector's allowlist, without retaining its mutable state."""
-    files, aliases = {}, {}
+def indexes(scanner, projects):
+    """Group allowed files in one pass, keeping aliases local to each project."""
+    sources = {pid: (scanner.home / 'sessions', {}, {}) for pid in projects}
     for path, (_, _, state) in scanner.cache.items():
-        if not state or state['pid'] != project:
+        if not state or state['pid'] not in sources:
             continue
+        _, files, aliases = sources[state['pid']]
         actor = state['actor'] or state['session']
         files.setdefault(actor, []).append(path)
         for alias in state.get('aliases', []):
             aliases.setdefault((state['session'], alias), set()).add(actor)
         if not state['actor']:
             aliases.setdefault((state['session'], observe.anon('/root')), set()).add(actor)
-    return scanner.home / 'sessions', files, aliases
+    return sources
+
+
+def index(scanner, project):
+    return indexes(scanner, [project])[project]
 
 
 # Chat is local and multiline. Keep the stricter task-card policy elsewhere.

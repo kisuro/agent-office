@@ -1,5 +1,5 @@
 """Integration tests. No account credentials or existing repositories required."""
-import os,sys,subprocess,tempfile,time,socket,json,shlex,unittest,urllib.request,urllib.error,threading
+import os,sys,subprocess,tempfile,time,socket,json,shlex,unittest,threading
 from pathlib import Path
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1]
@@ -11,14 +11,14 @@ for k in ('OFFICE_ORIGIN','OPENAI_CLIENT_ID','OFFICE_CONTAINER'):os.environ.pop(
 with socket.socket() as sock:
     sock.bind(('127.0.0.1',0))
     os.environ['PORT']=str(sock.getsockname()[1])
-import server,bridge,observe,identity,httpx,uvicorn
+import server,bridge,identity,httpx,uvicorn
 url=server.ORIGIN
 class Office(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.srv=uvicorn.Server(uvicorn.Config(server.app,host='127.0.0.1',port=server.PORT,log_level='error',access_log=False))
         cls.t=threading.Thread(target=cls.srv.run,daemon=True);cls.t.start()
-        for i in range(100):
+        for _ in range(100):
             if cls.srv.started:break
             time.sleep(.04)
         cls.owner=cls.client();cls.member=cls.client()

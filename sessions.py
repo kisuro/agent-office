@@ -568,7 +568,7 @@ def local_messages(group,histories,details,resolve,now):
     incoming={}
     def person(key):
         return {k:group[key][k] for k in ('session','actor','role')}
-    for (session,key),rows in histories.items():
+    for (_,key),rows in histories.items():
         owner=group[key]
         for index,row in enumerate(rows):
             send=row.get('dispatch')
@@ -668,9 +668,9 @@ class Scanner:
                 if os.getenv('OFFICE_PLAN_TITLES')!='0':
                     self.operations[s['pid']][s['session'],key]=[
                         row for _,row in reversed(s.get('operations',[])) if -30<=now-row['stamp']<HISTORY]
-                if status=='recent' and os.getenv('OFFICE_PLAN_TITLES')!='0':
-                    detail=task_details.current(s,now)
-                    if detail:self.details[s['pid']][key]=(s['turn'],s['stamp'],detail)
+                    if status=='recent':
+                        detail=task_details.current(s,now)
+                        if detail:self.details[s['pid']][key]=(s['turn'],s['stamp'],detail)
                 d[key]=record
         if now>=self.rpc_due:
             self.live={}

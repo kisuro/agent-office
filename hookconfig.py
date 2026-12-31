@@ -1,7 +1,6 @@
 """Plan reversible changes to the office's handlers, never migrate third-party handlers."""
 import json
 import time
-from pathlib import Path
 import observe
 
 BEGIN='# BEGIN Agent Office hooks'
@@ -47,16 +46,18 @@ def changes(hooks,command,previous,remove,edit):
             for event in observe.EVENTS:
                 if after['hooks'][event][:-1]!=before.get('hooks',{}).get(event,[]):
                     raise ValueError('Нельзя безопасно дополнить существующие хуки.')
-        if raw!=content.encode():updates.append((toml,raw,content.encode()))
-        if old is not None and json.loads(old)!=json.loads(new):
-            if json.loads(new)=={'hooks':{}}:new=None
-            updates.append((hooks,old,new))
+        encoded=content.encode()
+        if raw!=encoded:updates.append((toml,raw,encoded))
+        if old is not None:
+            edited=json.loads(new)
+            if json.loads(old)!=edited:
+                updates.append((hooks,old,None if edited=={'hooks':{}} else new))
     elif (old is not None or not remove) and old!=new:
         updates.append((hooks,old,new))
     return updates
 
 def apply(updates,state,write):
-    for path,old,new in updates:
+    for path,old,_ in updates:
         if data(path)!=old:raise ValueError(path.name+' изменился. Повторите настройку.')
         if old is not None:
             backup=state/(path.name+'-'+str(time.time_ns())+'.bak')

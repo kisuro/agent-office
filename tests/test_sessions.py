@@ -97,6 +97,27 @@ class Files(unittest.TestCase):
             (project/'AGENTS.md').write_bytes(b'\xff')
             self.assertEqual(project_roles.apply(project,[],[],{}),{6:'Checker',2:'Sound artist'})
 
+    def test_local_views_follow_project_folder_and_device(self):
+        left=self.write()
+        right=self.write('other',folder=1)
+        snaps=self.watch.scan(self.roots)
+        origin='http://127.0.0.1:8787'
+        projects={pid:dict(url=origin,key=pid) for pid in self.roots}
+        def collect():
+            return bridge.collect_local(self.watch,projects,self.roots,snaps,origin)
+        views=collect()
+        self.assertEqual(len(views),2)
+        for (pid,root,_),view in views.items():
+            self.assertEqual(root,self.roots[pid])
+            self.assertEqual(list(view.chat[1].values()),[[left if pid=='Catalog' else right]])
+            self.assertIs(view.operations,self.watch.operations[pid])
+            self.assertIs(view.details,self.watch.details[pid])
+        projects['Inventory']['url']='https://example.invalid'
+        projects['Catalog']['key']='replacement'
+        changed=collect()
+        self.assertEqual([key[0] for key in changed],['Catalog'])
+        self.assertTrue(views.keys().isdisjoint(changed))
+
     def test_chat_full_history_same_role_and_privacy(self):
         import conversations
         main=self.write()
@@ -645,7 +666,8 @@ class Files(unittest.TestCase):
         self.assertFalse(rows[3]['reply'])
         self.assertEqual(rows[3]['added'],1)
         self.assertEqual(rows[3]['outcome'],'Правки применены')
-        self.assertNotRegex(str(self.watch.cache),'secret|private|Process exited|src/|npm test')
+        # Keys are log paths, which can start with /private/var on macOS.
+        self.assertNotRegex(str(self.watch.cache.values()),'secret|private|Process exited|src/|npm test')
 
     def test_only_safe_progress(self):
         main=self.write()

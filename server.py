@@ -90,8 +90,8 @@ def login(c,r,uid,redirect=False):
     resp=RedirectResponse('/',303) if redirect else JSONResponse({'ok':True})
     resp.set_cookie(COOKIE,tok,httponly=True,secure=SECURE,samesite='lax',max_age=43200)
     return resp
-def own(c,r,pid):
-    rec=c.execute('SELECT * FROM projects WHERE uid=? AND id=?',(user(c,r)['id'],pid)).fetchone()
+def own(c,u,pid):
+    rec=c.execute('SELECT * FROM projects WHERE uid=? AND id=?',(u['id'],pid)).fetchone()
     if not rec: fail(404,'Проект не найден')
     return rec
 def bearer(r):
@@ -152,7 +152,7 @@ def me(r:Request):
         if local:
             import bridge
             picker=bridge.picker_available()
-        return dict(build=BUILD,updates=update_status() if local_owner(r,u) else '',
+        return dict(build=BUILD,updates=update_status() if local else '',
                     mac=bool(mac),chatgpt=LOGIN,name=u['name'],admin=u['admin'],linked=bool(u['oid']),projects=projects,local=local,picker=picker,windows=local and os.name=='nt')
 class Strict(BaseModel):
     model_config=ConfigDict(extra='forbid',strict=True,allow_inf_nan=False)
@@ -260,8 +260,9 @@ def candidates(r:Request):
 @app.get('/api/projects/{pid}/diagnostics')
 def local_diagnostics(pid:str,r:Request):
     with db() as c:
-        if not local_owner(r,user(c,r)):fail(403)
-        binding=local_binding(own(c,r,pid))
+        u=user(c,r)
+        if not local_owner(r,u):fail(403)
+        binding=local_binding(own(c,u,pid))
     if not binding:return {}
     import bridge
     ref,roots=binding
@@ -314,19 +315,20 @@ def new_local_project(r:Request,b:NewLocalProject):
 @app.post('/api/projects/{pid}/local')
 def auto_connect(pid:str,r:Request,b:Selection):
     with db() as c:
-        if not local_owner(r,user(c,r)):fail(403)
-        check_selection(own(c,r,pid),b)
+        u=user(c,r)
+        if not local_owner(r,u):fail(403)
+        check_selection(own(c,u,pid),b)
     import bridge
     root=selected_root(b.folder)
     with db(True) as c:
-        p=own(c,r,pid)
+        p=own(c,user(c,r),pid)
         check_selection(p,b)
         if b.previous==digest(str(root)):return {}
         c.execute('DELETE FROM snapshots WHERE pid=?',(pid,))
         key=token()
         c.execute('UPDATE projects SET device=?,pair=NULL,beat=NULL WHERE id=?',(digest(key),pid))
         try:bridge.local_link(LOCAL,pid,p['name'],root,key)
-        except (ValueError,OSError) as exc:fail(409,'Проверьте, что папка свободна и доступна для подключения.')
+        except (ValueError,OSError):fail(409,'Проверьте, что папка свободна и доступна для подключения.')
     return {}
 
 @app.post('/api/mac/pair')
@@ -386,20 +388,20 @@ def add(r:Request,b:Title):
 def pair(r:Request,pid:str):
     code=token()
     with db(True) as c:
-        own(c,r,pid)
+        own(c,user(c,r),pid)
         c.execute('UPDATE projects SET pair=?,until=? WHERE id=?',(digest(code),now()+600,pid))
     return dict(code=ORIGIN+'#'+code)
 @app.post('/api/projects/{pid}/revoke')
 def revoke(r:Request,pid:str):
     with db(True) as c:
-        own(c,r,pid)
+        own(c,user(c,r),pid)
         c.execute('UPDATE projects SET device=NULL,beat=NULL,pair=NULL WHERE id=?',(pid,))
         c.execute('DELETE FROM snapshots WHERE pid=?',(pid,))
     return {}
 @app.post('/api/projects/{pid}/delete')
 def delete(r:Request,pid:str):
     with db(True) as c:
-        own(c,r,pid)
+        own(c,user(c,r),pid)
         c.execute('DELETE FROM projects WHERE id=?',(pid,))
     return {}
 @app.post('/exchange')
@@ -532,69 +534,71 @@ def translate(r:Request,b:Translation):
         translate_lock.release()
     fail(503,'Local translation unavailable')
 
-@app.get('/api/projects/{pid}/chat/{a}/{b}')
-def chat(r:Request,pid:str,a:str,b:str,version:str=''):
+def local_history(r,pid):
+    """Authorize both history routes before looking up in-memory data."""
     with db() as c:
-        p=own(c,r,pid)
-        if not local_owner(r,user(c,r)) or os.getenv('OFFICE_PLAN_TITLES')=='0':fail(403)
+        u=user(c,r)
+        p=own(c,u,pid)
+        if not local_owner(r,u) or os.getenv('OFFICE_PLAN_TITLES')=='0':fail(403)
         binding=local_binding(p)
         if not binding or not p['device']:fail(404)
         ref,roots=binding
-        import bridge, conversations
-        source=bridge.local_chats.get((ref,roots[ref],p['device']))
-    if not source:fail(404)
-    return conversations.read(source,roots,ref,a,b,version)
+        import bridge
+        return bridge.local_projects.get((ref,roots[ref],p['device'])),roots,ref
+
+@app.get('/api/projects/{pid}/chat/{a}/{b}')
+def chat(r:Request,pid:str,a:str,b:str,version:str=''):
+    data,roots,ref=local_history(r,pid)
+    if not data:fail(404)
+    import conversations
+    return conversations.read(data.chat,roots,ref,a,b,version)
 
 @app.get('/api/projects/{pid}/operations/{session}/{member}')
 def operations(r:Request,pid:str,session:str,member:str):
     # History is fetched on demand. No filenames or command details in
     # /ingest, the project snapshots, remote responses or the office DB.
-    with db() as c:
-        p=own(c,r,pid)
-        if not local_owner(r,user(c,r)) or os.getenv('OFFICE_PLAN_TITLES')=='0':fail(403)
-        binding=local_binding(p)
-        if not binding or not p['device']:fail(404)
-        ref,roots=binding
-        import bridge
-        group=bridge.local_operations.get((ref,roots[ref],p['device']),{})
-        cutoff=now()-bridge.sessions.HISTORY
-        return dict(rows=[row for row in group.get((session,member),[]) if row['stamp']>cutoff])
+    data,_,_=local_history(r,pid)
+    if not data:return dict(rows=[])
+    import sessions
+    cutoff=now()-sessions.HISTORY
+    return dict(rows=[row for row in data.operations.get((session,member),[]) if row['stamp']>cutoff])
 
 @app.get('/api/projects/{pid}')
 def feed(r:Request,pid:str):
     with db() as c:
-        p=own(c,r,pid)
+        u=user(c,r)
+        p=own(c,u,pid)
         rows=[dict(x) for x in c.execute('SELECT seq,stamp,source,session,turn,actor,role,event,ticket,pipeline,target FROM events WHERE pid=? AND stamp>? ORDER BY stamp DESC,seq DESC LIMIT 1000',(pid,now()-604800))]
         live=c.execute('SELECT payload FROM snapshots WHERE pid=? AND device=? AND stamp>?',
                        (pid,p['device'],now()-40)).fetchone()
         folder=None
         detail_mode='unavailable'
         snapshot=Snapshot.model_validate_json(live[0]).model_dump() if live else None
-        if p['device'] and local_owner(r,user(c,r)):
+        data=None
+        if p['device'] and local_owner(r,u):
             binding=local_binding(p)
             if binding:
+                ref,roots=binding
                 detail_mode='disabled' if os.getenv('OFFICE_PLAN_TITLES')=='0' else 'local'
-                if snapshot and detail_mode=='local':
+                if detail_mode=='local':
                     import bridge
-                    details=bridge.local_details.get(binding[0],{})
-                    ref,roots=binding
-                    titles=bridge.local_titles.get((ref,roots[ref],p['device']),{})
+                    data=bridge.local_projects.get((ref,roots[ref],p['device']))
+                if snapshot and data:
                     for item in snapshot['items']:
-                        saved=details.get(item['actor'] or item['session'])
+                        saved=data.details.get(item['actor'] or item['session'])
                         # Never attach context from another turn or a newer, undelivered snapshot.
                         if (saved and saved[:2]==(item['turn'],item['stamp'])
                                 and item['status'] in ('active','recent')):
                             item.update(saved[2])
                         if not item['actor']:
-                            title=titles.get(item['session'])
+                            title=data.titles.get(item['session'])
                             if title and title[:2]==(item['turn'],item['stamp']):
                                 item['sessionTitle']=title[2]
-                root=Path(binding[1][binding[0]])
+                root=Path(roots[ref])
                 folder=dict(name=root.name,office=office_folder(root),exists=root.is_dir())
     if folder and folder['exists'] and detail_mode=='local':
-        import bridge, project_roles
-        ref,roots=binding
-        profiles=bridge.local_profiles.get((ref,roots[ref],p['device']),{})
+        import project_roles
+        profiles=data.profiles if data else {}
         labels=project_roles.apply(root,snapshot['items'] if snapshot else [],rows,profiles)
         if labels:folder['deskLabels']=labels
     return dict(now=now(),paired=bool(p['device']),beat=p['beat'],rows=rows,folder=folder,
