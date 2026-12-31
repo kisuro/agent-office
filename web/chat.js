@@ -162,7 +162,7 @@ function drawChat(view){
   item.append(who);
   if(row.kind==='delegate')item.append(el('small',tr('Поручение','Assignment')));
   if(body)item.append(el('div',body));
-  if(!body||row.hidden)item.append(el('em',row.hidden?tr('Текст скрыт фильтром','Filtered text'):tr('В журнале нет текста','No text in log')));
+  if(!body||row.hidden)item.append(el('em',row.hidden?(body?tr('Часть сообщения скрыта','Partially redacted'):tr('Текст скрыт фильтром','Filtered text')):tr('В журнале нет текста','No text in log')));
   if(body&&body!==row.text)meta.append(tr('Перевод · ','Translated · '));
   if(row.status!=='sent')meta.append(tr(row.status==='failed'?'Ошибка · ':'Без подтверждения · ',row.status==='failed'?'Failed · ':'Unconfirmed · '));
   meta.append(el('time',clock));item.append(meta);parts.push(item)

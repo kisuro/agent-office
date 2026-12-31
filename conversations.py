@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import stat
 import time
 
@@ -25,25 +26,72 @@ def index(scanner, project):
     return scanner.home / 'sessions', files, aliases
 
 
+# Chat is local and multiline. Keep the stricter task-card policy elsewhere.
+# In Russian even "включил" contains "ключ". Exempt common verbs only.
+_ORDINARY = re.compile(r'(?i)\b(?:в|вы|под|от|пере|ис|за|при)ключ(?:и\w*|а\w*|ен\w*|ён\w*)\b')
+_CREDENTIAL = re.compile(
+    r'(?i)secret|token|password|passwd|bearer|api[ _-]?key|парол|ключ|cookie|credential|'
+    r'authorization|private key|секрет|токен|\.env\b|\b(?:pwd|pass|auth|pin)\s*[:=]')
+_REFERENCE = re.compile(r"""(?i)\b(?:https?|ssh|ftp)://[^\s<>"'\x60]+|(?<![^\s<>"'\x60])[^\s<>"'\x60]*@[^\s<>"'\x60]+""")
+_PATH = re.compile(r"""(?<![\w.~+-])(?:[A-Za-z]:)?[\w.~+-]*(?:[/\\]+[\w.~+-]*)+(?::\d+){0,2}""")
+_OPAQUE = re.compile(r'(?<!\S)\S*(?:[A-Za-z0-9_-]{24,}|\d{10,})\S*')
+_FENCE = re.compile(r'^\s*(\x60{3,}|~{3,})')
+_MARK = '[…]'
+
+
+def _path_label(match):
+    path = match[0].rstrip('.')
+    name = task_details.files([re.sub(r'(:\d+){1,2}$', '', path)])
+    return (name or _MARK) + match[0][len(path):]
+
+
 def clean(value):
-    # Apply the same exclusions as task hints, but keep successive safe lines
-    # instead of reducing a message to three sentences.
     if isinstance(value, list):
         value = '\n'.join(x['text'] for x in value if isinstance(x, dict)
                           and x.get('type') in ('text', 'input_text', 'Text') and isinstance(x.get('text'), str))
     if not isinstance(value, str):
         return '', False
-    lines = []
-    for line in value.splitlines():
-        if not line.strip():
+    lines, hidden, fence, pem, continuation = [], False, '', False, False
+    for raw in value.split('\n'):
+        line = raw.strip()
+        if not line:
             continue
-        if task_details.PRIVATE.search(line) or line.lstrip().startswith(('~~~', '```', '>')) or line.startswith('    '):
-            return '\n'.join(lines), True
-        safe = task_details.public_line(line, 1200)
-        if not safe:
-            return '\n'.join(lines), True
-        lines.append(safe + ('.' if line.rstrip().endswith('.') else ''))
-    return '\n'.join(lines), False
+        if pem or line.startswith('-----BEGIN '):
+            pem = not line.startswith('-----END ')
+            hidden = True
+            continue
+        if fence:
+            if line.startswith(fence) and not line.strip(fence[0]):
+                fence = ''
+            continue
+        marker = _FENCE.match(line)
+        if marker:
+            fence = marker[1]
+            hidden = True
+            continue
+        if continuation or raw.startswith(('    ', '\t')) or line.startswith('>'):
+            continuation = False
+            hidden = True
+            continue
+        # Mask references before testing prose. Never expose a URL query or home directory.
+        line = _REFERENCE.sub(_MARK, line).replace(chr(96), '')
+        line = line.replace(' -> ', ' → ').replace(' => ', ' ⇒ ')
+        probe = _ORDINARY.sub(' ', line)
+        if _CREDENTIAL.search(probe) or re.search(r'[=$<>\x00-\x1f]', line):
+            continuation = line.lower().endswith((':', '=', chr(92), 'bearer'))
+            hidden = True
+            continue
+        line = _OPAQUE.sub(_MARK, line)
+        line = _PATH.sub(_path_label, line)
+        if task_details.PRIVATE.search(_ORDINARY.sub(' ', line)):
+            hidden = True
+            continue
+        if _MARK in line:
+            hidden = True
+            if not re.search(r'\w', line):
+                continue
+        lines.append(line)
+    return '\n'.join(lines), hidden
 
 
 def events(fp, size):
@@ -159,7 +207,7 @@ def read(source, roots, project, a, b, version=''):
                 inputs.append((actor, peer, path, (st.st_dev, st.st_ino), st.st_size, st.st_mtime_ns))
             except (OSError, ValueError, RuntimeError):
                 partial = True
-    mark = hashlib.sha256(repr((inputs, aliases, partial)).encode()).hexdigest()
+    mark = hashlib.sha256(repr(('chat-v2', inputs, aliases, partial)).encode()).hexdigest()
     if version == mark and not partial:
         return dict(unchanged=True)
     for actor, peer, path, identity, size, _ in inputs:

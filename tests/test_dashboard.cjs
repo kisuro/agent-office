@@ -130,12 +130,13 @@ const flush=()=>new Promise(r=>setImmediate(r));
    chats.push(url);
    return {ok:true,status:200,json:async()=>({version:'v'+chats.length,rows:[
     {sender:'PS',stamp:123,text:'Проверь поиск',status:'sent'},
-    {sender:'D',stamp:132,text:'Done',status:'sent'}]})}
+    {sender:'D',stamp:132,text:'Done',status:'sent',hidden:true}]})}
  };
  nodes.room.onclick({clientX:130,clientY:55});await flush();
  assert.equal(nodes.modal.open,false);assert.equal(nodes.chatPanel.hidden,false);
  assert.equal(chats[0],'/api/projects/one/chat/PS/D');
  assert.match(read(nodes.chatBody),/Проверь поиск.*\d\d:\d\d:\d\d.*Done/);
+ assert.match(read(nodes.chatBody),/Done.*Часть сообщения скрыта/);
  assert.equal(nodes.chatBody.children[2].children[2].className,'bubble other');
  await ctx.refreshChat();assert.equal(chats[1],chats[0]+'?version=v1');
  nodes.language.onclick();await flush();

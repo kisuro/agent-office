@@ -87,14 +87,33 @@ class Files(unittest.TestCase):
         self.assertEqual(chat(first,root)['rows'],v['rows'])
         self.assertEqual(chat(root,other)['rows'],[])
         self.assertEqual(chat(first,second)['rows'],[])
-        send(a,'parent','reply','Новый ответ.')
-        self.assertEqual(chat(root,first,v['version'])['rows'][-1]['text'],'Новый ответ.')
+        send(a,'parent','reply','Включил поиск в src/view.ts:14.\npassword=sample\nНовый ответ.')
+        self.assertEqual(chat(root,first,v['version'])['rows'][-1]['text'],'Включил поиск в view.ts.\nНовый ответ.')
         self.assertEqual(chat(root,second)['rows'][0]['text'],'Отдельная переписка.')
         self.append(a,'collab_agent_interaction_end',receiver_thread_id='parent',prompt='Всё готово.')
         self.assertEqual(chat(root,first)['rows'][-1]['text'],'Всё готово.')
         self.response(b,'function_call',name='spawn_agent',call_id='spawn',arguments=json.dumps({'message':'Проверь макет.'}))
         self.response(b,'function_call_output',call_id='spawn',output='{"agent_id":"A"}')
         self.assertEqual(chat(first,second)['rows'][0]['text'],'Проверь макет.')
+
+    def test_chat_redaction(self):
+        from conversations import clean
+        for line in ['Включил кнопку.', 'Подключи проверку.', 'Исключение исправлено.',
+                     'PR #123 готов. ' * 130]:
+            self.assertEqual(clean(line), (line.strip(), False))
+        self.assertEqual(clean('Проверь src/ui/App.tsx:24 и C:\\Users\\demo\\test.py'),
+                         ('Проверь App.tsx и test.py', False))
+        self.assertEqual(clean([{'type':'input_text','text':'Review https://example.org/?token=hidden'},
+                                {'type':'text','text':'Then check search.'}]),
+                         ('Review […]\nThen check search.', True))
+        self.assertEqual(clean('Check commit ' + 'a'*40 + ' on main'), ('Check commit […] on main', True))
+        self.assertEqual(clean('Review -> QA'), ('Review → QA', False))
+        for private in ['Пароль: sample', 'API_KEY=sample', 'ключ доступа: sample',
+                        'password:\nsample', 'Authorization: Bearer sample', '    sample',
+                        '~~~python\nsample\n~~~', '-----BEGIN PRIVATE KEY-----\nsample\n-----END PRIVATE KEY-----']:
+            self.assertEqual(clean(private), ('', True))
+            self.assertEqual(clean('До.\n'+private+'\nПосле.'), ('До.\nПосле.', True))
+        self.assertEqual(clean('Пиши demo@example.org после проверки.'), ('Пиши […] после проверки.', True))
 
     def test_two_way_exchange_and_expiry(self):
         main=self.write()
