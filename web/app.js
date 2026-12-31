@@ -178,12 +178,21 @@ const mapId=e=>e.source==='report'?e.ticket+':'+e.role:identity(e);
 // A child's stop closes its assignment only. Keep the team scoped to the
 // current parent turn (or the ticket for manual reports), never the project.
 function taskMembership(participants,sessionRows,rows,reports,now){
- const tasks=new Map(),tickets=new Set();
+ const tasks=new Map(),tickets=new Set(),ended=new Set();
  for(const e of [...rows].reverse()){
-  if(e.source!=='mac'||e.stamp>now+2)continue;
-  if(e.event==='UserPromptSubmit')tasks.set(e.session,e);
+  if(e.stamp>now+2)continue;
+  if(e.source==='stream'||e.source==='report'){
+   if(['turn.completed','turn.failed','done','pass','fail'].includes(e.event))ended.add(e.session);
+   else ended.delete(e.session);
+   continue
+  }
+  if(e.source!=='mac')continue;
+  if(e.event==='UserPromptSubmit'){tasks.set(e.session,e);ended.delete(e.session)}
   if(e.event==='SessionEnd'||['Interrupt','Stop'].includes(e.event)&&
-    (!e.turn||!tasks.get(e.session)?.turn||tasks.get(e.session).turn===e.turn))tasks.delete(e.session)
+    (!e.turn||!tasks.get(e.session)?.turn||tasks.get(e.session).turn===e.turn)){
+   tasks.delete(e.session);
+   ended.add(e.session)
+  }
  }
  for(const e of participants)if(e.actor&&!tasks.has(e.session))tasks.set(e.session,e);
  for(const e of sessionRows){
@@ -191,17 +200,22 @@ function taskMembership(participants,sessionRows,rows,reports,now){
   const task=tasks.get(e.session);
   const prompt=task?.event==='UserPromptSubmit';
   if(prompt&&task.stamp>e.stamp)continue;
+  if(e.status==='idle')ended.add(e.session);
   if(['idle','systemError'].includes(e.status))tasks.delete(e.session);
   else if(e.turn||!prompt&&e.status!=='uncertain')tasks.set(e.session,e)
  }
- for(const e of reports.values())if(['start','waiting'].includes(e.event)&&e.stamp<=now+2)tickets.add(e.ticket);
- return e=>{
+ for(const e of reports.values())if(['start','waiting'].includes(e.event)&&e.stamp<=now+2){
+  tickets.add(e.ticket);
+  ended.delete(e.session)
+ }
+ const belongs=e=>{
   if(e.source==='report')return tickets.has(e.ticket);
   const task=tasks.get(e.session);
   if(!task)return false;
   if(e.turn&&task.turn)return task.turn===e.turn;
   return task.event!=='UserPromptSubmit'||e.stamp>=task.stamp
  }
+ return {belongs,ended}
 }
 function overlays(active,sessionRows,reports,rows,links,now,connected,{belongs,roster}){
  const notes=roles.map(()=>[]),arrows=[],members=new Map(),edges=new Set();
@@ -422,7 +436,7 @@ function derive(rows,now,connected,items=[],links=[],roster,hookEvidence){
  const visible=new Set(active.map(e=>e.role).filter(i=>i>=0));
  const reported=new Set([...reports.values()].filter(e=>recent(e)&&['start','waiting'].includes(e.event)).map(e=>e.role));
  for(const role of reported)visible.add(role);
- const belongs=taskMembership([...current,...hooks],sessionRows,rows,reports,now);
+ const {belongs,ended}=taskMembership([...current,...hooks],sessionRows,rows,reports,now);
  const overlay=overlays(active,sessionRows,reports,rows,links,now,connected,{belongs,roster});
  // A missing snapshot, filter change or lost connection is not a departure.
  const completed=new Set();
@@ -437,7 +451,7 @@ function derive(rows,now,connected,items=[],links=[],roster,hookEvidence){
   visible.add(edge.a);visible.add(edge.b)
  }
  const main=active.some(e=>e.role===-1&&!e.actor)&&!visible.has(0);
- return {visible,counts,parallel,meeting,latest,active,reports,reported,main,sessionRows,current,overlay};
+ return {visible,counts,parallel,meeting,latest,active,reports,reported,main,sessionRows,current,overlay,ended};
 }
 function workTimes(state,rows,now,online,hookEvidence){
  const people=new Map(),open=new Map();
@@ -565,7 +579,7 @@ function checkBuild(build){
  // Keep this tab's selection even when another tab has a different project open.
  try{
   sessionStorage.setItem('ao-reload-'+account.name,JSON.stringify({projectId,channel:$('channel').value,
-    session:$('session').value,roleFilter,demo,step,playing}))
+    session:$('session').value,followedChat,roleFilter,demo,step,playing}))
  }catch{}
  reloading=true;location.reload()
 }
@@ -690,7 +704,9 @@ function syncLanguage(){
  }
 }
 let account,projectId='',data=null,rev=0,roleFilter=-1,demo=false,step=0,playing=false,deadline=0,pending=false;
-const roster=new Map();
+const roster=new Map(),finishedStarts=new Map();
+const knownChats=new Set();
+let followedChat='',lastFeed=null;
 const project=()=>account.projects.find(p=>p.id===projectId);
 function connectGPT(){return api('/api/oidc',{}).then(d=>location.assign(d.url))}
 $('openai').onclick=act(connectGPT);
@@ -736,7 +752,8 @@ async function init(prefer){
 }
 function choose(id,restore){
  clearDetails();failedPoll=false;
- rev++;projectId=id;data=null;demo=playing=false;roleFilter=-1;roster.clear();
+ rev++;projectId=id;data=null;demo=playing=false;roleFilter=-1;roster.clear();finishedStarts.clear();
+ knownChats.clear();lastFeed=null;followedChat=restore?.followedChat||'';
  $('session').value='';$('session').replaceChildren(new Option(tr('Все чаты','All chats'),''));$('channel').value='';
  try{localStorage.setItem('ao-'+account.name,id)}catch{}
  $('tabs').replaceChildren(...account.projects.map(p=>button(p.name,()=>choose(p.id),p.id===id?'on':'')));
@@ -943,7 +960,11 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
  lastScene=key;cancelAnimationFrame(frame);
  const start=performance.now(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const instance=[projectId,demo,rev,detailEpoch,$('session').value,$('channel').value].join('/');
- if(instance!==motionKey){journeys.clear();departures.clear();resting.clear();marks=[];motionKey=instance;meetingKey='';guests=null}
+ if(instance!==motionKey){
+  journeys.clear();departures.clear();resting.clear();
+  if(!overlay.returnToOverview)marks=[];
+  motionKey=instance;meetingKey='';guests=null
+ }
  guests=overlay.participants?meetingSeats(overlay.participants,guests||[],start):null;
  const movement=[which,stamp].join('/');
  if(movement!==meetingKey){meetingStart=start;meetingKey=movement}
@@ -1228,6 +1249,23 @@ function chatRoots(items,rows){
  }
  return e=>['report','stream'].includes(e.source)?e.session:roots.get(e.session)||e.session
 }
+function finishedChats(state,rows,chatId){
+ const ended=new Set(state.ended),starts=new Map();
+ // The event window can outlive the snapshot that closed a chat. Remember
+ // only the last opening hook, so a gap cannot restart an old clock.
+ for(const e of rows){
+  if(e.source!=='mac'||!['UserPromptSubmit','SubagentStart'].includes(e.event))continue;
+  const id=chatId(e);
+  if(!starts.has(id))starts.set(id,e.seq??e.stamp)
+ }
+ for(const e of state.active)if(e.source==='mac')ended.delete(chatId(e));
+ for(const [id,start] of finishedStarts)if(starts.get(id)===start)ended.add(id);
+ // A parent can finish before a nested agent. Wait for the whole chat.
+ for(const e of state.sessionRows)if(e.status!=='idle')ended.delete(chatId(e));
+ finishedStarts.clear();
+ for(const [id,start] of starts)if(ended.has(id))finishedStarts.set(id,start);
+ return ended
+}
 function sessionOptions(items,rows,chatId=chatRoots(items,rows)){
  const groups=new Map(),prefixes=new Map();
  function groupFor(e){
@@ -1269,11 +1307,35 @@ function sessionOptions(items,rows,chatId=chatRoots(items,rows)){
  }
  return labels
 }
-function updateSessions(state,rows,chatId){
+function followNewChat(state,rows,chatId,ended,labels){
+ const select=$('session');
+ // Only a new root can change the selection. A new turn, an agent joining
+ // or a known chat returning after a snapshot gap must not steal focus.
+ const starts=rows.filter(e=>e.source==='mac'&&['SessionStart','UserPromptSubmit'].includes(e.event));
+ let newest;
+ for(const e of [...state.current,...starts]){
+  if(e.actor||chatId(e)!==e.session||knownChats.has(e.session)||ended.has(e.session))continue;
+  if(e.stamp>data.now+2||e.stamp<data.now-180||lastFeed!==null&&e.stamp<lastFeed-5)continue;
+  if(!newest||e.stamp>newest.stamp)newest=e
+ }
+ // An empty thread can appear in the runtime before its first request.
+ for(const e of state.sessionRows)if(e.turn||e.status!=='idle'||e.action==='done'||e.action==='stopped')knownChats.add(chatId(e));
+ for(const e of rows)if(e.source==='mac'&&(e.event!=='SessionStart'||!ended.has(chatId(e))))knownChats.add(chatId(e));
+ const restored=lastFeed===null&&(select.value||$('channel').value||roleFilter>=0);
+ lastFeed=data.now;
+ const finished=followedChat&&followedChat===select.value&&ended.has(followedChat);
+ if(!finished&&(!newest||restored))return false;
+ followedChat=restored?'':newest?.session||'';
+ select.value=followedChat;
+ select.title=labels.get(followedChat)||'';
+ resetChatFilters();
+ return !followedChat
+}
+function updateSessions(state,rows,chatId,ended){
  const select=$('session'),selected=select.value;
  const labels=sessionOptions(state.sessionRows,rows,chatId);
  if(selected&&!labels.has(selected))labels.set(selected,selected.slice(0,6)+' · '+tr('Нет данных','No data'));
- const live=new Set(state.active.map(chatId));
+ const live=new Set(state.active.map(chatId).filter(id=>!ended.has(id)));
  const other=new Set(rows.filter(e=>['stream','report'].includes(e.source)).map(chatId));
  const groups=[tr('С активностью','With activity'),tr('Другие чаты','Other chats'),tr('CLI и отчёты','CLI and reports')];
  const choices=[['',tr('Все чаты','All chats'),'']];
@@ -1299,7 +1361,7 @@ function updateSessions(state,rows,chatId){
  select.title=labels.get(selected)||'';
  return labels
 }
-function showWorkTimes(people){
+function showWorkTimes(people,cleared=false){
  // Keep individual times for the session cards and operation history.
  times=new Map(people.map(e=>[demo?e.actor:memberKey(e),e]));
  const groups=new Map();
@@ -1337,14 +1399,16 @@ function showWorkTimes(people){
  }
  draw(0);
  tickWork=totals.some(g=>g.running)?draw:null;
- $('workHint').textContent=!people.length?tr('Пока нет данных о времени работы.','No work time recorded yet.'):
+ $('workHint').textContent=cleared?'':!people.length?tr('Пока нет данных о времени работы.','No work time recorded yet.'):
   demo?tr('Пример на конец текущего этапа.','Example through the end of this stage.'):
   [tickWork&&tr('≈ Время текущей работы уточняется по журналу.','≈ Ongoing work is estimated until confirmed.'),
    totals.some(g=>g.seconds==null)&&tr('Прочерк означает, что данных недостаточно.','A dash means there is not enough data.')].filter(Boolean).join(' ');
  $('workHint').hidden=!$('workHint').textContent
 }
-function showTeam(visible,notes,latest=new Map()){
+function showTeam(visible,notes,latest=new Map(),cleared=false){
  const team=$('roster'),scope=[rev,projectId,demo,$('channel').value,$('session').value].join('|');
+ $('teamHint').hidden=cleared;
+ if(cleared){team.replaceChildren();return}
  const offsets=team.dataset.scope===scope?Array.from(team.children,card=>card.scrollTop):[];
  const pageY=offsets.some(Boolean)?window.scrollY:null;
  team.dataset.scope=scope;
@@ -1485,14 +1549,14 @@ function showFilters(){
  $('filterLabel').textContent=labels.join(' · ')
 }
 $('clearFilters').onclick=()=>{
- $('channel').value='';$('session').value='';roleFilter=-1;render();$('channel').focus()
+ $('session').value='';$('session').onchange();$('channel').focus()
 };
-function render(){
+function render(fromPoll=false){
  const before=document.activeElement;
- renderBoard();
+ renderBoard(fromPoll);
  if(before&&!before.isConnected)focusControl(before.dataset?.focus)
 }
-function renderBoard(){
+function renderBoard(fromPoll){
  $('add').textContent=tr('＋ Проект','＋ Add project');
  $('language').textContent=en?'EN ⇄ RU':'RU ⇄ EN';
  translationInfo();
@@ -1508,15 +1572,18 @@ function renderBoard(){
   $('play').textContent=playing?tr('Пауза','Pause'):tr('Старт','Start');$('stage').textContent=(step+1)+' / '+demoSteps.length;
   $('summary').textContent=label;$('active').textContent=tr('Пример','Example');$('clock').textContent=tr('Сценарий','Scenario');
   box.replaceChildren(el('b',label),tr('Это вымышленная задача. Журнал проекта не изменяется.','This is a fictional task. Your project log stays unchanged.'));
-  log.replaceChildren(...demoSteps.slice(0,step+1).reverse().map(([p,l],j)=>el('div',(step+1-j)+'. '+l,'entry')));
   const sample=demoOverlay(step);
+  log.replaceChildren(...(sample.finale?[]:demoSteps.slice(0,step+1)).reverse().map(([p,l],j)=>el('div',(step+1-j)+'. '+l,'entry')));
   $('overview').hidden=$('filterScope').hidden=true;
   $('sessions').replaceChildren();sessionState.clear();
-  showWorkTimes(demoTimes(step));
+  showWorkTimes(sample.finale?[]:demoTimes(step),sample.finale);
   if(openedChat?.demo&&openedChat.step!==step)closeChat();
   rememberPairs(sample.arrows);
   if(step===4)signal.textContent=tr('Симуляция · 10 за столами · 1 на кухне','Simulation · 10 at desks · 1 on break');
-  sample.lightsOff=!set.size;scene(set,party,step,step===4,sample.notes.map(group=>group.length),sample);showTeam(set,sample.notes);return
+  sample.lightsOff=!set.size;
+  scene(set,party,step,step===4,sample.notes.map(group=>group.length),sample);
+  showTeam(set,sample.notes,undefined,sample.finale);
+  return
  }
  const online=data?.paired&&data.beat&&data.now-data.beat<40;
  signal.textContent=!projectId?tr('Создайте первый проект','Create your first project'):!data?failedPoll?tr('Сервер недоступен','Server unavailable'):tr('Загружаем проект…','Loading project…'):!data.paired?(account.local||account.mac?tr('Папка не выбрана','No folder selected'):tr('Компьютер не подключён','Computer not connected')):online?tr('Сборщик на связи','Collector online'):tr('Нет связи со сборщиком','Collector offline');
@@ -1528,25 +1595,33 @@ function renderBoard(){
  if(!online)roster.clear();
  const projectState=derive(data?.rows||[],data?.now,online,snap?.items||[],snap?.links||[],roster);
  const chatId=chatRoots(projectState.sessionRows,data?.rows||[]);
- updateSessions(projectState,data?.rows||[],chatId);
+ // Keep the full picker and history. Only the overview drops finished chats.
+ const ended=finishedChats(projectState,data?.rows||[],chatId);
+ const labels=updateSessions(projectState,data?.rows||[],chatId,ended);
+ const returnToOverview=fromPoll&&online&&followNewChat(projectState,data.rows,chatId,ended,labels);
  const selected=$('session').value,channel=$('channel').value;
- const matchesSession=e=>!selected||chatId(e)===selected;
+ const matchesSession=e=>selected?chatId(e)===selected:!ended.has(chatId(e));
  const items=projectState.sessionRows.filter(matchesSession);
  const events=(data?.rows||[]).filter(matchesSession);
+ const cleared=!selected&&ended.size>0&&!items.length&&!events.length;
  if(snap?.hooks==='mixed'||snap?.hooks==='missing'){
    $('diagnostic').hidden=false;
    $('diagnostic').textContent=(snap.hooks==='mixed'?tr('Два источника хуков. ','Two hook sources. '):tr('Проверьте хуки. ','Check your hooks. '))+tr(cli('На компьютере в папке офиса выполните python3 bridge.py repair. Сеансы читаются отдельно.'),cli('Run python3 bridge.py repair from the office directory. Session logs are read independently.'))
  }
  const rows=events.filter(e=>!channel||e.source===channel);
- const scopedState=selected?derive(events,data?.now,online,items,snap?.links,
+ const history=ended.has(selected);
+ const live=online&&!history;
+ const scopedState=selected||ended.size?derive(events,data?.now,live,items,snap?.links,
    new Map([...roster].filter(([,e])=>matchesSession(e)))):projectState;
  const hookEvidence=channel==='mac'?new Map(items.map(e=>[memberKey(e),e])):null;
- const state=channel?derive(rows,data?.now,online,channel==='sessions'?items:[],snap?.links,null,hookEvidence):scopedState;
- state.overlay.lightsOff=lightsOff({...data,rows:events},online,scopedState)&&!state.visible.size&&!state.main
+ const state=channel?derive(rows,data?.now,live,channel==='sessions'?items:[],snap?.links,null,hookEvidence):scopedState;
+ // The map still needs completion signals to animate the walk to the door.
+ if(history||!selected&&ended.size)state.overlay.completed=projectState.overlay.completed;
+ state.overlay.lightsOff=lightsOff({...data,rows:history?[]:events},online,scopedState)&&!state.visible.size&&!state.main
   &&!isOfficeMismatch(project(),data?.folder)&&data?.folder?.exists!==false;
  showFilters();
  sessionState=new Map(state.sessionRows.map(e=>[memberKey(e),e]));
- showWorkTimes(workTimes(state,rows,data?.now,online,hookEvidence));
+ showWorkTimes(workTimes(state,rows,data?.now,live,hookEvidence),cleared);
  showOverview(state,online);
  rememberPairs(state.overlay.arrows);
  showSessions(state,online,chatId);
@@ -1554,8 +1629,8 @@ function renderBoard(){
  refreshAgent(state);
  const {visible,counts,parallel,meeting,latest,active}=state;
  const participants=meeting?.participants;
- scene(visible,meeting?'explicit':'alone',JSON.stringify(participants),state.main,counts,{...state.overlay,participants});
- showTeam(visible,state.overlay.notes,latest);
+ scene(visible,meeting?'explicit':'alone',JSON.stringify(participants),state.main,counts,{...state.overlay,participants,returnToOverview});
+ showTeam(visible,state.overlay.notes,latest,cleared);
  const peer=(i,id)=>{
    const list=state.overlay.notes[i],j=list.findIndex(n=>n.id===id);
    const person=list[j]||state.overlay.away.find(a=>a.id===id);
@@ -1619,18 +1694,21 @@ function renderBoard(){
  if(online&&selected&&!state.sessionRows.length&&!rows.length){
    headline=tr('Нет событий в этом чате','No events in this chat');
    hint=channel?tr('Попробуйте выбрать «Все источники».','Try selecting All sources.'):tr('Выберите другой чат или дождитесь новых событий.','Choose another chat or wait for new events.')
- }else if(online&&!$('filterScope').hidden&&!shown.length&&!state.sessionRows.some(e=>roleFilter<0||roleFilter===e.role)){
+ }else if(online&&!cleared&&!$('filterScope').hidden&&!shown.length&&!state.sessionRows.some(e=>roleFilter<0||roleFilter===e.role)){
    headline=tr('Совпадений нет','No matches');
    hint=tr('Измените фильтры журнала.','Change the log filters.')
  }else if(online&&(wrong||missing)){
    headline=missing?tr('Папка не найдена','Folder not found'):tr('Выбрана папка Agent Office','Agent Office folder selected');
    hint=tr('Сейчас отслеживается «','Currently tracking “')+data.folder.name+tr('». Выберите папку исходников ','”. Choose the source folder for ')+project().name+'.'
+ }else if(online&&cleared){
+   headline=tr('Нет активных задач','No active tasks');
+   hint=tr('Чтобы посмотреть команду, время работы и журнал, выберите задачу в списке «Чат Codex».','Choose a task in Codex chat to see its team, work time and activity log.')
  }else if(online&&snap&&!snap.items.length&&data.folder&&roleFilter<0&&!channel&&!selected){
    headline=tr('Сеансов в «','No sessions in “')+data.folder.name+tr('» не найдено','”');
    hint=snap.logs||snap.runtime?startHint:tr('Проверьте доступ к локальным журналам Codex.','Check access to local Codex logs.')
  }
  box.replaceChildren(el('b',headline),hint);
- if(online&&data?.folder&&(wrong||missing||!selected&&!snap?.items.length))box.append(el('br'),button(wrong||missing?tr('Сменить папку','Change folder'):tr('Проверить папку','Check folder'),manage));
+ if(online&&data?.folder&&(wrong||missing||!selected&&!cleared&&!snap?.items.length))box.append(el('br'),button(wrong||missing?tr('Сменить папку','Change folder'):tr('Проверить папку','Check folder'),manage));
  if(!projectId)box.append(el('br'),button(tr('Подключить первый проект','Connect first project'),()=>$('add').onclick(),'primary'));
  if(projectId&&data&&!data.paired)box.append(el('br'),button(account.local?tr('Выбрать папку','Choose folder'):tr('Подключение','Connection'),manage));
  Array.from(box.querySelectorAll?.('button')||[]).forEach((b,i)=>b.dataset.focus='context:'+i);
@@ -1653,16 +1731,20 @@ async function poll(){
   }
   if((data?.paired&&!update.paired)||(localAccess()&&update.detailMode!=='local')||(offline&&data?.snapshot))clearDetails();
   data=update;failedPoll=false;clockUpdated=Date.now();project().paired=data.paired;
-  $('manage').textContent=data.paired?tr('Подключение','Connection'):tr('Выбрать папку','Choose folder');render()
+  $('manage').textContent=data.paired?tr('Подключение','Connection'):tr('Выбрать папку','Choose folder');render(true)
  }catch{
   if(rev===id&&!demo&&epoch===detailEpoch){clearDetails();data=null;failedPoll=true;render()}
  }
  finally{pending=false;if(rev!==id&&!demo)poll()}
 }
 $('channel').onchange=()=>{roleFilter=-1;render()};
-$('session').onchange=()=>{
+function resetChatFilters(){
  if(openedAgent)$('modal').close();
- roleFilter=-1;
+ $('channel').value='';roleFilter=-1
+}
+$('session').onchange=()=>{
+ followedChat='';
+ resetChatFilters();
  render()
 };
 function advance(d){step=(step+d+demoSteps.length)%demoSteps.length;deadline=Date.now()+(step===demoSteps.length-1?9500:4500);render()}
