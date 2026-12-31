@@ -170,3 +170,4 @@ header button:focus-visible,.primary:focus-visible{outline-color:#fff}
 
 #roster .roleFilter{position:sticky;top:0;background:inherit}
 @media(max-width:420px){#filters{flex-wrap:wrap}#filters select{flex:1 1 124px}}
+@media(max-width:360px){#filters select{flex-basis:100%}}

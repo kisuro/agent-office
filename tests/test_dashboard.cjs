@@ -233,6 +233,36 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.doesNotMatch(read(nodes.roster),/Старт по хуку/);
  assert.match(read(nodes.events),/SubagentStart/);
  nodes.channel.value='';nodes.channel.onchange();
+ // Source changes must not revive a stopped log. History ordinals belong
+ // to the selected session even when another session has the same role.
+ const scoped={...mixed,rows:[],snapshot:{...mixed.snapshot,links:[],items:[
+  {...event,source:'log',status:'recent',action:'command',progress:'Checking cart',workSeconds:52,workSince:107},
+  {...event,actor:'B',session:'Other',source:'runtime',status:'approval',action:'unknown'}
+ ]}};
+ const paths=[];
+ ctx.fetch=async url=>{
+  if(url.includes('/operations/')){paths.push(url);return response({rows:[]})}
+  return response(scoped)
+ };
+ await ctx.poll();
+ await card(1).onclick();
+ await nodes.sessions.children[1].children[1].onclick();await flush();
+ const scopedTitle='Reviewer · '+alias('R');
+ assert.equal(nodes.modalTitle.textContent,scopedTitle);
+ await ctx.poll();await flush();
+ assert.equal(nodes.modalTitle.textContent,scopedTitle);
+ assert.equal(paths.at(-1),'/api/projects/one/operations/S/R');
+ assert.equal(nodes.sessions.children.length,2);
+ nodes.close.onclick();nodes.clearFilters.onclick();
+ scoped.rows=[{...event,stamp:115,event:'SubagentStop'}];
+ await ctx.poll();
+ assert.match(read(card(1)),/Остановлено/);
+ nodes.channel.value='sessions';nodes.channel.onchange();
+ scoped.now+=4;await ctx.poll();
+ assert.match(read(nodes.sessions.children[1]),/Остановлено.*00:00:52/);
+ assert.doesNotMatch(read(nodes.sessions.children[1])+read(nodes.roster),/≈|Checking cart/);
+ assert.equal(nodes.events.children.length,0);
+ nodes.clearFilters.onclick();
  ctx.fetch=async()=>response(mixed);
  await ctx.poll();
  ctx.fetch=async url=>url.includes('/operations/')?new Promise(r=>release=r):response({...mixed,paired:false,snapshot:null});

@@ -1113,7 +1113,7 @@ async function refreshAgent(state){
   const item=sessionState.get(n.session+':'+n.id);
   if(item&&n.source!=='report'){
    const group=state.overlay.notes[item.role<0&&!item.actor?0:item.role];
-   const index=group?.findIndex(note=>note.id===n.id);
+   const index=group?.findIndex(note=>note.session===n.session&&note.id===n.id);
    $('modalTitle').textContent=memberName(item)+(group?.length>1&&index>=0?' №'+(index+1):'')+' · '+nickname(item)
   }
  }
@@ -1267,7 +1267,7 @@ function showSessions(state,online){
    node.dataset.focus='session:'+memberKey(e);
    node.title=selected?tr('Показать все сеансы','Show all sessions'):tr('Показать только сеанс ','Show only session ')+e.session.slice(0,6);
    const group=state.overlay.notes[e.role<0&&!e.actor?0:e.role];
-   const index=group?.findIndex(n=>n.id===identity(e));
+   const index=group?.findIndex(n=>n.session===e.session&&n.id===identity(e));
    const name=memberName(e)+(group?.length>1&&index>=0?' №'+(index+1):'')+' · '+nickname(e);
    const live=online&&state.current.includes(e);
    const id=e.ticket||e.session.slice(0,6);
@@ -1385,7 +1385,10 @@ function renderBoard(){
  $('clock').textContent=data?new Date(data.now*1000).toLocaleTimeString((en?'en-GB':'ru-RU')):'—';
  const snap=online?data.snapshot:null;
  distinguish([...(snap?.items||[]),...(data?.rows||[]).filter(e=>e.source==='mac'&&e.actor)]);
- const items=(!$('channel').value||$('channel').value==='sessions')?(snap?.items||[]):[];
+ // Resolve stop hooks and stale signals before filtering their source out.
+ if(!online)roster.clear();
+ const projectState=derive(data?.rows||[],data?.now,online,snap?.items||[],snap?.links||[],roster);
+ const items=(!$('channel').value||$('channel').value==='sessions')?projectState.sessionRows:[];
  if(snap?.hooks==='mixed'||snap?.hooks==='missing'){
    $('diagnostic').hidden=false;
    $('diagnostic').textContent=(snap.hooks==='mixed'?tr('Два источника хуков. ','Two hook sources. '):tr('Проверьте хуки. ','Check your hooks. '))+tr(cli('На компьютере в папке офиса выполните python3 bridge.py repair. Сеансы читаются отдельно.'),cli('Run python3 bridge.py repair from the office directory. Session logs are read independently.'))
@@ -1401,8 +1404,6 @@ function renderBoard(){
   if(sessions.has(prev))select.value=prev
  }
  const rows=all.filter(e=>!select.value||e.session===select.value);
- if(!online)roster.clear();
- const projectState=derive(data?.rows||[],data?.now,online,snap?.items||[],snap?.links||[],roster);
  const hookEvidence=$('channel').value==='mac'?new Map(projectState.sessionRows.map(e=>[memberKey(e),e])):null;
  const state=select.value||$('channel').value
   ?derive(rows,data?.now,online,items.filter(e=>!select.value||e.session===select.value),snap?.links||[],null,hookEvidence)
@@ -1416,7 +1417,7 @@ function renderBoard(){
  rememberPairs(state.overlay.arrows);
  showSessions(state,online);
  refreshChat();
- refreshAgent(projectState);
+ refreshAgent(state);
  const {visible,counts,parallel,meeting,latest,active}=state;
  const participants=meeting?.participants;
  scene(visible,meeting?'explicit':'alone',JSON.stringify(participants),state.main,counts,{...state.overlay,participants});
