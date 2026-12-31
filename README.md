@@ -41,6 +41,7 @@ The office follows a new chat and clears the filters. Choose **All chats** next 
 
 - Click a name in **Team** to open that agent's history. Click a role to filter the log. **Clear filters** returns to the project overview. Agents with the same role get separate desks in a temporary room on the left.
 - **Work time** ranks roles by total time. Two agents working for ten minutes each contribute twenty minutes. OpenCode totals recorded assistant intervals over the past 24 hours, excluding gaps and explicit question waits. `≈` marks a running estimate.
+- **Token usage** ranks roles by recorded tokens. Codex reports a session total. OpenCode V2 includes usage recorded in the past 24 hours, including cache reads and writes. A dash means usage is unavailable.
 - Click an arrow or a pair below the map to open **Chat** above the desktop log or below the mobile map. A handoff may have no text. For encrypted Codex messages, nearby public comments appear separately with their own timestamps. Translation is optional and local.
 - Use the sun or moon to switch themes. **Expand** fills the screen or browser window with the map. Select **Exit** or press `Esc` to return.
 
@@ -96,6 +97,8 @@ Updates are optional. In a trusted GitHub clone on `main`, stop the office and a
 | Нет связи со сборщиком | Офис показывает ранее полученные события. При потере связи с сервером браузер повторяет запросы автоматически. |
 
 В разделе «Время работы» роли отсортированы по суммарному времени. Если два разработчика работали одновременно по десять минут, у роли будет двадцать минут. Откройте историю агента, чтобы увидеть его время. Знак `≈` означает текущую оценку, прочерк означает нехватку данных. Если известно время лишь части команды одной роли, появится пометка «неполные данные».
+
+В разделе «Расход токенов» роли отсортированы по убыванию расхода. Полная полоса соответствует наибольшей сумме. Для Codex учитывается итог за сеанс, для OpenCode V2 — расход за последние 24 часа, включая чтение и запись кеша. Прочерк означает, что источник не передал данные.
 
 - Для Codex сборщик суммирует шаги с начала доступного журнала. Он исключает промежутки между шагами и зафиксированное ожидание агентов, разрешения или ответа пользователя.
 - Для OpenCode V2 учитываются интервалы работы ассистента за последние сутки. Сборщик исключает промежутки между ними и ожидание ответа через `question`. Пауза без отдельной отметки внутри интервала может попасть в итог.

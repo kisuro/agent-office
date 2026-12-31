@@ -44,6 +44,20 @@ TOOLS={'read':'read','grep':'search','glob':'search','websearch':'search',
 LABELS={'read':'Чтение файла','search':'Поиск в коде','command':'Запуск команды',
            'edit':'Изменение файла','delegate':'Запуск агента','tool':'Вызов инструмента'}
 
+def _tokens(raw):
+    if not isinstance(raw,str):return
+    try:usage=json.loads(raw)
+    except (ValueError,RecursionError):return
+    if not isinstance(usage,dict):return
+    if 'total' in usage:
+        parts=[usage['total']]
+    else:
+        cache=usage.get('cache',{})
+        if not isinstance(cache,dict):return
+        parts=[usage.get('input'),usage.get('output'),usage.get('reasoning',0),
+               cache.get('read',0),cache.get('write',0)]
+    if all(type(n) is int and n>=0 for n in parts):return sum(parts)
+
 def _work(db,sid,busy,idle,now,item):
     """Union measured assistant intervals, excluding explicit question waits (milliseconds)."""
     floor=int((now-HISTORY)*1000)
@@ -51,16 +65,21 @@ def _work(db,sid,busy,idle,now,item):
     spans=[]
     current=None
     latest=None
-    for mid,start,end in db.execute('''SELECT id,time_created,
-            json_extract(data,'$.time.completed') FROM session_message
-            WHERE session_id=? AND type='assistant' AND time_updated>=?
-            AND json_valid(data) ORDER BY seq''',(sid,floor)):
+    tokens=None
+    for mid,start,end,kind,usage in db.execute('''SELECT id,time_created,
+            json_extract(data,'$.time.completed'),type,json_extract(data,'$.tokens') FROM session_message
+            WHERE session_id=? AND type IN ('assistant','compaction') AND time_updated BETWEEN ? AND ?
+            AND json_valid(data) ORDER BY seq''',(sid,floor,ceiling)):
         if not isinstance(start,int) or not 0<start<=ceiling:continue
+        count=_tokens(usage)
+        if count is not None:tokens=(tokens or 0)+count
+        if kind!='assistant':continue
         latest=mid
         if end is None:
             if not idle and start>=busy:current=(mid,start)
         elif isinstance(end,int) and start<end<=ceiling:
             spans.append((max(floor,start),end))
+    if tokens is not None and tokens<10**14:item['tokenCount']=tokens
     live=current and current[0]==latest and item['status']=='recent'
     if live:spans.append((max(floor,current[1]),round(item['stamp']*1000)))
     if not spans:return

@@ -12,6 +12,20 @@
           "title": "Waiting For",
           "type": "array"
         },
+        "tokenCount": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 100000000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tokencount"
+        },
         "workSeconds": {
           "anyOf": [
             {

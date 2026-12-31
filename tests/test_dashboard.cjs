@@ -51,17 +51,20 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.equal(vm.runInContext('expanded',ctx),false);
  const timesByRole=()=>nodes.workList.children.map(row=>[row.children[0].children[1].textContent,row.children[2].textContent]);
  ctx.showWorkTimes([
-  {session:'S',actor:'R',role:5,seconds:null},
-  {session:'S',actor:'D',role:4,seconds:10.5,running:true},
-  {session:'S',actor:'E',role:4,seconds:1},
+  {session:'S',actor:'R',role:5,seconds:null,tokenCount:500},
+  {session:'S',actor:'D',role:4,seconds:10.5,running:true,tokenCount:600},
+  {session:'S',actor:'E',role:4,seconds:1,tokenCount:400},
   {session:'T',actor:'F',role:4,seconds:1.5,running:true},
   {session:'T',actor:'G',role:4,seconds:null},
-  {session:'S',actor:'Q',role:6,seconds:15},
+  {session:'S',actor:'Q',role:6,seconds:15,tokenCount:0},
   {session:'S',actor:'',role:-1,seconds:0}
  ]);
  assert.deepEqual(timesByRole(),[['QA','00:00:15'],['Developer','≈ 00:00:13'],['Product owner','00:00:00'],['Reviewer','—']]);
  assert.equal(nodes.workList.children[1].children[0].children[2].textContent,'partial data');
  vm.runInContext('tickWork(2)',ctx);
+ assert.deepEqual(nodes.tokenList.children.map(row=>[row.children[0].children[1].textContent,row.children[2].textContent,
+  row.children[1].children[0].style.width]),[['Developer','1,000','100%'],['Reviewer','500','50%'],['QA','0','0%'],['Product owner','—','0%']]);
+ assert.equal(nodes.tokenList.children[0].children[0].children[2].textContent,'partial data');
  assert.deepEqual(timesByRole()[0],['Developer','≈ 00:00:17']);
  assert.equal(nodes.workList.children[0].children[1].children[0].style.width,'100%');
  assert.equal(vm.runInContext("times.get('S:D').seconds",ctx),10.5);
@@ -333,7 +336,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.equal(nodes.events.children.length,2);
  vm.runInContext("Object.assign(data.snapshot.items[2],{status:'idle',action:'done'});render()",ctx);
  const assertCleared=()=>{
-  for(const id of ['workList','roster','sessions','events'])assert.equal(nodes[id].children.length,0,id);
+   for(const id of ['workList','tokenList','roster','sessions','events'])assert.equal(nodes[id].children.length,0,id);
   assert.equal(vm.runInContext('tickWork',ctx),null)
  };
  assertCleared();
