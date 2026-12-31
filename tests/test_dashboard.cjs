@@ -235,5 +235,41 @@ const flush=()=>new Promise(r=>setImmediate(r));
  switchLight(false);tick(410);assert.equal(lightLevel,0);assert.equal(queued,null);
  ctx.matchMedia=()=>({matches:true});switchLight(true);
  assert.equal(lightLevel,1);assert.equal(queued,null);
+ let drawn;
+ ctx.matchMedia=()=>({matches:false});
+ ctx.paint=(...args)=>{drawn={which:args[4],progress:args[5],...args[9]};return []};
+ vm.runInContext(`data={now:102,beat:101,paired:true,rows:[],snapshot:{logs:true,items:[
+   {role:-1,session:'S',actor:'',stamp:101,status:'recent',source:'log',action:'delegate'},
+   {role:6,session:'S',actor:'Q',stamp:101,status:'recent',source:'log',action:'test'}
+ ],links:[{sender:'S',receiver:'Q',stamp:101,kind:'delegate'}]}};render()`,ctx);
+ assert.equal(drawn.which,'explicit');
+ assert.equal(drawn.progress,0);
+ const seated=drawn.guests;
+ assert.deepEqual(Array.from(seated,g=>g.id),['S','Q']);
+ tick(1800);assert.equal(drawn.progress,1);
+ vm.runInContext(`data.snapshot.links.unshift({sender:'Q',receiver:'S',stamp:102,kind:'send'});render()`,ctx);
+ assert.deepEqual(drawn.guests,seated);assert.equal(drawn.progress,1);
+ vm.runInContext(`data.snapshot.items.push({...data.snapshot.items[1],role:4,actor:'D'});
+   data.snapshot.links.unshift({sender:'D',receiver:'Q',stamp:102,kind:'send'});render()`,ctx);
+ assert.equal(drawn.guests.length,3);
+ assert.equal(drawn.arrived.D,0);
+ for(const guest of seated){
+  assert.deepEqual(drawn.guests.find(g=>g.id===guest.id),guest);
+  assert.equal(drawn.arrived[guest.id],1)
+ }
+ tick(875);
+ vm.runInContext(`data.snapshot.items.push({...data.snapshot.items[1],role:5,actor:'R'});
+   data.snapshot.links.unshift({sender:'R',receiver:'D',stamp:102,kind:'send'});render()`,ctx);
+ assert.equal(new Set(drawn.guests.map(g=>g.place)).size,4);
+ assert.equal(drawn.arrived.D,.5);assert.equal(drawn.arrived.R,0);
+ tick(1800);
+ assert.ok(drawn.guests.every(g=>drawn.arrived[g.id]===1));
+ vm.runInContext("data.snapshot.items.splice(2);data.snapshot.links.splice(0,2);render()",ctx);
+ assert.deepEqual(drawn.guests,seated);
+ assert.equal(drawn.arrived.S,1);assert.equal(drawn.arrived.Q,1);
+ console.log('Joining and leaving a group preserves chairs and walks already in progress');
+ vm.runInContext("data.now=114;render()",ctx);
+ assert.equal(drawn.which,'alone');assert.equal(drawn.guests,null);
+ console.log('Live dashboard seats the same pair across replies until the transfer expires');
  console.log('Dashboard, task details and automatic reload passed')
 })().catch(err=>{console.error(err);process.exitCode=1});

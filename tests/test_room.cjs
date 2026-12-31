@@ -116,3 +116,44 @@ for(const compact of [false,true]){
  for(const note of notes[4])assert.ok(labels.includes(note.nickname+' · '+note.text));
 }
 console.log('Named map labels, grouped agents and kitchen click targets passed');
+const guests=env.meetingSeats([{i:4,id:'D1'},{i:4,id:'D3'}]);
+const seats=vm.runInContext('seats',env);
+const discussion=t=>env.paint(c,{}, {},visible,'explicit',t,false,true,[],{notes,arrows,guests},t);
+const byId=(marks,id)=>marks.hits.find(h=>h.note.id===id);
+const before=discussion(0),moving=discussion(.6),during=discussion(1);
+assert.equal(during.hits.length,5);
+assert.equal(during.routes.length,2);
+assert.notEqual(guests[0].place,guests[1].place);
+for(const {id,place} of guests){
+ const hit=byId(during,id);
+ assert.ok(hit.cap);
+ assert.ok(Math.hypot(hit.x-seats[place][0],hit.y-seats[place][1])<.01);
+ assert.ok(byId(moving,id).x>byId(before,id).x&&byId(moving,id).x<hit.x)
+}
+for(const id of ['owner','D2','D4']){
+ const hit=byId(during,id),origin=byId(before,id);
+ assert.ok(hit.cap);
+ assert.equal(hit.x,origin.x);assert.equal(hit.y,origin.y);
+ assert.equal(hit.index,origin.index)
+}
+assert.notEqual(byId(during,'D2').cap[1],byId(during,'D4').cap[1]);
+console.log('Shared-desk participants, distinct central chairs, captions and transfers passed');
+const four=env.meetingSeats(notes[4].map(({id})=>({id,i:4})),guests,500);
+assert.equal(new Set(four.map(g=>g.place)).size,4);
+for(const original of guests)assert.deepEqual(four.find(g=>g.id===original.id),original);
+const longNotes=notes.map(list=>list.map(n=>({...n,text:goal.repeat(3)})));
+for(const compact of [false,true]){
+ const table=env.paint(c,{}, {},new Set([4]),'explicit',1,compact,false,[],{notes:longNotes,guests:four});
+ assert.equal(table.hits.length,4);
+ for(const hit of table.hits){
+  const [x,y,w,h]=hit.cap;
+  assert.ok(seats.some(([a,b])=>Math.hypot(hit.x-a,hit.y-b)<.01));
+  for(const other of table.hits){
+   assert.ok(Math.abs(other.x-x)>w/2||Math.abs(other.y-y)>h/2);
+   if(other===hit)continue;
+   const [ox,oy,ow,oh]=other.cap;
+   assert.ok(Math.abs(ox-x)>=(w+ow)/2||Math.abs(oy-y)>=(h+oh)/2)
+  }
+ }
+}
+console.log('All four chairs and unobstructed participant hit targets passed');

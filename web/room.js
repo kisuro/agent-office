@@ -21,17 +21,45 @@ const walks=[
  [[1000,925],[1081,937],[1115,864],[1110,771],[1025,702]],
  [[1228,271],[1111,310],[998,330]]
 ];
-const parties={alone:{},plan:{0:1,1:0},prep:{1:0,2:2,3:1},design:{2:2,3:1,4:0},build:{1:2,4:0},review:{4:0,5:1,6:3},wait:{0:0,5:3},issue:{0:0,6:3},fix:{0:1,4:0},spec:{0:0,2:2,3:1},reports:{0:0,5:1,6:3},release:{0:0,7:1}};
+const parties={alone:{},explicit:{},plan:{0:1,1:0},prep:{1:0,2:2,3:1},design:{2:2,3:1,4:0},build:{1:2,4:0},review:{4:0,5:1,6:3},wait:{0:0,5:3},issue:{0:0,6:3},fix:{0:1,4:0},spec:{0:0,2:2,3:1},reports:{0:0,5:1,6:3},release:{0:0,7:1}};
 const clamp=x=>Math.max(0,Math.min(x,1));
 const ease=t=>t*t*(3-2*t);
-function pose(i,which,t){
- const [x,y]=people[i],place=parties[which][i];
+function meetingSeats(participants,previous=[],start=0){
+ // Reserve occupied chairs before assigning any newcomers, even when a new
+ // participant sorts ahead of someone who is already sitting down.
+ const existing=participants.map(({i,id})=>previous.find(p=>p.id===id&&p.i===i));
+ const taken=new Set(existing.filter(Boolean).map(p=>p.place));
+ const review=participants.some(p=>p.i===5)&&participants.some(p=>p.i===6);
+ const departures=new Map();
+ return participants.map(({i,id},index)=>{
+  if(existing[index])return existing[index];
+  const [x,y]=walks[i].at(-1);
+  const distances=seats.map(([a,b],j)=>taken.has(j)?Infinity:Math.hypot(x-a,y-b));
+  // Reviewer can use the aisle to the upper chair, leaving the lower one for QA.
+  const place=review&&i===5&&!taken.has(1)?1:distances.indexOf(Math.min(...distances));
+  taken.add(place);
+  const aisle=review&&i===6?5:i;
+  const ahead=departures.get(aisle)||0;
+  departures.set(aisle,ahead+1);
+  return {i,id,place,delay:ahead*.16,since:start}
+ })
+}
+function pose(i,which,t,place=parties[which][i],origin=people[i]){
+ const [x,y]=origin;
  if(place==null||t===0)return {x,y,angle:0,leg:0,w:0,s:0,u:0};
  if(i===6&&parties[which][5]!=null)t=clamp((t-.27)/.73);
  if(i===5&&parties[which][6]!=null)t=clamp(t/.87);
  if(i===0&&place===1)t=clamp(t/.76);
  let [xx,yy,end]=seats[place],u=clamp(t),walk=walks[i].slice();
- if(i===5&&place===1)walk.push([1019,574],[1000,471]);
+ if(which==='explicit'){
+  // Reach the opposite side by the aisle, without walking over the table.
+  const [ax,ay]=walk.at(-1),side=xx<768?545:990,aisle=yy<510?310:710;
+  if(Math.abs(ax-xx)>280||Math.abs(ay-yy)>240){
+   if(ax>545&&ax<990)walk.push([side,ay]);
+   else walk.push([ax,aisle]);
+   walk.push([side,aisle])
+  }
+ }else if(i===5&&place===1)walk.push([1019,574],[1000,471]);
  if(i===6&&which==='review')walk.splice(3,1,[1110,756]);
  let path=[[x,y],...walk,[xx,yy]],lengths=path.map(([px,py],j)=>j?Math.hypot(px-path[j-1][0],py-path[j-1][1]):0),len=lengths.reduce((a,b)=>a+b,0);
  let dist=len*(.55*u+.45*ease(u));
@@ -57,7 +85,7 @@ function rect(c,x,y,w,h,r,col,stroke){
 function orb(c,x,y,r,col){c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=col;c.fill()}
 function gradient(c,color,x,y,a,b){let g=c.createLinearGradient(x,y,a,b);g.addColorStop(0,'#2c1919');g.addColorStop(.24,color);g.addColorStop(.52,color);g.addColorStop(1,'#271d1d');return g}
 function upper(c,photo,i,p){
- const [x,y,shade,,mask]=people[i],{leg,s}=p;
+ const [x,y,,,mask]=people[(i+3*(p.j||0))%people.length],shade=people[i][2],{leg,s}=p;
  c.save();c.translate(p.x,p.y);c.rotate(p.angle*Math.PI/180);
  const alpha=.86+.14*s;c.scale(alpha,alpha);
  c.save();c.shadowColor='#1c0c05aa';c.shadowBlur=14;c.shadowOffsetY=6;
@@ -399,7 +427,9 @@ function balloon(c,i,p,list,small,main,count,t,placed,number=0){
  setFont(c,head);
  const zz=small?97:70,w=Math.ceil(Math.max(bodyWidth,Math.min(limit,width(title)+26+(z?zz:0)))+2*margin);
  const h=top+line*lines.length+(high?10:small?13:12);
- let x=p.x+(p.x<770?-1:1)*p.s*w*.38,y=bottom-h/2-9;
+ // Bottom-row captions would otherwise cover the people in the top chairs.
+ const below=p.guest&&p.s>.5&&p.y>510;
+ let x=p.x+(p.x<770?-1:1)*p.s*w*.38,y=below?p.y+54+h/2:bottom-h/2-9;
  const fit=v=>Math.min(1525-w/2,Math.max(11+w/2,v));
  x=fit(x);y=Math.max(h/2+7,y);
  for(const [a,b,bw,bh] of placed){
@@ -413,8 +443,14 @@ function balloon(c,i,p,list,small,main,count,t,placed,number=0){
  const bg=z?'#ebe6ff':'#fffdf6',dark=z?'#382e55':'#222022';
  c.save();c.shadowColor='#160d087d';c.shadowBlur=15;c.shadowOffsetY=6;
  rect(c,left,cap,w,h,small?20:15,dark,'#ffffffaa');c.shadowColor='transparent';
+ if(below){
+  c.beginPath();c.moveTo(tip-12,cap+3);c.lineTo(p.x,cap-13);c.lineTo(tip+12,cap+3);
+  c.fillStyle=dark;c.fill()
+ }
  c.beginPath();c.roundRect(left+1,cap+top,w-2,h-top-1,[0,0,14,14]);
- c.moveTo(tip+12,base-3);c.lineTo(p.x,Math.max(base+7,bottom+4));c.lineTo(tip-12,base-3);c.closePath();
+ if(!below){
+  c.moveTo(tip+12,base-3);c.lineTo(p.x,Math.max(base+7,bottom+4));c.lineTo(tip-12,base-3);c.closePath()
+ }
  c.fillStyle=bg;c.fill();
  orb(c,left+margin+5,cap+top/2,small?8:6,palette[i]);
  c.textBaseline='middle';c.textAlign='left';c.fillStyle='#fff';
@@ -465,15 +501,17 @@ function marker(c,x,y,i,num,r){
  orb(c,x,y,r+2,'#221f20');orb(c,x,y,r,palette[i]);
  setFont(c,r*1.33);c.textAlign='center';c.textBaseline='middle';c.fillStyle='#171416';c.fillText(String(num),x,y+1,r*1.7)
 }
-function groupBalloon(c,i,p,list,small,t,main,placed){
+function groupBalloon(c,i,p,group,small,t,main,placed,total){
+ const list=group.map(p=>p.n);
  // A clipped prefix can hide the actual requirement or its negation.
  // Page through full captions when the compact list cannot fit them.
  setFont(c,small?23:19);
  const caption=n=>(n.nickname?n.nickname+' · ':'')+(n.waiting?'Zzzz… ':n.previous?(n.en?'Last · ':'Было · '):'')+n.text;
  if(list.some(n=>n.origin||c.measureText(caption(n)).width>(small?382:311))){
   const index=Math.floor(t/5)%list.length;
-  const box=balloon(c,i,p,[list[index]],small,main,list.length,t,placed,index+1);
-  box.number=index;return box
+  const number=group[index].j;
+  const box=balloon(c,i,p,[list[index]],small,main,total,t,placed,number+1);
+  box.number=number;return box
  }
  const step=4,page=Math.floor(t/4)%Math.ceil(list.length/step);
  const start=page*step,shown=list.slice(start,start+step);
@@ -483,10 +521,10 @@ function groupBalloon(c,i,p,list,small,t,main,placed){
  rect(c,left,y,w,h,15,'#211f20','#fff9ec');c.shadowColor='transparent';
  rect(c,left+1,y+top,w-2,h-top-1,[0,0,14,14],'#fffdf6');
  orb(c,left+19,y+top/2,7,palette[i]);c.fillStyle='#fff';c.textAlign='left';c.textBaseline='middle';
- setFont(c,small?24:19);c.fillText((main&&i===0?'Product owner':tags[i])+' ×'+list.length,left+35,y+top/2+1);
+ setFont(c,small?24:19);c.fillText((main&&i===0?'Product owner':tags[i])+' ×'+total,left+35,y+top/2+1);
  shown.forEach((note,j)=>{
   const cy=y+top+(j+.5)*line;
-  marker(c,left+20,cy,i,start+j+1,line*.39);
+  marker(c,left+20,cy,i,group[start+j].j+1,line*.39);
   setFont(c,small?23:19);c.textAlign='left';c.fillStyle=note.waiting?'#593887':'#211f20';
   let text=caption(note);
   if(c.measureText(text).width>w-54){
@@ -537,15 +575,30 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  c.save();c.drawImage(bg,0,0,1536,1024);
  const notes=overlay.notes||[],arrows=overlay.arrows||[];
  const away=overlay.away||[],actors=new Set(visible);
- const poses=people.map((_,i)=>pose(i,which,notes[i]?.some(n=>n.waiting)||notes[i]?.length>1?0:progress));
+ const poses=people.map((_,i)=>{
+  const group=notes[i]||[];
+  const stay=group.length>1||group[0]?.waiting;
+  return pose(i,which,stay?0:overlay.arrived?.[group[0]?.id]??progress)
+ });
  const trips=away.map((a,j)=>({...a,p:leavePose(a.i,a.elapsed??10,a.slot??j)}));
  if(trips.length)kitchen(c,bg,time);
  for(const {i,p} of trips)if(!actors.has(i)){poses[i]=p;actors.add(i)}
  const groups=poses.map((p,i)=>groupPositions(i,visible.has(i)?notes[i]||[]:[],p));
+ // A live meeting moves individuals, including two people with the same role.
+ // Keep everyone else's desk position and number unchanged.
+ const guests=[];
+ for(const {i,id,place,delay} of overlay.guests||[]){
+  const p=groups[i].find(p=>p.n.id===id);
+  if(!p)continue; // Still returning from the kitchen.
+  const t=clamp(((overlay.arrived?.[id]??progress)-delay)/(1-delay));
+  Object.assign(p,pose(i,which,t,place,[p.x,p.y]),{guest:true});
+  guests.push({i,p})
+ }
  const badges=[],placed=[],peers=new Map(),hits=[],routes=[];
  for(const i of actors){
-  if(i<0||poses[i].w>=1)continue;
-  const [x,y,w,h]=people[i][3],v=poses[i];
+  if(i<0)continue;
+  const [x,y,w,h]=people[i][3],v=groups[i][0]||poses[i];
+  if(v.w>=1)continue;
   c.save();c.beginPath();c.roundRect(x,y,w,h,7);c.clip();c.globalAlpha=1-v.w;
   c.drawImage(photo,x,y,w,h,x,y,w,h);
   const note=notes[i]?.[0];
@@ -553,17 +606,19 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
   c.restore()
  }
  for(const i of visible){
-  const v=poses[i],group=groups[i];
+  const group=groups[i],v=group[0]||poses[i];
   if(v.w>0){c.save();c.globalAlpha=v.w;upper(c,photo,i,v);c.restore()}
   for(const p of group){
    if(p.n.id)peers.set(p.n.id,p);
-   if(p.j)coworker(c,photo,i,p,time);
+   if(p.j&&p.guest&&p.w>0)upper(c,photo,i,p);
+   else if(p.j)coworker(c,photo,i,p,time);
    const name=p.n.owner||main&&i===0?'Product owner':tags[i];
-   hits.push({x:p.x,y:p.y,r:52*p.size,i,index:p.j,label:name+(group.length>1?' №'+(p.j+1):'')+(p.n.nickname?' · '+p.n.nickname:''),note:p.n})
+   p.hit={x:p.x,y:p.y,r:52*p.size,i,index:p.j,label:name+(group.length>1?' №'+(p.j+1):'')+(p.n.nickname?' · '+p.n.nickname:''),note:p.n};
+   hits.push(p.hit)
   }
   if(group.length>1){
    c.save();
-   for(const p of group)marker(c,p.x+(p.x<v.x?-29:29)*p.size,p.y+23*p.size,i,p.j+1,(compact?20:15)*p.size);
+   for(const p of group)marker(c,p.x+(p.x<poses[i].x?-29:29)*p.size,p.y+23*p.size,i,p.j+1,(compact?20:15)*p.size);
    c.restore()
   }
  }
@@ -582,20 +637,27 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  // captions inward when the QA and Reviewer goals both need several lines.
  const outerFirst=[...visible].sort((a,b)=>Math.abs(poses[b].x-768)-Math.abs(poses[a].x-768));
  for(const i of outerFirst){
-   if(!notes[i]?.length)continue;
-   const box=groups[i].length>1?groupBalloon(c,i,poses[i],notes[i],compact,time,main,placed)
+   const desk=groups[i].filter(p=>!p.guest);
+   if(!desk.length)continue;
+   const box=groups[i].length>1?groupBalloon(c,i,poses[i],desk,compact,time,main,placed,groups[i].length)
      :balloon(c,i,poses[i],notes[i],compact,main,counts[i],time,placed);
-   for(const hit of hits.filter(h=>h.i===i)){
+   for(const [index,{hit}] of desk.entries()){
     if(box.rows){
-     const {start,count,top,line}=box.rows,j=hit.index-start;
+     const {start,count,top,line}=box.rows,j=index-start;
      if(j>=0&&j<count)hit.cap=[box[0],top+(j+.5)*line,box[2],line]
     }else if(hit.index===(box.number??0))hit.cap=box
    }
    badges[i]=box;placed.push(box)
  }
+ for(const {i,p} of guests){
+   const total=groups[i].length;
+   const box=balloon(c,i,p,[p.n],compact,p.n.owner,total,time,placed,total>1?p.j+1:0);
+   p.hit.cap=box;
+   badges[i]??=box;placed.push(box)
+ }
  for(const edge of arrows){
    if((edge.sender&&!peers.has(edge.sender))||(edge.receiver&&!peers.has(edge.receiver)))continue;
-   const from=peers.get(edge.sender)||poses[edge.a],to=peers.get(edge.receiver)||poses[edge.b];
+   const from=peers.get(edge.sender)||groups[edge.a][0]||poses[edge.a],to=peers.get(edge.receiver)||groups[edge.b][0]||poses[edge.b];
    const obstacles=placed.concat(groups.flat().filter(p=>p!==from&&p!==to).map(p=>[p.x,p.y,95,95]));
    c.save();
    for(const [x,y,w,h] of placed){

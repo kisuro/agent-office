@@ -66,6 +66,36 @@ assert.equal(group.overlay.arrows.length,3);
 assert.equal(group.overlay.arrows[0].receiver,'D');
 assert.deepEqual(Array.from(view(devs.slice().reverse()).overlay.notes[4],n=>n.id),['A','B','C','D']);
 const finish=e=>({...e,status:'idle',action:'done'});
+const meeting=(items,links,now=102,online=true)=>env.derive([],now,online,items,links).meeting;
+for(const kind of ['send','delegate','reply']){
+ const live=meeting([main,qaLive],[{...link,kind}]);
+ assert.deepEqual(Array.from(live.participants,p=>p.id),['S','Q']);
+ assert.deepEqual(meeting([qaLive,main],[{...link,kind,sender:'Q',receiver:'S'}]).participants,live.participants)
+}
+assert.equal(env.derive([qa],102,true,[main]).meeting.edge.kind,'delegate');
+assert.equal(reduce([e]).meeting.edge.kind,'fix');
+assert.equal(linked.meeting,null);
+assert.equal(meeting([main,qaLive],[]),null);
+assert.equal(meeting([main,qaLive],[link],112),null);
+assert.equal(meeting([main,qaLive],[link],102,false),null);
+assert.equal(meeting([main,finish(qaLive)],[link]),null);
+assert.equal(meeting([main,qaLive],[transfer('S','missing')]),null);
+assert.equal(meeting([main,qaLive],[transfer('Q','Q')]),null);
+const attendees=m=>Array.from(m.participants,p=>p.id);
+assert.deepEqual(attendees(group.meeting),['A','B','D']);
+const latestPair=meeting([...devs,main],[link,transfer('A','D'),{...transfer('B','C'),stamp:102}]);
+assert.deepEqual(attendees(latestPair),['B','C']);
+// A bridge can be older than the two exchanges it connects.
+const chain=[transfer('A','B'),transfer('D','C'),{...transfer('C','B'),stamp:100}];
+assert.deepEqual(attendees(meeting(devs,chain)),['A','B','C','D']);
+assert.deepEqual(attendees(meeting(devs,chain,112)),['A','B']);
+const fanOut=['D','A','B','C'].map((id,j)=>({...transfer('S',id),kind:'delegate',stamp:101-j}));
+assert.deepEqual(attendees(meeting([main,...devs],fanOut)),['S','A','B','D']);
+assert.deepEqual(attendees(meeting([main,finish(devs[0]),...devs.slice(1)],fanOut)),['S','A','B','C']);
+const reportA={...e,ticket:'X',stamp:101},reportB={...e,role:4,target:6,ticket:'X'};
+assert.deepEqual(attendees(reduce([reportA,reportB]).meeting),['X:4','X:5','X:6']);
+assert.deepEqual(attendees(reduce([reportA,{...reportB,ticket:'Y'}]).meeting),['X:4','X:5']);
+console.log('Live meetings, participant identity, reports, waits and expiry passed');
 assert.equal(view([finish(main)]).overlay.away[0].owner,true);
 assert.equal(view([finish(main)],[],false).overlay.away.length,0);
 assert.equal(view([finish(main)],[],true,160).overlay.away.length,0);

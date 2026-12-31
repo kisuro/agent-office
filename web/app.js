@@ -161,8 +161,9 @@ function describe(e,members){
  const text=[e.ticket,label].filter(Boolean).join(' · ');
  return {text,en,origin:!wait&&!send&&goal&&goal.source!=='Агент'?(en?agentCopy(goal.source):goal.source):'',previous,details,waiting:!!wait,
          dispatch:send,nickname:nickname(e),
-         id:identity(e),session:e.session,source:e.source,ticket:e.ticket,owner:e.role<0&&!e.actor}
+         id:mapId(e),session:e.session,source:e.source,ticket:e.ticket,owner:e.role<0&&!e.actor}
 }
+const mapId=e=>e.source==='report'?e.ticket+':'+e.role:identity(e);
 function overlays(active,sessionRows,reports,rows,links,now,connected){
  const notes=roles.map(()=>[]),arrows=[],members=new Map(),edges=new Set();
  const seat=e=>e.role>=0?e.role:e.actor?-1:0;
@@ -172,6 +173,11 @@ function overlays(active,sessionRows,reports,rows,links,now,connected){
    edges.add(key);arrows.push({a,b,stamp,kind,sender,receiver})
  };
  for(const e of [...sessionRows,...active])members.set(e.actor||e.session,e);
+ // Prefer a confirmed transfer over a duplicate start hook for the same pair.
+ for(const link of links){
+   const a=members.get(link.sender),b=members.get(link.receiver);
+   if(a&&b)add(seat(a),seat(b),link.stamp,link.kind,link.sender,link.receiver)
+ }
  for(const e of active){
    const i=seat(e);
    if(i<0)continue;
@@ -180,10 +186,6 @@ function overlays(active,sessionRows,reports,rows,links,now,connected){
    const note=describe({...e,ticket},members);
    notes[i].push(note);
    if(e.event==='SubagentStart'&&parent&&parent!==e)add(seat(parent),i,e.stamp,'delegate',identity(parent),identity(e))
- }
- for(const link of links){
-   const a=members.get(link.sender),b=members.get(link.receiver);
-   if(a&&b)add(seat(a),seat(b),link.stamp,link.kind,link.sender,link.receiver)
  }
  for(const e of reports.values()){
    if(!connected||now-e.stamp>=900||now<e.stamp-2)continue;
@@ -201,19 +203,21 @@ function overlays(active,sessionRows,reports,rows,links,now,connected){
    if(e.source!=='report'||!['handoff','fix'].includes(e.event)||e.target<0||e.target===e.role)continue;
    add(e.role,e.target,e.stamp,e.event);
  }
- for(const {a,b,kind,stamp} of arrows){
+ for(const edge of arrows){
+   const {a,b,kind,stamp}=edge;
    if(!['handoff','fix'].includes(kind))continue;
    const report=rows.find(e=>e.source==='report'&&e.stamp===stamp&&e.role===a&&e.target===b&&e.event===kind);
+   edge.ticket=report?.ticket;
    const ref={source:'report',ticket:report?.ticket,session:report?.session};
-   if(!notes[a].length)notes[a].push({...ref,text:kind==='fix'?tr('Возврат на доработку','Returning for fixes'):tr('Передаёт задачу','Handing off work')});
-   if(!notes[b].length)notes[b].push({...ref,text:kind==='fix'?tr('Получает замечания','Receiving feedback'):tr('Получает задачу','Receiving work')})
+   if(!notes[a].length)notes[a].push({...ref,id:mapId({...ref,role:a}),text:kind==='fix'?tr('Возврат на доработку','Returning for fixes'):tr('Передаёт задачу','Handing off work')});
+   if(!notes[b].length)notes[b].push({...ref,id:mapId({...ref,role:b}),text:kind==='fix'?tr('Получает замечания','Receiving feedback'):tr('Получает задачу','Receiving work')})
  }
  // The snapshot is sorted by latest activity. Keep seat assignments stable across polls.
  for(const group of notes)group.sort((a,b)=>Number(!!b.waiting)-Number(!!a.waiting)||String(a.id).localeCompare(String(b.id)));
  const away=new Map();
  function leave(e){
   const i=seat(e);
-  const id=e.source==='report'?identity(e)+':'+i:identity(e);
+  const id=mapId(e);
   if(!connected||i<0||now<e.stamp-2||now-e.stamp>=60)return;
   if(notes[i].some(n=>n.id===id||!n.id)||e.source==='report'&&notes[i].length)return;
   if(!away.has(id)||away.get(id).stamp<e.stamp)away.set(id,{i,id,stamp:e.stamp,owner:e.role<0,nickname:nickname(e),
@@ -225,6 +229,36 @@ function overlays(active,sessionRows,reports,rows,links,now,connected){
  const trips=[...away.values()].sort((a,b)=>b.stamp-a.stamp).slice(0,8);
  const mapped=new Set([...notes.flat(),...trips].map(n=>n.id));
  return {notes,arrows:arrows.filter(e=>!e.sender||mapped.has(e.sender)&&mapped.has(e.receiver)),away:trips}
+}
+function chooseMeeting({notes,arrows}){
+ // Only active participants can leave their desks. A role-only report
+ // cannot identify a participant at a shared workstation.
+ function participant(i,id){
+  const group=notes[i];
+  return id?group.find(n=>n.id===id):group.length===1?group[0]:null
+ }
+ const transfers=[];
+ for(const edge of [...arrows].sort((a,b)=>b.stamp-a.stamp)){
+  const {a,b,sender,receiver,kind}=edge;
+  if(!['send','reply','delegate','handoff','fix'].includes(kind))continue;
+  const from=participant(a,sender),to=participant(b,receiver);
+  if(!from||!to||from.waiting||to.waiting||from.id===to.id)continue;
+  if(edge.ticket&&[from,to].some(n=>n.ticket&&n.ticket!==edge.ticket))continue;
+  transfers.push({edge,from:{i:a,id:from.id},to:{i:b,id:to.id}})
+ }
+ if(!transfers.length)return null;
+ // Start with the latest exchange. Follow links in either direction, always
+ // taking the most recent connected transfer with a new participant.
+ const {edge,from,to}=transfers[0];
+ const members=new Map([[from.id,from],[to.id,to]]);
+ while(members.size<4){
+  const next=transfers.find(t=>t.edge.ticket===edge.ticket&&members.has(t.from.id)!==members.has(t.to.id));
+  if(!next)break;
+  members.set(next.from.id,next.from);
+  members.set(next.to.id,next.to)
+ }
+ const participants=[...members.values()].sort((x,y)=>x.i-y.i||x.id.localeCompare(y.id));
+ return {edge,participants}
 }
 const samples=[
  [{0:'Уточняет задачу',1:'Составляет план'},[[0,1],[1,0]]],
@@ -318,8 +352,7 @@ function derive(rows,now,connected,items=[],links=[]){
  const reported=new Set([...reports.values()].filter(e=>recent(e)&&['start','waiting'].includes(e.event)).map(e=>e.role));
  for(const role of reported)visible.add(role);
  const overlay=overlays(active,sessionRows,reports,rows,links,now,connected);
- const hand=rows.find(e=>e.source==='report'&&['handoff','fix'].includes(e.event));
- const meeting=hand&&recent(hand)&&now-hand.stamp<12&&hand.stamp<=now+2&&hand.target>=0&&hand.target!==hand.role?hand:null;
+ const meeting=chooseMeeting(overlay);
  for(const edge of overlay.arrows)if(edge.kind==='handoff'||edge.kind==='fix'){
   visible.add(edge.a);visible.add(edge.b)
  }
@@ -643,7 +676,7 @@ async function manage(){
 $('manage').onclick=act(manage);
 const bg=new Image(),photo=new Image(),canvas=$('room'),ctx=canvas.getContext('2d');
 let frame,marks=[],lastScene='',mainOnMap=false,darkness=0;
-let motionKey='',departed=new Map(),resting=new Map(),meetingKey='',meetingStart=0;
+let motionKey='',departed=new Map(),resting=new Map(),meetingKey='',meetingStart=0,guests=null;
 function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows:[]}){
  mainOnMap=main||!!overlay.away?.some(a=>a.owner)&&!visible.has(0);
  if(main)visible=new Set([...visible,0]);
@@ -652,7 +685,8 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
  lastScene=key;cancelAnimationFrame(frame);
  const start=performance.now(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const instance=[projectId,demo,rev,$('session').value,$('channel').value].join('/');
- if(instance!==motionKey){departed.clear();resting.clear();motionKey=instance;meetingKey=''}
+ if(instance!==motionKey){departed.clear();resting.clear();motionKey=instance;meetingKey='';guests=null}
+ guests=overlay.participants?meetingSeats(overlay.participants,guests||[],start):null;
  const movement=[which,stamp].join('/');
  if(movement!==meetingKey){meetingStart=start;meetingKey=movement}
  const still=reduced||demo&&!playing,duration=which==='alone'||still?0:1750;
@@ -684,11 +718,14 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
    darkness=from+(to-from)*ease(progress);
    previous=t;
    const rest=Object.fromEntries([...resting].map(([i,since])=>[i,still?1:ease(clamp((t-since)/740))]));
+   const arrived={};
+   // A changing group must not send seated participants back to their desks.
+   for(const guest of guests||[])arrived[guest.id]=duration?clamp((t-guest.since)/duration):1;
    const trips=away.map(a=>{
     const {slot,since}=departed.get(keyOf(a));
     return {...a,slot,elapsed:still?10:Math.max(0,(t-since)/1000)}
    });
-   marks=paint(ctx,bg,photo,visible,which,x,innerWidth<760,main,counts,{...overlay,away:trips,rest,darkness},still?0:t/1000)
+   marks=paint(ctx,bg,photo,visible,which,x,innerWidth<760,main,counts,{...overlay,guests,away:trips,rest,darkness,arrived},still?0:t/1000)
   }
   if(x<1||progress<1||loop)frame=requestAnimationFrame(draw)
  }
@@ -964,9 +1001,8 @@ function render(){
  refreshChat();
  refreshAgent(projectState);
  const {visible,counts,parallel,meeting,latest,active}=state;
- const gather=meeting&&[meeting.role,meeting.target].every(i=>state.overlay.notes[i].length<=1);
- if(gather)parties.explicit={[meeting.role]:0,[meeting.target]:3};
- scene(visible,gather?'explicit':'alone',meeting?.seq||0,state.main,counts,state.overlay);
+ const participants=meeting?.participants;
+ scene(visible,meeting?'explicit':'alone',JSON.stringify(participants),state.main,counts,{...state.overlay,participants});
  showTeam(visible,counts,latest,state.reported,state.current,state.overlay.notes);
  const peer=(i,id)=>{
    const list=state.overlay.notes[i],j=list.findIndex(n=>n.id===id);
@@ -977,7 +1013,8 @@ function render(){
  };
  const total=[...new Set([...visible,...(state.main?[0]:[])])].reduce((n,i)=>n+Math.max(1,state.overlay.notes[i].length),0);
  $('active').textContent=tr('У столов · ','At desks · ')+total+(state.overlay.away.length?tr(' · Перерыв · ',' · On break · ')+state.overlay.away.length:'');
- $('summary').textContent=state.overlay.lightsOff?tr('Активных задач не видно · свет выключен','No visible tasks · lights off'):meeting?tr('По отчёту · ','Reported · ')+roles[meeting.role]+' → '+roles[meeting.target]:state.overlay.arrows.length?state.overlay.arrows.map(({a,b,sender,receiver})=>peer(a,sender)+' → '+peer(b,receiver)).join(' · '):state.reported.size?tr('По отчётам · ','Reports · ')+[...state.reported].map(i=>roles[i]).join(', '):parallel?tr('Review и QA · старты в одном шаге','Review and QA · started in the same turn'):state.current.length?tr('Сеансов с активностью · ','Sessions with activity · ')+state.current.length:online?tr('По событиям · 1 свободный стол','Events · 1 free desk'):tr('Офис · 8 ролей и 1 свободный стол','Office · 8 roles and 1 free desk');
+ const report=meeting&&!meeting.edge.sender?meeting.edge:null;
+ $('summary').textContent=state.overlay.lightsOff?tr('Активных задач не видно · свет выключен','No visible tasks · lights off'):report?tr('По отчёту · ','Reported · ')+roles[report.a]+' → '+roles[report.b]:state.overlay.arrows.length?state.overlay.arrows.map(({a,b,sender,receiver})=>peer(a,sender)+' → '+peer(b,receiver)).join(' · '):state.reported.size?tr('По отчётам · ','Reports · ')+[...state.reported].map(i=>roles[i]).join(', '):parallel?tr('Review и QA · старты в одном шаге','Review and QA · started in the same turn'):state.current.length?tr('Сеансов с активностью · ','Sessions with activity · ')+state.current.length:online?tr('По событиям · 1 свободный стол','Events · 1 free desk'):tr('Офис · 8 ролей и 1 свободный стол','Office · 8 roles and 1 free desk');
  const shown=rows.filter(e=>roleFilter<0||e.role===roleFilter||e.target===roleFilter);
  let headline=roleFilter>=0?roles[roleFilter]:!projectId?tr('Добавьте проект','Add a project'):!data?tr('Получение событий','Loading events'):!data.paired?tr('Выберите папку проекта','Choose a project folder'):!online?tr('Нет свежего сигнала','No recent signal'):!rows.length?tr('Ожидаем первое событие','Waiting for the first event'):parallel?tr('Review и QA параллельно','Parallel review and QA'):active.length?tr('Получен старт агента','Agent started'):state.reported.size?tr('Отчёт агента','Agent report'):tr('Последние события','Recent events');
  let hint=!projectId?tr('Нажмите «＋ Проект» и укажите название.','Click “＋ Add project” and enter a name.'):!data?tr('Проверяем соединение с сервером.','Checking the server connection.'):!data.paired?(account.local||account.mac)?tr('Компьютер уже подключён. Укажите папку этого проекта.','Your computer is connected. Choose a folder for this project.'):tr('Откройте настройки подключения.','Open connection settings.'):!online?tr('Проверьте сборщик на компьютере. Здесь показана только история.','Check the collector on your computer. Only history is available.'):!rows.length?tr('Проверьте /hooks в Codex и откройте новый диалог. Также проверьте фильтры.','Check /hooks in Codex, open a new chat and check the filters.'):(shown.length?tr('Событий в выборке · ','Matching events · ')+shown.length:tr('Нет событий по фильтру','No matching events'))+(data.rows.length===1000?tr(' · окно ограничено',' · limited window'):'');
