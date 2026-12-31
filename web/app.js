@@ -12,7 +12,7 @@ demoSteps=[
  ['alone',tr('Релиз завершён · команда уходит','Release complete · team heading out'),[]]];
 }
 const actions={test:'Тесты',build:'Сборка',read:'Чтение файлов',diff:'Проверка изменений',plan:'План',command:'Команда',result:'Получен результат',edit:'Изменение файлов',tool:'Инструмент',search:'Поиск',agents:'Ожидание агентов',message:'Ответ',request:'Получен запрос',approval:'Запрос разрешения',input:'Запрос ответа',delegate:'Делегирование',stopped:'Прервано',done:'Шаг завершён',work:'Обработка'};
-const statuses={active:'В работе',approval:'Ждёт разрешения',input:'Ждёт ответа',idle:'Нет активного шага',systemError:'Ошибка сеанса',recent:'Недавний сигнал',uncertain:'Нет свежих данных'};
+const statuses={active:'В работе',waiting:'Ожидание',idle:'Нет активного шага',done:'Шаг завершён',stopped:'Остановлено',systemError:'Ошибка сеанса',recent:'Недавний сигнал',uncertain:'Статус неизвестен',hook:'Старт по хуку'};
 const taskNames={command:'Выполняет команду',result:'Получен результат',edit:'Правит файлы',tool:'Вызов инструмента',search:'Ищет информацию',message:'Готовит ответ',request:'Читает запрос',delegate:'Передаёт задачу',work:'Обрабатывает задачу',read:'Изучает файлы',test:'Запускает тесты',build:'Собирает проект',diff:'Проверяет изменения',plan:'Обновляет план'};
 let en=true;
 try{en=localStorage.getItem('ao-agent-language')!=='ru'}catch{}
@@ -24,8 +24,15 @@ const englishNames=('Michael Anna Alex Lisa Mark Dasha Luca Eva David Karina Dan
  'Lev Rita Harry Irina Theo Ida Boris Elina Denis Maya Paul Alina Arthur Kate Igor Mira '+
  'Felix Zoe John Lara Robert Valeria Richard Sarah Ray Tina Tim Nicole Vadim Ella Philip Vika').split(' ');
 const actionEN={test:'Testing',build:'Building',read:'Reading files',diff:'Checking changes',plan:'Updating plan',command:'Running a command',result:'Result received',edit:'Editing files',tool:'Using a tool',search:'Searching',agents:'Waiting for agents',message:'Preparing a reply',request:'Reading request',approval:'Waiting for approval',input:'Waiting for input',delegate:'Delegating',stopped:'Interrupted',done:'Turn completed',work:'Working'};
-const statusEN={active:'Working',approval:'Awaiting approval',input:'Awaiting input',idle:'Idle',systemError:'Session error',recent:'Recent activity',uncertain:'No recent data'};
+const statusEN={active:'Working',waiting:'Waiting',idle:'No active turn',done:'Turn completed',stopped:'Stopped',systemError:'Session error',recent:'Recent signal',uncertain:'Status unknown',hook:'Hook start'};
 const describeStatus=s=>(en?statusEN:statuses)[s];
+function memberStatus(e){
+ if(e.source==='mac')return 'hook';
+ if(e.status==='idle'&&['done','stopped'].includes(e.action))return e.action;
+ if(['approval','input'].includes(e.status)||e.status==='active'&&['agents','approval','input'].includes(e.action))return 'waiting';
+ return e.status
+}
+const memberKey=e=>e.session+':'+(e.source==='report'?e.role:identity(e));
 const englishSamples=[
  ['Clarifying the task','Planning the work'],['Checking requirements','Writing hints','Designing the layout'],
  ['Sending copy','Explaining the layout','Clarifying details'],[],['Sending the build','Reviewing code','Testing search'],
@@ -134,14 +141,17 @@ function operation(e){
 function prose(text){return typeof translated==='function'?translated(text):text}
 function describe(e,members){
  let wait='';
- if(e.status==='approval'||(e.source==='log'&&e.action==='approval'))wait=tr('Ждёт разрешения','Waiting for approval');
- else if(e.status==='input'||(e.source==='log'&&e.action==='input'))wait=tr('Ждёт ответа пользователя','Waiting for user input');
+ if(e.status==='approval'||e.action==='approval')wait=tr('Ждёт разрешения','Waiting for approval');
+ else if(e.status==='input'||e.action==='input')wait=tr('Ждёт ответа пользователя','Waiting for user input');
  else if(e.action==='agents'){
    const names=[...new Set((e.waiting_for||[]).map(id=>members.get(id)).filter(Boolean).map(named))];
    wait=names.length?tr('Ждёт ответа · ','Waiting for ')+names.join(', '):tr('Ждёт ответа агентов','Waiting for agents')
  }else if(e.event==='waiting')wait=e.target>=0?tr('Ждёт ','Waiting for ')+roles[e.target]:tr('Причина не указана','Reason unknown');
  const goal=goalFor(e),send=e.dispatch&&messageView(e.dispatch);
- const label=wait||send?.caption||(goal&&prose(en?goal.raw:goal.text))||(en?(e.activity?agentCopy(operation(e)):actionEN[e.action]||'Working'):operation(e));
+ const fallback=e.status==='recent'?[describeStatus('recent'),e.action!=='work'&&(en?actionEN:actions)[e.action]].filter(Boolean).join(' · '):
+  en?actionEN[e.action]||describeStatus('active'):operation(e);
+ const label=wait||(e.source==='mac'&&describeStatus('hook'))||(e.source==='report'&&tr('Старт по отчёту','Reported start'))||
+  send?.caption||(goal&&prose(en?goal.raw:goal.text))||(e.activity?(en?agentCopy(operation(e)):operation(e)):fallback);
  const previous=!!(e.previous&&e.activity&&!goal&&!wait&&!send);
  const details=[];
  if(send)details.push([send.status+' · '+send.target,send.body]);
@@ -213,6 +223,8 @@ function overlays(active,sessionRows,reports,rows,links,now,connected,{belongs,r
    const parent=members.get(e.session);
    const ticket=e.ticket||(e.actor&&e.turn&&e.turn===parent?.turn?parent.ticket:'');
    const note=describe({...e,ticket},members);
+   note.status=memberStatus(e);
+   if(e.status==='recent'&&!note.origin&&!note.text.includes(describeStatus('recent')))note.origin=tr('Журнал','Log');
    notes[i].push(note);
    if(e.event==='SubagentStart'&&parent&&parent!==e)add(seat(parent),i,e.stamp,'delegate',identity(parent),identity(e))
  }
@@ -223,9 +235,6 @@ function overlays(active,sessionRows,reports,rows,links,now,connected,{belongs,r
     const group=notes[e.role];
     // Reports identify a role and ticket, never an additional live agent.
     if(!group.length)group.push(note);
-    else if(note.waiting&&group.length===1&&group[0].text.startsWith(e.ticket+' · ')){
-     Object.assign(group[0],{text:note.text,waiting:true})
-    }
    }
  }
  for(const e of rows){
@@ -251,16 +260,16 @@ function overlays(active,sessionRows,reports,rows,links,now,connected,{belongs,r
   if(!away.has(id)||away.get(id).stamp<e.stamp)away.set(id,{i,id,stamp:e.stamp,owner:e.role<0,nickname:nickname(e),
     session:e.session,source:e.source,ticket:e.ticket})
  }
- for(const e of sessionRows)if(['idle','uncertain'].includes(e.status))leave(e);
- for(const e of rows)if(e.source==='mac'&&e.actor&&['SubagentStop','SubagentStart'].includes(e.event))leave(e);
- for(const e of reports.values())leave(e);
+ for(const e of sessionRows)if(e.status==='idle')leave(e);
+ for(const e of rows)if(e.source==='mac'&&e.event==='SubagentStop'&&!members.has(e.actor))leave(e);
+ for(const e of reports.values())if(['done','fail','pass','handoff','fix'].includes(e.event))leave(e);
  // A busy project may push an idle member out of the bounded snapshot.
  if(roster&&connected){
   for(const [id,e] of roster){
-   if(!belongs(e))roster.delete(id);
-   else if(!members.has(id))leave(e)
+   if(!belongs(e)||members.has(id))roster.delete(id);
+   else leave(e)
   }
-  for(const e of members.values())if(belongs(e)&&seat(e)>=0){
+  for(const e of members.values())if(e.status==='idle'&&belongs(e)&&seat(e)>=0){
    const {actor,session,role,turn,stamp,source,ticket}=e;
    roster.set(identity(e),{actor,session,role,turn,stamp,source,ticket})
   }
@@ -351,12 +360,25 @@ function demoOverlay(step){
  return {...work,away:[...away.values()]}
 }
 
-function derive(rows,now,connected,items=[],links=[],roster){
+function canEstimate(e){
+ return ['active','recent'].includes(memberStatus(e))&&!['approval','input','agents'].includes(e.action)
+}
+// Filtering the log must not restart a clock or reseat someone based on an
+// earlier hook. Keep the event itself and use only a matching member's time.
+function pausedHook(hook,byMember){
+ if(hook.source!=='mac')return;
+ const item=byMember?.get(memberKey(hook));
+ if(!item||canEstimate(item))return;
+ if(hook.turn&&item.turn&&hook.turn!==item.turn)return;
+ if(item.source==='log'&&hook.stamp>item.stamp&&(!hook.turn||!item.turn))return;
+ return item
+}
+function derive(rows,now,connected,items=[],links=[],roster,hookEvidence){
  const open=new Map(),reports=new Map(),latest=new Map(),counts=roles.map(()=>0);
  for(const e of [...rows].reverse()){
   if(e.source==='report'){reports.set(e.ticket+':'+e.role,e);continue}
   if(e.source!=='mac')continue;
-  const key=e.session+':'+e.actor;
+  const key=memberKey(e);
   if(e.event==='SubagentStart')open.set(key,e);
   if(e.event==='SubagentStop')open.delete(key);
   if(['SessionEnd','Interrupt','Stop'].includes(e.event)){
@@ -367,20 +389,21 @@ function derive(rows,now,connected,items=[],links=[],roster){
  const recent=e=>connected&&now-e.stamp>=-30&&now-e.stamp<900;
  const current=[],seen=new Set(),sessionRows=[];
  for(const item of items){
-  const key=identity(item);
+  const key=memberKey(item);
   if(seen.has(key))continue;
-  const hook=rows.find(e=>e.source==='mac'&&e.actor&&e.actor===key);
+  const hook=rows.find(e=>e.source==='mac'&&e.actor&&memberKey(e)===key);
   let e={...item};
   if(e.source==='log'&&e.status==='recent'&&now-e.stamp>180)e.status='uncertain';
   const stopped=rows.some(x=>x.source==='mac'&&x.stamp>=e.stamp&&(
-    (x.event==='SubagentStop'&&x.actor===key)||
+    (x.event==='SubagentStop'&&memberKey(x)===key)||
     (['Stop','SessionEnd','Interrupt'].includes(x.event)&&x.session===e.session&&(!x.turn||!e.turn||x.turn===e.turn))));
-  if(stopped&&e.source==='log'){e.status='idle';e.action='stopped'}
+  if(stopped&&e.source==='log'&&e.status!=='idle'){e.status='idle';e.action='stopped'}
   if(hook&&hook.role>=0&&e.role===-1)e.role=hook.role;
-  if(e.source==='runtime'||e.status!=='uncertain'&&(!hook||hook.stamp<=e.stamp||hook.event==='SubagentStart'&&e.status==='recent'))seen.add(key);
+  // A stale opening hook is not evidence that an uncertain session is running.
+  if(e.source==='runtime'||!hook||hook.stamp<=e.stamp||e.status==='recent')seen.add(key);
   sessionRows.push(e);
   if(connected&&['active','approval','input','recent'].includes(e.status)&&seen.has(key)){
-   if(hook&&hook.event==='SubagentStart'&&hook.session===e.session&&hook.turn)e.turn=hook.turn;
+   if(hook&&hook.event==='SubagentStart'&&hook.session===e.session&&hook.turn&&!e.turn)e.turn=hook.turn;
    current.push(e)
   }
  }
@@ -392,8 +415,8 @@ function derive(rows,now,connected,items=[],links=[],roster){
   const parent=parents.get(e.session);
   if(parent?.turn===e.turn)e.teamStep=parent.step
  }
- const hooks=[...open.values()].filter(e=>!seen.has(e.actor));
- const active=hooks.filter(recent).concat(current);
+ const hooks=[...open.values()].filter(e=>!seen.has(memberKey(e))&&recent(e)&&!pausedHook(e,hookEvidence));
+ const active=hooks.concat(current);
  for(const e of active)if(e.role>=0)counts[e.role]++;
  const parallel=active.some(e=>e.role===5&&e.turn&&active.some(v=>v.role===6&&v.turn===e.turn&&v.session===e.session));
  const visible=new Set(active.map(e=>e.role).filter(i=>i>=0));
@@ -416,9 +439,9 @@ function derive(rows,now,connected,items=[],links=[],roster){
  const main=active.some(e=>e.role===-1&&!e.actor)&&!visible.has(0);
  return {visible,counts,parallel,meeting,latest,active,reports,reported,main,sessionRows,current,overlay};
 }
-function workTimes(state,rows,now,online){
+function workTimes(state,rows,now,online,hookEvidence){
  const people=new Map(),open=new Map();
- const key=e=>e.session+':'+(e.source==='report'?e.role:identity(e));
+ const key=memberKey;
  function finish(id,stamp){
   const start=open.get(id);
   if(!start)return;
@@ -444,9 +467,9 @@ function workTimes(state,rows,now,online){
  // The log already covers the same turns as the hooks. Never sum both sources.
  for(const e of state.sessionRows){
   const id=key(e);
-  const active=state.current.includes(e)&&['recent','active'].includes(e.status);
+  const active=state.current.includes(e)&&canEstimate(e);
   if(e.workSeconds==null&&people.has(id)){
-   if(!active&&e.stamp>=open.get(id)?.stamp)open.delete(id);
+   if(!active)open.delete(id);
    continue
   }
   open.delete(id);
@@ -457,6 +480,11 @@ function workTimes(state,rows,now,online){
  for(const [id,e] of open){
   if(!online||now-e.stamp>=900||now<e.stamp-30)continue;
   const person=people.get(id);
+  const paused=pausedHook(e,hookEvidence);
+  if(paused){
+   person.seconds=paused.workSeconds??person.seconds;
+   continue
+  }
   person.seconds=(person.seconds||0)+Math.max(0,now-e.stamp);
   person.running=true
  }
@@ -480,7 +508,7 @@ function workDuration(seconds){
 
 // Use the entire project. Session/source filters change the view, not the lights.
 function lightsOff(data,online,state){
- if(!online||state.active.length||state.visible.size||state.overlay.arrows.length)return false;
+ if(!online||state.sessionRows.some(e=>['systemError','uncertain'].includes(e.status))||state.active.length||state.visible.size||state.overlay.arrows.length)return false;
  const snap=data.snapshot;
  if(snap&&!snap.logs&&!snap.runtime&&snap.hooks!=='configured')return false;
  // CLI turns and main-thread hooks can precede the first session snapshot.
@@ -507,6 +535,21 @@ function lightsOff(data,online,state){
 const $=id=>document.getElementById(id);
 function el(kind,text,cls){const node=document.createElement(kind);if(text!=null)node.textContent=text;if(cls)node.className=cls;return node}
 function button(text,action,cls){let b=el('button',text,cls);b.type='button';b.onclick=act(action);return b}
+// Restore keyboard position across polled lists by identity, not display order.
+function focusControl(key,preventScroll=true){
+ if(!key)return;
+ const btn=Array.from(document.querySelectorAll('[data-focus]')).find(b=>b.dataset.focus===key);
+ btn?.focus({preventScroll});
+ // A changed status can reorder people inside a tall desk. Reveal the
+ // focused person below the sticky role button without scrolling the page.
+ if(btn&&key.startsWith('person:')){
+  const desk=btn.parentElement,box=btn.getBoundingClientRect();
+  const top=desk.firstElementChild.getBoundingClientRect().bottom;
+  const bottom=desk.getBoundingClientRect().bottom;
+  if(box.top<top||box.height>bottom-top)desk.scrollTop+=box.top-top;
+  else if(box.bottom>bottom)desk.scrollTop+=box.bottom-bottom
+ }
+}
 function dot(i){const d=el('i');d.style.background=palette[i]||'#a39683';return d}
 let toastTimer;
 function notify(msg){
@@ -566,11 +609,31 @@ async function api(url,body){
  const r=await fetch(url,{cache:'no-store',signal:ctrl.signal,...(body===undefined?{}:{method:'POST',headers:{'X-Office':'1','Content-Type':'application/json'},body:JSON.stringify(body)})});
  if(r.status===401){location.replace('/');throw Error(tr('Сеанс истёк','Session expired'))}
  if(r.ok)checkBuild(r.headers?.get('X-Office-Build'));
- const data=await r.json();if(!r.ok)throw Error(typeof data.detail==='string'?systemMessage(data.detail):tr('Не удалось выполнить запрос','Request failed'));
+ const data=await r.json().catch(error=>{throw Object.assign(error,{status:r.status})});
+ if(!r.ok)throw Object.assign(Error(typeof data.detail==='string'?systemMessage(data.detail):tr('Не удалось выполнить запрос','Request failed')),{status:r.status});
  return data
  }finally{clearTimeout(timer)}
 }
-let openedAgent=null;
+let openedAgent=null,failedPoll=false,detailEpoch=0;
+function localAccess(){
+ return account?.local&&data?.paired&&data.detailMode==='local'
+}
+// Discard local-only content on access loss, including replies still in flight.
+function clearDetails(){
+ detailEpoch++;
+ closeChat();pairs.clear();
+ cacheText.clear();queueText.clear();translateLive=false;localModel=false;translationFailure=false;
+ translationRevision++;
+ if(openedAgent){openedAgent=null;$('contents').replaceChildren();$('modal').close()}
+}
+function denyDetails(){
+ clearDetails();
+ if(data){
+  data.detailMode='unavailable';
+  data.snapshot=null
+ }
+ render()
+}
 function modal(title,...content){
 
  openedAgent=null;$('modal').classList.toggle('agentWindow',false);
@@ -578,7 +641,11 @@ function modal(title,...content){
  if(!$('modal').open)$('modal').showModal()
 }
 $('close').onclick=()=>$('modal').close();
-$('modal').onclose=()=>{openedAgent=null;$('contents').replaceChildren()};
+$('modal').onclose=()=>{
+ if($('modal').open)return;
+ if(openedAgent&&!openedChat)focusControl(openedAgent.origin);
+ openedAgent=null;$('contents').replaceChildren()
+};
 function share(title,text,info){
  const input=el('input');input.readOnly=true;input.value=text;input.onclick=()=>input.select();
  modal(title,el('p',info),input,button(tr('Скопировать','Copy'),async e=>{try{await navigator.clipboard.writeText(text);e.target.textContent=tr('Скопировано','Copied')}catch{input.select();notify(tr('Скопируйте выделенный код вручную','Copy the selected code manually'))}},'primary'));
@@ -627,7 +694,7 @@ $('profile').onclick=act(()=>{
  const items=[el('p',tr('Ваши проекты доступны только в вашей учётной записи. Приглашённые пользователи создают свои офисы.','Only your account can access your projects. Invited users create their own offices.'))];
  if(account.local)items.push(el('p',tr('Компьютер подключён локально. Для нового проекта выберите его папку.','This computer is connected. Select a folder for the new project.')));
  if(account.admin)items.push(button(tr('Пригласить пользователя','Invite a user'),async()=>share(tr('Личная ссылка','Private link'),(await api('/api/invite',{})).url,tr('Действует 30 минут для одной регистрации. Передайте её лично.','Valid for one registration within 30 minutes. Share privately.'))));
- if(!account.local||account.mac)items.push(account.mac?button(tr('Отключить компьютер','Disconnect computer'),async()=>{if(confirm(tr('Отключить компьютер и проекты, связанные через него?','Disconnect this computer and all its linked projects?'))){await api('/api/mac/revoke',{});$('modal').close();await init()}}):button(tr('Подключить компьютер один раз','Connect computer once'),pairMac));
+ if(!account.local||account.mac)items.push(account.mac?button(tr('Отключить компьютер','Disconnect computer'),async()=>{if(confirm(tr('Отключить компьютер и проекты, связанные через него?','Disconnect this computer and all its linked projects?'))){await api('/api/mac/revoke',{});$('modal').close();await init();notify(tr('Связанный компьютер отключён.','Linked computer disconnected.'))}}):button(tr('Подключить компьютер один раз','Connect computer once'),pairMac));
  if(account.chatgpt)items.push(account.linked?el('p',tr('ChatGPT подключён для входа.','ChatGPT sign-in is connected.')):button(tr('Привязать ChatGPT','Link ChatGPT'),connectGPT));
  items.push(button(tr('Выйти','Sign out'),async()=>{await api('/api/logout',{});location.replace('/')},'danger'));
  modal(account.name,...items);
@@ -659,9 +726,7 @@ async function init(prefer){
  choose(selected,restore?.projectId===selected?restore:null)
 }
 function choose(id,restore){
- if(openedAgent)$('modal').close();
- closeChat();
- cacheText.clear();queueText.clear();translateLive=false;localModel=false;translationFailure=false;
+ clearDetails();failedPoll=false;
  rev++;projectId=id;data=null;demo=playing=false;roleFilter=-1;roster.clear();
  $('session').value='';$('session').replaceChildren(new Option(tr('Все сеансы','All sessions'),''));$('channel').value='';
  try{localStorage.setItem('ao-'+account.name,id)}catch{}
@@ -693,7 +758,8 @@ $('add').onclick=act(async()=>{
  const list=el('div',null,'pickProject'),folders=el('select');
  folders.ariaLabel=tr('Папка проекта','Project folder');
  folders.append(new Option(tr('Выберите папку Codex…','Choose a Codex folder…'),''));
- const choices=await api('/api/local/folders').catch(()=>[]);
+ let failed=false;
+ const choices=await api('/api/local/folders').catch(()=>{failed=true;return []});
  for(const f of choices)if(!f.office)folders.append(new Option(f.path,f.id));
  const path=el('div','','folderPath');
  path.hidden=true;
@@ -711,8 +777,9 @@ $('add').onclick=act(async()=>{
    $('modal').close();await init(created.id);notify(tr('Папка подключена. Ищем сеансы Codex…','Connected. Looking for Codex sessions…'))
   }finally{connect.disabled=false}
  }
- list.append(el('p',tr('Выберите папку исходников. Офис прочитает локальные журналы Codex для этого проекта.','Choose the source folder. The office will read local Codex logs for this project.')));
+ list.append(el('p',tr('Выберите папку, которую открыли в Codex. Офис прочитает локальные журналы Codex для этого проекта.','Choose the folder you opened in Codex. The office will read local Codex logs for this project.')));
  if(choices.some(f=>!f.office))list.append(folders,path,input,connect);
+ else if(failed)list.append(el('p',tr('Не удалось загрузить папки. Закройте окно и повторите попытку.','Could not load folders. Close this window and try again.'),'danger'));
  else list.append(el('p',tr('Откройте проект в Codex, затем снова нажмите «＋ Проект».','Open your project in Codex, then click Add project again.')));
  if(account.picker)list.append(button(tr('Подключить папку вручную…','Browse for a folder…'),()=>link('finder')));
  const manual=el('details'),name=el('input');name.placeholder=input.placeholder;name.maxLength=48;
@@ -862,11 +929,11 @@ function planJourneys(away,notes,start,still){
 function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows:[]}){
  mainOnMap=main||!!overlay.away?.some(a=>a.owner)&&!visible.has(0);
  if(main)visible=new Set([...visible,0]);
- const key=[rev,projectId,$('session').value,$('channel').value,[...visible],which,stamp,innerWidth,demo,main,...counts,JSON.stringify(overlay),playing].join('|');
+ const key=[rev,detailEpoch,projectId,$('session').value,$('channel').value,[...visible],which,stamp,innerWidth,demo,main,...counts,JSON.stringify(overlay),playing].join('|');
  if(!bg.naturalWidth||!photo.naturalWidth||!bg.complete||!photo.complete||key===lastScene)return;
  lastScene=key;cancelAnimationFrame(frame);
  const start=performance.now(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
- const instance=[projectId,demo,rev,$('session').value,$('channel').value].join('/');
+ const instance=[projectId,demo,rev,detailEpoch,$('session').value,$('channel').value].join('/');
  if(instance!==motionKey){journeys.clear();departures.clear();resting.clear();marks=[];motionKey=instance;meetingKey='';guests=null}
  guests=overlay.participants?meetingSeats(overlay.participants,guests||[],start):null;
  const movement=[which,stamp].join('/');
@@ -998,8 +1065,11 @@ function drawOperations(view,rows,message){
    const {sender,recipients}=op.dispatch;
    for(const peer of recipients){
     const fromMe=identity(sender)===view.note.id;
-    if(fromMe||identity(peer)===view.note.id)
-     info.append(button(tr('Чат · ','Chat · ')+nickname(fromMe?peer:sender),()=>openChat([sender,peer]),'openThread'))
+    if(fromMe||identity(peer)===view.note.id){
+     const thread=button(tr('Чат · ','Chat · ')+nickname(fromMe?peer:sender),()=>openChat([sender,peer]),'openThread');
+     thread.dataset.focus=['thread',op.stamp,identity(sender),identity(peer)].join(':');
+     info.append(thread)
+    }
    }
   }
   parts.push(row)
@@ -1007,11 +1077,21 @@ function drawOperations(view,rows,message){
  view.count.textContent=String(rows.length);
  view.message.textContent=message;
  if(!parts.length)parts.push(el('p',view.busy?tr('Загрузка истории…','Loading history…'):tr('Для этого агента пока нет записей.','No entries for this agent yet.'),'opEmpty'));
- const offset=view.list.scrollTop||0;
+ const offset=view.list.scrollTop||0,keyBefore=document.activeElement?.dataset.focus;
  view.list.replaceChildren(...parts);
- view.list.scrollTop=offset
+ view.list.scrollTop=offset;
+ if(keyBefore?.startsWith('thread:'))focusControl(keyBefore)
 }
+function workLabel(e){
+ return e?.seconds==null?'':tr('Время работы · ','Work time · ')+(e.running?'≈ ':'')+workDuration(e.seconds)
+}
+let times=new Map(),sessionState=new Map();
 function showAgentState(view,note){
+ const key=view.demo?view.note.id:view.note.session+':'+view.note.id;
+ const item=sessionState.get(key);
+ const status=item?memberStatus(item):note?.status;
+ view.info.textContent=[status&&describeStatus(status),workLabel(times.get(key))].filter(Boolean).join(' · ');
+
  const nodes=[];
  if(note?.dispatch&&!note.waiting)nodes.push(el('b',note.dispatch.route),el('div',note.dispatch.body),el('div',note.dispatch.status));
  else if(note?.text)nodes.push(el('b',note.text));
@@ -1023,16 +1103,23 @@ function showAgentState(view,note){
 }
 async function refreshAgent(state){
  const view=openedAgent;
- if(!view||view.demo||!$('modal').open||view.project!==projectId||view.busy)return;
+ if(!view||view.demo||!$('modal').open||view.project!==projectId)return;
  const n=view.note;
- if(!data){view.key=null;view.message.textContent=tr('Связь прервана. Показаны последние данные.','Connection lost. Showing the last available data.');return}
+ if(!data)return;
  if(state){
   const current=state.overlay.notes.flat().find(v=>v.session===n.session&&v.id===n.id&&
    (n.source!=='report'||v.ticket===n.ticket&&state.overlay.notes[view.i].includes(v)));
-  showAgentState(view,current)
+  showAgentState(view,current);
+  const item=sessionState.get(n.session+':'+n.id);
+  if(item&&n.source!=='report'){
+   const group=state.overlay.notes[item.role<0&&!item.actor?0:item.role];
+   const index=group?.findIndex(note=>note.session===n.session&&note.id===n.id);
+   $('modalTitle').textContent=memberName(item)+(group?.length>1&&index>=0?' №'+(index+1):'')+' · '+nickname(item)
+  }
  }
- const local=data.detailMode==='local'&&n.source!=='report'&&n.session&&n.id;
- let status=en?'Local time · up to 100 events in 24 hours':local?tr('Местное время · до 100 записей за 24 часа','Local time · up to 100 entries in 24 hours'):tr('Местное время · доступные события за 24 часа','Local time · available events in 24 hours');
+ if(view.busy)return;
+ const local=localAccess()&&n.source!=='report'&&n.session&&n.id;
+ let status=local?tr('Местное время · до 100 записей за 24 часа','Local time · up to 100 entries in 24 hours'):tr('Местное время · доступные события за 24 часа','Local time · available events in 24 hours');
  if(local){
   view.busy=true;
   if(!view.key)drawOperations(view,activityRows(view,data),status);
@@ -1040,7 +1127,10 @@ async function refreshAgent(state){
    const result=await api('/api/projects/'+view.project+'/operations/'+encodeURIComponent(n.session)+'/'+encodeURIComponent(n.id));
    if(openedAgent!==view||!$('modal').open||projectId!==view.project||!data)return;
    view.localRows=result.rows
-  }catch{status=tr('Не удалось обновить историю. Повторим автоматически.','Could not refresh history. Retrying automatically.')}
+  }catch(error){
+   if(view!==openedAgent)return;
+   if([403,404].includes(error.status))return denyDetails();
+   status=tr('Не удалось обновить историю. Повторим автоматически.','Could not refresh history. Retrying automatically.')}
   finally{view.busy=false}
  }else view.localRows=[];
  if(openedAgent===view&&$('modal').open)drawOperations(view,activityRows(view,data),status)
@@ -1052,9 +1142,12 @@ function openAgent({label,i,note,index=0}){
  meta.append(dot(i),demo?tr('Симуляция','Simulation'):note.source==='report'?tr('Отчёт · ','Report · ')+note.ticket:
    [project()?.name,note.id&&'ID '+note.id.slice(0,6)].filter(Boolean).join(' · '));
  head.append(el('b',tr('История операций','Operation history')),count);
+ const info=el('span'),origin=document.activeElement?.dataset.focus;
+ if(demo&&playing){playing=false;render()}
+ meta.append(info);
  modal(label,meta,focus,head,message,list);
  $('modal').classList.toggle('agentWindow',true);
- const view=openedAgent={i,note,index,project:projectId,demo,step,count,message,list,focus,localRows:[]};
+ const view=openedAgent={i,note,index,project:projectId,demo,step,count,message,list,focus,info,origin,localRows:[]};
  showAgentState(view,note);
  if(demo)drawOperations(view,activityRows(view), tr('Пример · шаг ','Example · step ')+(step+1)+tr(' из ',' of ')+demoSteps.length);
  else refreshAgent()
@@ -1075,6 +1168,7 @@ canvas.onclick=e=>{
 };
 let ticking=[],clockUpdated=0;
 function showWorkTimes(people,sessions){
+ times=new Map(people.map(e=>[demo?e.actor:memberKey(e),e]));
  const groups=new Map(),list=$('workList');
  ticking=[];
  for(const e of people){
@@ -1111,16 +1205,44 @@ function showWorkTimes(people,sessions){
    people.some(e=>e.seconds==null)&&tr('Прочерк означает, что данных недостаточно.','A dash means there is not enough data.')].filter(Boolean).join(' ');
  $('workHint').hidden=!$('workHint').textContent
 }
-function showTeam(visible,counts=[],latest=new Map(),reported=new Set(),current=[],notes=[]){
- $('roster').replaceChildren(...roles.map((name,i)=>{
-  const owner=i===0&&mainOnMap,group=notes[i]||[];
-  const b=button('',()=>owner?notify(tr('Product owner · основной сеанс Codex','Product owner · main Codex session')):filterRole(i),(visible.has(i)||group.length?'hot ':'')+(roleFilter===i?'selected':''));
-  const live=current.find(e=>owner?e.role===-1&&!e.actor:e.role===i);
-  const title=(owner?'Product owner':name)+(group.length===1&&group[0].nickname?' · '+group[0].nickname:'');
-  b.append(dot(i),title,el('span',demo?(visible.has(i)?tr('Сценарий','Scenario'):'—'):live?describeStatus(live.status)+(counts[i]>1?' × '+counts[i]:''):counts[i]?tr('Старт × ','Started × ')+counts[i]:reported.has(i)?tr('Старт · отчёт','Started · reported'):visible.has(i)?tr('Передача','Handoff'):latest.get(i)?.event==='SubagentStop'?tr('Стоп получен','Stop received'):tr('Нет сигнала','No signal')));
-  if(group.length>1)group.forEach((note,n)=>b.append(el('span',(n+1)+'. '+(note.nickname?note.nickname+' · ':'')+(note.waiting?'Zzzz… ':note.previous?tr('Последнее · ','Latest · '):'')+note.text)));
-  return b
- }))
+function showTeam(visible,notes,latest=new Map()){
+ const team=$('roster'),scope=[rev,projectId,demo,$('channel').value,$('session').value].join('|');
+ const offsets=team.dataset.scope===scope?Array.from(team.children,card=>card.scrollTop):[];
+ const pageY=offsets.some(Boolean)?window.scrollY:null;
+ team.dataset.scope=scope;
+ team.replaceChildren(...roles.map((nameOfRole,i)=>{
+  const owner=i===0&&mainOnMap,group=notes[i]||[],role=owner?'Product owner':nameOfRole;
+  const card=el('div',null,visible.has(i)||group.length?'desk hot':'desk');
+  const filter=button('',()=>filterRole(i),'roleFilter');
+  filter.dataset.focus='role:'+i;
+  filter.disabled=owner||demo;
+  filter.ariaPressed=String(roleFilter===i);
+  filter.append(dot(i),role);
+  if(!filter.disabled)filter.title=tr('Фильтр журнала · ','Filter log · ')+role;
+  const inactive=Array.from(sessionState.values()).filter(e=>
+   (e.role===i||i===0&&!e.actor&&e.role===-1)&&!group.some(n=>n.session===e.session&&n.id===identity(e)));
+  if(!group.length&&!inactive.length)filter.append(el('span',latest.get(i)?.event==='SubagentStop'?tr('Стоп получен','Stop received'):tr('Нет сигнала','No signal')));
+  card.append(filter);
+  const others=inactive.map(e=>({id:identity(e),session:e.session,source:e.source,status:memberStatus(e),nickname:nickname(e),owner:e.role<0}));
+  [...group,...others].forEach((note,index)=>{
+   const number=index<group.length&&group.length>1?' №'+(index+1):'';
+   const label=(note.owner?'Product owner':nameOfRole)+number+(note.nickname?' · '+note.nickname:'');
+   const name=number.trim()+(number?' · ':'')+(note.nickname||note.ticket||role);
+   const person=button(name,()=>openAgent({label,i,note,index}),'person');
+   person.title=tr('История · ','History · ')+label;
+   person.dataset.focus='person:'+note.session+':'+note.id;
+   const source=note.source==='report'?tr('Отчёт','Report'):note.status&&describeStatus(note.status);
+   const detail=note.text&&!(note.status==='waiting'||note.text.includes(source))?source:'';
+   const summary=[detail,note.text||source].filter(Boolean).join(' · ');
+   person.append(el('span',summary));
+   person.ariaLabel=person.title+' · '+summary;
+   card.append(person)
+  });
+  return card
+ }));
+ offsets.forEach((offset,i)=>{if(offset)team.children[i].scrollTop=offset});
+ // Detaching a focused button can scroll the document before focus returns.
+ if(pageY!=null&&window.scrollY!==pageY)window.scrollTo(window.scrollX,pageY)
 }
 function entry(e){
  const row=el('div',null,'entry'),top=el('div',null,'row'),name=el('b');
@@ -1133,24 +1255,29 @@ function entry(e){
 function showSessions(state,online){
  const wrap=$('sessions');
  wrap.hidden=!state.sessionRows.length;
- if(wrap.hidden)return;
+ if(wrap.hidden){wrap.replaceChildren();return}
  const title=el('div',null,'row');
- title.append(el('b',tr('Сеансы Codex','Codex sessions')),el('span',tr('С сигналом · ','Recent signals · ')+state.current.length,'hint'));
+ title.append(el('b',tr('Сеансы Codex','Codex sessions')),el('span',tr('Участники · ','Members · ')+state.sessionRows.filter(e=>roleFilter<0||roleFilter===e.role).length,'hint'));
  const out=[title],members=new Map(state.sessionRows.map(e=>[e.actor||e.session,e]));
  for(const e of state.sessionRows){
    if(roleFilter>=0&&roleFilter!==e.role)continue;
    const node=button('',()=>{$('session').value=$('session').value===e.session?'':e.session;render()},'liveItem');
+   const selected=$('session').value===e.session;
+   node.ariaPressed=String(selected);
+   node.dataset.focus='session:'+memberKey(e);
+   node.title=selected?tr('Показать все сеансы','Show all sessions'):tr('Показать только сеанс ','Show only session ')+e.session.slice(0,6);
    const group=state.overlay.notes[e.role<0&&!e.actor?0:e.role];
-   const index=group?.findIndex(n=>n.id===identity(e));
+   const index=group?.findIndex(n=>n.session===e.session&&n.id===identity(e));
    const name=memberName(e)+(group?.length>1&&index>=0?' №'+(index+1):'')+' · '+nickname(e);
    const live=online&&state.current.includes(e);
    const id=e.ticket||e.session.slice(0,6);
-   const flag=el('span',online?describeStatus(e.status):tr('Нет связи','Offline'),live?(e.source==='runtime'?'running':'recent'):'hint');
+   const kind=memberStatus(e);
+   const flag=el('span',online?describeStatus(kind):tr('Нет связи','Offline'),!online?'hint':kind==='systemError'?'danger':live?(kind==='active'?'running':'recent'):'hint');
    const first=el('div',null,'row'),label=el('b');
    label.append(dot(!e.actor&&e.role===-1?0:e.role),name);first.append(label,flag);
    const source=e.source==='runtime'?'Codex API':tr('Журнал','Log');
    const time=new Date(e.stamp*1000).toLocaleTimeString((en?'en-GB':'ru-RU'));
-   const note=describe(e,members);
+   const note=live?describe(e,members):{id:identity(e),session:e.session,source:e.source};
    const more=live&&note.details.length>0;
    node.append(first);
    if(live&&note.waiting)node.append(el('div',note.text,'taskDetail'));
@@ -1159,18 +1286,21 @@ function showSessions(state,online){
     line.append(el('span',title+' · '),value);
     node.append(line)
    }
-   node.append(el('div',[id,!more&&(en?actionEN:actions)[e.action],source,time].filter(Boolean).join(' · '),'meta'));
+   const action=live&&!more&&!note.waiting&&e.action!=='work'&&(en?actionEN:actions)[e.action];
+   node.append(el('div',[id,action,source,time].filter(Boolean).join(' · '),'meta'));
    const card=el('div',null,'sessionCard');
    const historyButton=button(tr('История','History'),()=>openAgent({
     i:e.role<0&&!e.actor?0:e.role,label:name,index:Math.max(index??0,0),
-    note:live?note:{...note,text:'',details:[]}
+    note
    }),'historyButton');
    historyButton.title=tr('История операций · ','Operation history · ')+name;
-   card.append(node,historyButton);out.push(card)
+   historyButton.ariaLabel=historyButton.title;
+   historyButton.dataset.focus='history:'+memberKey(e);
+   card.append(node,historyButton,el('div',workLabel(times.get(memberKey(e))),'workLabel'));out.push(card)
  }
  wrap.replaceChildren(...out)
 }
-$('closeChat').onclick=closeChat;
+$('closeChat').onclick=()=>closeChat(true);
 $('language').onclick=changeLanguage;
 if(document.documentElement){
  syncLanguage();
@@ -1181,7 +1311,50 @@ if(document.documentElement){
   syncLanguage()
  }
 }
+function showOverview(state,online){
+ const wrap=$('overview'),out=[],counts=new Map();
+ const scope=[$('channel').value&&$('channel').selectedOptions?.[0]?.textContent,
+  $('session').value&&tr('Сеанс ','Session ')+$('session').value.slice(0,6)].filter(Boolean);
+ if(scope.length)out.push(el('span',scope.join(' · '),'scope'));
+ for(const e of [...state.sessionRows,...state.active.filter(e=>e.source==='mac')]){
+  const kind=memberStatus(e);
+  counts.set(kind,(counts.get(kind)||0)+1)
+ }
+ for(const kind of ['active','waiting','systemError','recent','hook','uncertain','done','stopped','idle']){
+  if(counts.has(kind))out.push(el('b',describeStatus(kind)+' · '+counts.get(kind),kind==='systemError'?'danger':''))
+ }
+ const members=new Map(state.sessionRows.map(e=>[identity(e),e]));
+ const wait=state.current.find(e=>memberStatus(e)==='waiting')||
+  state.current.find(e=>e.status==='recent'&&['input','approval','agents'].includes(e.action));
+ const error=state.sessionRows.find(e=>e.status==='systemError');
+ for(const e of [error,wait].filter(Boolean)){
+  const note=e===error?{id:identity(e),session:e.session,source:e.source}:describe(e,members),label=memberName(e)+' · '+nickname(e);
+  const reason=e===error?describeStatus('systemError'):e.status==='recent'?describeStatus('recent')+' · '+note.text:note.text;
+  const b=button(nickname(e)+' · '+reason,()=>openAgent({label,i:e.role<0&&!e.actor?0:e.role,note}),'attention');
+  b.dataset.focus='attention:'+memberKey(e);
+  b.title=tr('История · ','History · ')+label;
+  out.push(b)
+ }
+ wrap.hidden=!online||!out.length;
+ wrap.replaceChildren(...(online?out:[]))
+}
+function showFilters(){
+ const channel=$('channel'),session=$('session');
+ const labels=[channel.value&&channel.selectedOptions?.[0]?.textContent,
+  session.value&&tr('Сеанс ','Session ')+session.value.slice(0,6),
+  roleFilter>=0&&tr('Журнал · ','Log · ')+roles[roleFilter]].filter(Boolean);
+ $('filterScope').hidden=demo||!labels.length;
+ $('filterLabel').textContent=labels.join(' · ')
+}
+$('clearFilters').onclick=()=>{
+ $('channel').value='';$('session').value='';roleFilter=-1;render();$('channel').focus()
+};
 function render(){
+ const before=document.activeElement;
+ renderBoard();
+ if(before&&!before.isConnected)focusControl(before.dataset?.focus)
+}
+function renderBoard(){
  $('add').textContent=tr('＋ Проект','＋ Add project');
  $('language').textContent=en?'EN ⇄ RU':'RU ⇄ EN';
  translationInfo();
@@ -1198,19 +1371,24 @@ function render(){
   box.replaceChildren(el('b',label),tr('Это вымышленная задача. Журнал проекта не изменяется.','This is a fictional task. Your project log stays unchanged.'));
   log.replaceChildren(...demoSteps.slice(0,step+1).reverse().map(([p,l],j)=>el('div',(step+1-j)+'. '+l,'entry')));
   const sample=demoOverlay(step);
+  $('overview').hidden=$('filterScope').hidden=true;
+  $('sessions').replaceChildren();sessionState.clear();
   showWorkTimes(demoTimes(step));
   if(openedChat?.demo&&openedChat.step!==step)closeChat();
   rememberPairs(sample.arrows);
   if(step===4)signal.textContent=tr('Симуляция · 10 за столами · 1 на кухне','Simulation · 10 at desks · 1 on break');
-  sample.lightsOff=!set.size;scene(set,party,step,step===4,sample.notes.map(group=>group.length),sample);showTeam(set,[],new Map(),new Set(),[],sample.notes);return
+  sample.lightsOff=!set.size;scene(set,party,step,step===4,sample.notes.map(group=>group.length),sample);showTeam(set,sample.notes);return
  }
  const online=data?.paired&&data.beat&&data.now-data.beat<40;
- signal.textContent=!projectId?tr('Создайте первый проект','Create your first project'):!data?tr('Связь не установлена','Not connected'):!data.paired?(account.local||account.mac?tr('Папка не выбрана','No folder selected'):tr('Компьютер не подключён','Computer not connected')):online?tr('Сборщик на связи','Collector online'):tr('Нет связи со сборщиком','Collector offline');
+ signal.textContent=!projectId?tr('Создайте первый проект','Create your first project'):!data?failedPoll?tr('Сервер недоступен','Server unavailable'):tr('Загружаем проект…','Loading project…'):!data.paired?(account.local||account.mac?tr('Папка не выбрана','No folder selected'):tr('Компьютер не подключён','Computer not connected')):online?tr('Сборщик на связи','Collector online'):tr('Нет связи со сборщиком','Collector offline');
  signal.className=online?'up':'';
  $('clock').textContent=data?new Date(data.now*1000).toLocaleTimeString((en?'en-GB':'ru-RU')):'—';
- const snap=data?.snapshot;
+ const snap=online?data.snapshot:null;
  distinguish([...(snap?.items||[]),...(data?.rows||[]).filter(e=>e.source==='mac'&&e.actor)]);
- const items=(!$('channel').value||$('channel').value==='sessions')?(snap?.items||[]):[];
+ // Resolve stop hooks and stale signals before filtering their source out.
+ if(!online)roster.clear();
+ const projectState=derive(data?.rows||[],data?.now,online,snap?.items||[],snap?.links||[],roster);
+ const items=(!$('channel').value||$('channel').value==='sessions')?projectState.sessionRows:[];
  if(snap?.hooks==='mixed'||snap?.hooks==='missing'){
    $('diagnostic').hidden=false;
    $('diagnostic').textContent=(snap.hooks==='mixed'?tr('Два источника хуков. ','Two hook sources. '):tr('Проверьте хуки. ','Check your hooks. '))+tr(cli('На компьютере в папке офиса выполните python3 bridge.py repair. Сеансы читаются отдельно.'),cli('Run python3 bridge.py repair from the office directory. Session logs are read independently.'))
@@ -1219,26 +1397,31 @@ function render(){
  const sessions=new Map();
  for(const e of [...items,...all]){if(!sessions.has(e.session)||(e.ticket&&!sessions.get(e.session).includes(' · ')))sessions.set(e.session,(e.ticket?e.ticket+' · ':'')+e.session.slice(0,6))}
  const select=$('session'),prev=select.value;
+ // Keep a selected scope through a temporary snapshot gap.
+ if(data?.paired&&prev&&!sessions.has(prev))sessions.set(prev,prev.slice(0,6));
  if(data&&(select.options.length!==sessions.size+1||select.dataset.list!==JSON.stringify([...sessions]))){
   select.dataset.list=JSON.stringify([...sessions]);select.replaceChildren(new Option(tr('Все сеансы','All sessions'),''),...[...sessions].map(([s,l])=>new Option(l,s)));
   if(sessions.has(prev))select.value=prev
  }
  const rows=all.filter(e=>!select.value||e.session===select.value);
- const projectState=derive(data?.rows||[],data?.now,online,snap?.items||[],snap?.links||[],roster);
+ const hookEvidence=$('channel').value==='mac'?new Map(projectState.sessionRows.map(e=>[memberKey(e),e])):null;
  const state=select.value||$('channel').value
-  ?derive(rows,data?.now,online,items.filter(e=>!select.value||e.session===select.value),snap?.links||[])
+  ?derive(rows,data?.now,online,items.filter(e=>!select.value||e.session===select.value),snap?.links||[],null,hookEvidence)
   :projectState;
  state.overlay.lightsOff=lightsOff(data,online,projectState)&&!state.visible.size&&!state.main
   &&!isOfficeMismatch(project(),data?.folder)&&data?.folder?.exists!==false;
+ showFilters();
+ sessionState=new Map(state.sessionRows.map(e=>[memberKey(e),e]));
+ showWorkTimes(workTimes(state,rows,data?.now,online,hookEvidence),sessions);
+ showOverview(state,online);
  rememberPairs(state.overlay.arrows);
  showSessions(state,online);
  refreshChat();
- refreshAgent(projectState);
+ refreshAgent(state);
  const {visible,counts,parallel,meeting,latest,active}=state;
  const participants=meeting?.participants;
  scene(visible,meeting?'explicit':'alone',JSON.stringify(participants),state.main,counts,{...state.overlay,participants});
- showTeam(visible,counts,latest,state.reported,state.current,state.overlay.notes);
- showWorkTimes(workTimes(state,rows,data?.now,online),sessions);
+ showTeam(visible,state.overlay.notes,latest);
  const peer=(i,id)=>{
    const list=state.overlay.notes[i],j=list.findIndex(n=>n.id===id);
    const person=list[j]||state.overlay.away.find(a=>a.id===id);
@@ -1249,54 +1432,110 @@ function render(){
  const total=[...new Set([...visible,...(state.main?[0]:[])])].reduce((n,i)=>n+Math.max(1,state.overlay.notes[i].length),0);
  $('active').textContent=tr('У столов · ','At desks · ')+total+(state.overlay.away.length?tr(' · Перерыв · ',' · On break · ')+state.overlay.away.length:'');
  const report=meeting&&!meeting.edge.sender?meeting.edge:null;
- $('summary').textContent=state.overlay.lightsOff?tr('Активных задач не видно · свет выключен','No visible tasks · lights off'):report?tr('По отчёту · ','Reported · ')+roles[report.a]+' → '+roles[report.b]:state.overlay.arrows.length?state.overlay.arrows.map(({a,b,sender,receiver})=>peer(a,sender)+' → '+peer(b,receiver)).join(' · '):state.reported.size?tr('По отчётам · ','Reports · ')+[...state.reported].map(i=>roles[i]).join(', '):parallel?tr('Review и QA · старты в одном шаге','Review and QA · started in the same turn'):state.current.length?tr('Сеансов с активностью · ','Sessions with activity · ')+state.current.length:online?tr('По событиям · 1 свободный стол','Events · 1 free desk'):tr('Офис · 8 ролей и 1 свободный стол','Office · 8 roles and 1 free desk');
+ const folderHint=tr('Выберите папку, которую открыли в Codex.','Choose the folder you opened in Codex.');
+ const startHint=tr('Проверьте папку проекта и запустите задачу в Codex.','Check the project folder and start a task in Codex.');
+ let summary='';
+ if(!projectId&&account.local)summary=folderHint;
+ else if(failedPoll)summary=tr('Текущий статус неизвестен','Current status unknown');
+ else if(data?.paired&&!online)summary=tr('Доступна только история','History only');
+ else if(state.overlay.lightsOff)summary=tr('Активных задач не видно · свет выключен','No visible tasks · lights off');
+ else if(report)summary=tr('По отчёту · ','Reported · ')+roles[report.a]+' → '+roles[report.b];
+ else if(state.overlay.arrows.length){
+  const arrows=state.overlay.arrows;
+  summary=arrows.slice(0,3).map(({a,b,sender,receiver})=>peer(a,sender)+' → '+peer(b,receiver)).join(' · ');
+  if(arrows.length>3)summary+=' · +'+(arrows.length-3)
+ }else if(state.reported.size)summary=tr('По отчётам · ','Reports · ')+[...state.reported].map(i=>roles[i]).join(', ');
+ else if(parallel)summary=tr('Review и QA · старты в одном шаге','Review and QA · started in the same turn');
+ else if(active.length)summary=tr('Нажмите на агента, чтобы открыть историю, или на стрелку, чтобы открыть чат.','Select an agent for history or an arrow for chat.');
+ $('summary').textContent=summary;
  const shown=rows.filter(e=>roleFilter<0||e.role===roleFilter||e.target===roleFilter);
- let headline=roleFilter>=0?roles[roleFilter]:!projectId?tr('Добавьте проект','Add a project'):!data?tr('Получение событий','Loading events'):!data.paired?tr('Выберите папку проекта','Choose a project folder'):!online?tr('Нет свежего сигнала','No recent signal'):!rows.length?tr('Ожидаем первое событие','Waiting for the first event'):parallel?tr('Review и QA параллельно','Parallel review and QA'):active.length?tr('Получен старт агента','Agent started'):state.reported.size?tr('Отчёт агента','Agent report'):tr('Последние события','Recent events');
- let hint=!projectId?tr('Нажмите «＋ Проект» и укажите название.','Click “＋ Add project” and enter a name.'):!data?tr('Проверяем соединение с сервером.','Checking the server connection.'):!data.paired?(account.local||account.mac)?tr('Компьютер уже подключён. Укажите папку этого проекта.','Your computer is connected. Choose a folder for this project.'):tr('Откройте настройки подключения.','Open connection settings.'):!online?tr('Проверьте сборщик на компьютере. Здесь показана только история.','Check the collector on your computer. Only history is available.'):!rows.length?tr('Проверьте /hooks в Codex и откройте новый диалог. Также проверьте фильтры.','Check /hooks in Codex, open a new chat and check the filters.'):(shown.length?tr('Событий в выборке · ','Matching events · ')+shown.length:tr('Нет событий по фильтру','No matching events'))+(data.rows.length===1000?tr(' · окно ограничено',' · limited window'):'');
- if(online&&snap&&roleFilter<0&&(!$('channel').value||$('channel').value==='sessions')){
-   headline=parallel?tr('Review и QA параллельно','Parallel review and QA'):state.current.length?tr('Обнаружена активность','Activity detected'):active.length?tr('Получен старт агента','Agent started'):state.sessionRows.length?tr('Последние сеансы','Recent sessions'):tr('Ищем сеансы Codex','Looking for Codex sessions');
+ let headline=signal.textContent,hint='';
+ if(!projectId){
+  headline=tr('Добавьте проект','Add a project');
+  hint=account.local?folderHint:tr('Нажмите «＋ Проект» и укажите название.','Click “＋ Add project” and enter a name.')
+ }else if(!data){
+  hint=failedPoll?tr('Повторим запрос автоматически. Текущий статус неизвестен.','Retrying automatically. Current status is unknown.'):tr('Проверяем соединение с сервером.','Checking the server connection.')
+ }else if(!data.paired){
+  hint=account.local?tr('Для локального наблюдения выберите папку проекта на этом компьютере.','To monitor locally, choose the project folder on this computer.'):
+   account.mac?tr('Свяжите проект с папкой на подключённом компьютере.','Link the project to a folder on the connected computer.'):
+   tr('Откройте настройки подключения.','Open connection settings.')
+ }else if(!online){
+  hint=tr('Проверьте сборщик на компьютере. Доступна только история.','Check the collector on your computer. Only history is available.')
+ }else if(!rows.length){
+  headline=tr('Ожидаем первое событие','Waiting for the first event');
+  hint=startHint
+ }else{
+  headline=tr('Последние события','Recent events');
+  hint=tr('Событий в выборке · ','Matching events · ')+shown.length+(data.rows.length===1000?tr(' · окно ограничено',' · limited window'):'')
+ }
+ if(online&&snap&&(!$('channel').value||$('channel').value==='sessions')){
+   headline=state.sessionRows.length?tr('Участники сеансов','Session members'):active.length?tr('Получен старт агента','Agent started'):tr('Сеансы Codex не найдены','No Codex sessions found');
    hint=(snap.runtime?tr('Доступен локальный сервер Codex. ','Local Codex server available. '):snap.logs?tr('Доступны локальные журналы. ','Local logs available. '):tr('Нет доступа к локальным сеансам. ','Local sessions unavailable. '))+(state.sessionRows.length?tr('Обновляется автоматически.','Updates automatically.'):tr('Проверьте папку и выбранный сеанс.','Check the folder and selected session.'));
-   if(account.local&&state.current.length){
-    const total=state.current.length;
-    const count=state.current.filter(e=>e.dispatch||e.assignment||e.progress||e.step||e.teamStep||e.activity).length;
+   const matching=state.current.filter(e=>roleFilter<0||roleFilter===e.role);
+   if(account.local&&matching.length){
+    const total=matching.length;
+    const count=matching.filter(e=>e.dispatch||e.assignment||e.progress||e.step||e.teamStep||e.activity).length;
     hint=data.detailMode==='disabled'?tr('Детали отключены через OFFICE_PLAN_TITLES=0.','Details disabled by OFFICE_PLAN_TITLES=0.'):
       data.detailMode==='unavailable'?tr('Проверьте локальную привязку проекта в разделе «Подключение».','Check the local project folder under Connection.'):
-      tr('Детали задач · ','Task details · ')+count+tr(' из ',' of ')+total+(count<total?tr('. Если описания нет, показан тип события.','. Event type shown when the description is missing.'):'')
+      tr('Детали задач · ','Task details · ')+count+tr(' из ',' of ')+total
    }
  }
  const wrong=isOfficeMismatch(project(),data?.folder);
  const missing=data?.folder&&!data.folder.exists;
- if(wrong||missing){
+ if(online&&!$('filterScope').hidden&&!shown.length&&!state.sessionRows.some(e=>roleFilter<0||roleFilter===e.role)){
+   headline=tr('Совпадений нет','No matches');
+   hint=tr('Измените фильтры журнала.','Change the log filters.')
+ }else if(online&&(wrong||missing)){
    headline=missing?tr('Папка не найдена','Folder not found'):tr('Выбрана папка Agent Office','Agent Office folder selected');
    hint=tr('Сейчас отслеживается «','Currently tracking “')+data.folder.name+tr('». Выберите папку исходников ','”. Choose the source folder for ')+project().name+'.'
  }else if(online&&snap&&!snap.items.length&&data.folder&&roleFilter<0&&!$('channel').value){
    headline=tr('Сеансов в «','No sessions in “')+data.folder.name+tr('» не найдено','”');
-   hint=snap.logs?tr('Проверьте, где Codex открыл проект.','Check which folder Codex opened.'):tr('Проверьте доступ к локальным журналам Codex.','Check access to local Codex logs.')
+   hint=snap.logs||snap.runtime?startHint:tr('Проверьте доступ к локальным журналам Codex.','Check access to local Codex logs.')
  }
  box.replaceChildren(el('b',headline),hint);
- if(data?.folder&&(wrong||missing||!snap?.items.length))box.append(el('br'),button(wrong||missing?tr('Сменить папку','Change folder'):tr('Проверить папку','Check folder'),manage));
+ if(online&&data?.folder&&(wrong||missing||!snap?.items.length))box.append(el('br'),button(wrong||missing?tr('Сменить папку','Change folder'):tr('Проверить папку','Check folder'),manage));
  if(!projectId)box.append(el('br'),button(tr('Подключить первый проект','Connect first project'),()=>$('add').onclick(),'primary'));
- if(projectId&&data&&!data.paired)box.append(el('br'),button(tr('Выбрать папку','Choose folder'),manage));
- if(roleFilter>=0)box.append(el('br'),button(tr('Снять фильтр','Clear filter'),()=>filterRole(roleFilter)));
+ if(projectId&&data&&!data.paired)box.append(el('br'),button(account.local?tr('Выбрать папку','Choose folder'):tr('Подключение','Connection'),manage));
+ Array.from(box.querySelectorAll?.('button')||[]).forEach((b,i)=>b.dataset.focus='context:'+i);
  log.replaceChildren(...shown.slice(0,100).map(entry));if(shown.length>100)log.append(el('p',tr('Показаны 100 последних событий. Выберите сеанс для уточнения.','Showing the latest 100 events. Choose a session to narrow the results.')));
 }
 async function poll(){
  if(!projectId||demo||pending||!account?.name)return;
- pending=true;const id=rev;
- try{const update=await api('/api/projects/'+projectId);if(rev===id&&!demo){data=update;clockUpdated=Date.now();project().paired=data.paired;$('manage').textContent=data.paired?tr('Подключение','Connection'):tr('Выбрать папку','Choose folder');render()}}
- catch(e){if(rev===id&&!demo){data=null;render();$('signal').textContent=tr('Сервер недоступен','Server unavailable')}}
+ pending=true;const id=rev,epoch=detailEpoch;
+ try{
+  const update=await api('/api/projects/'+projectId);
+  if(rev!==id||demo||epoch!==detailEpoch)return;
+  const offline=!update.paired||!update.beat||update.now-update.beat>=40;
+  if(offline)update.snapshot=null;
+  // A nonlocal feed should never carry these fields. Don't display them even
+  // if an older server or cached response accidentally includes them.
+  if(!account.local||update.detailMode!=='local'){
+   for(const e of update.snapshot?.items||[]){
+    for(const key of ['dispatch','assignment','step','progress','progressAt','activity','previous','teamStep'])delete e[key]
+   }
+  }
+  if((data?.paired&&!update.paired)||(localAccess()&&update.detailMode!=='local')||(offline&&data?.snapshot))clearDetails();
+  data=update;failedPoll=false;clockUpdated=Date.now();project().paired=data.paired;
+  $('manage').textContent=data.paired?tr('Подключение','Connection'):tr('Выбрать папку','Choose folder');render()
+ }catch{
+  if(rev===id&&!demo&&epoch===detailEpoch){clearDetails();data=null;failedPoll=true;render()}
+ }
  finally{pending=false;if(rev!==id&&!demo)poll()}
 }
 $('channel').onchange=()=>{$('session').value='';roleFilter=-1;render()};$('session').onchange=render;
 function advance(d){step=(step+d+demoSteps.length)%demoSteps.length;deadline=Date.now()+(step===demoSteps.length-1?9500:4500);render()}
 $('prev').onclick=()=>{playing=false;advance(-1)};$('next').onclick=()=>{playing=false;advance(1)};
 $('play').onclick=()=>{playing=!playing;advance(0)};
-$('demo').onclick=()=>{closeChat();rev++;demo=!demo;playing=demo;roleFilter=-1;step=0;data=null;advance(0);if(!demo)poll()};
+$('demo').onclick=()=>{clearDetails();failedPoll=false;rev++;demo=!demo;playing=demo;roleFilter=-1;step=0;data=null;advance(0);if(!demo)poll()};
 setInterval(()=>{if(playing&&Date.now()>=deadline)advance(1)},200);
 setInterval(poll,2300);
 setInterval(()=>{
  // Interpolate only between healthy polls. The next snapshot replaces the estimate.
  const elapsed=(Date.now()-clockUpdated)/1000;
+ // Expire the last observed heartbeat even when a pending request stalls.
+ if(data?.paired&&data.beat&&data.now-data.beat+elapsed>=40){
+  clearDetails();data.snapshot=null;data.beat=null;render();return
+ }
  if(elapsed<0||elapsed>3)return;
  for(const {value,seconds} of ticking)value.textContent='≈ '+workDuration(seconds+elapsed)
 },1000);
