@@ -90,6 +90,18 @@ def commentary_text(p):
     return excerpt(text)
 
 
+def message_text(value):
+    if isinstance(value,list):
+        return '\n'.join(x['text'] for x in value if isinstance(x,dict)
+                         and x.get('type') in ('text','input_text','Text') and isinstance(x.get('text'),str))
+    return value if isinstance(value,str) else ''
+
+
+def encrypted_message(value):
+    """Recognize the opaque envelope used in some Codex logs without decoding it."""
+    return bool(re.fullmatch(r'gAAAA[A-Za-z0-9_-]{90,}={0,2}',message_text(value).strip()))
+
+
 def message_excerpt(value):
     """Only explicit outgoing message text, never an entire prompt or a tool reply."""
     if isinstance(value,list):
@@ -147,7 +159,9 @@ def record_comment(state,p,stamp,ref):
     state.pop('progress',None)
     if not text:return
     state['progress']=(stamp,progress_line(text))
-    append_operation(state,key,dict(kind='commentary',stamp=stamp,label=text))
+    entry=dict(kind='commentary',stamp=stamp,label=text)
+    append_operation(state,key,entry)
+    return entry
 
 
 def files(values):
@@ -539,6 +553,11 @@ def operation(state, event, stamp, call='', action=None, label=None, payload=Non
         elif label and 'added' not in row and (' · ' in label or ' · ' not in row['label']):row['label']=label
         if dispatch:
             row['dispatch']={**row.get('dispatch',{}),**dispatch}
+            if row['dispatch'].get('text'):
+                row['dispatch'].pop('encrypted',None)
+                row['dispatch'].pop('hidden',None)
+            elif row['dispatch'].get('hidden'):
+                row['dispatch'].pop('encrypted',None)
             row['label']='Сообщение'
         if event in FINISHES or (dispatch and dispatch.get('status') in ('sent','failed')):
             if row['kind']=='call' and stamp>=row['stamp'] and ('end' not in row or event not in REPLIES):

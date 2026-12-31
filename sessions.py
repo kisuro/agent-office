@@ -231,6 +231,7 @@ def exchange(s,p,event,stamp,dispatch):
         if body:
             text=task_details.message_excerpt(body)
             if text:dispatch['text']=text
+            elif task_details.encrypted_message(body):dispatch['encrypted']=True
             else:dispatch['hidden']=True
         dispatch['status']=status
     def wait_for(ids):
@@ -535,6 +536,7 @@ def local_messages(group,histories,details,resolve,now):
                 if dest and dest!=key and dest in group and dest not in targets:targets.append(dest)
             info=dict(sender=person(key),recipients=[person(k) for k in targets],status=send['status'],
                       text=send.get('text',''),hidden=send.get('hidden',False))
+            if send.get('encrypted'):info['encrypted']=True
             if len(targets)<len(set(send.get('targets',[]))):info['unresolved']=True
             rows[index]=dict(row,dispatch=info)
             stamp=row.get('end',row['stamp'])

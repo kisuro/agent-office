@@ -96,7 +96,8 @@ function messageView(send){
  const peers=send.recipients.map(named);
  if(!names.length||send.unresolved){const missing=tr('Адресат не определён','Unknown recipient');names.push(missing);peers.push(missing)}
  const target=names.join(', '),route=named(send.sender)+' → '+peers.join(', ');
- const body=(send.text&&prose(send.text))||(send.hidden?tr('Текст скрыт фильтром','Filtered text'):tr('Текста в журнале нет','No text in log'));
+ const body=(send.text&&prose(send.text))||(send.encrypted?tr('Текст в журнале зашифрован','Encrypted in the log'):
+  send.hidden?tr('Текст скрыт фильтром','Filtered text'):tr('Текста в журнале нет','No text in log'));
  const status=en?({sent:'Sent',failed:'Failed'}[send.status]||'Unconfirmed'):send.status==='sent'?'Отправлено':send.status==='failed'?'Ошибка отправки':'Отправка не подтверждена';
  const prefix=send.status==='sent'?'':send.status==='failed'?tr('Ошибка → ','Failed → '):tr('Без подтверждения · ','Unconfirmed · ');
  return {route,target,body,status,caption:prefix+target+' · '+body}

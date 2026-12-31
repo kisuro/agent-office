@@ -27,6 +27,7 @@ Only share the source. Keep setup URLs, keys, settings, databases and logs priva
 - Chat opens above the activity log on desktop and below the map on mobile. Open **Simulation**, pause it, advance to step 5 of 13, and select **Chat · Eli ↔ Nora**. Ten agents are working and one is on break. Team members stay in the kitchen between assignments and walk back to their desks when work resumes.
 - Click an arrow or a recent conversation under the map. **RU ⇄ EN** switches agent names, statuses and chat labels. The same switch changes the full dashboard and account screens. Messages start in the language their authors used. Translation is optional and local.
 - The chat reads available messages and assignments from the two participants’ logs. It is read-only. The remote dashboard never receives transcripts. A handoff or a returned result may have no chat message.
+- When Codex logs only an encrypted message, the chat labels it and shows nearby public comments from the two participants in the same task. Comments have their own timestamps and count. They do not reveal the encrypted text.
 
 ## Custom agent roles / Свои названия ролей
 
@@ -46,6 +47,7 @@ The main session works without subagents. If your Codex roles use different name
 
 - На локальном компьютере владельца офис читает журналы участников выбранного проекта с начала файлов, включая записи до последних 100 операций. Доступны обнаруженные журналы Codex с изменениями за сутки в пределах окна сканирования (512 файлов). Сообщения из удалённых, архивных и недоступных файлов не восстанавливаются. События без однозначного адресата не объединяются по роли. Возврат результата, отчёт или старт агента иногда дают стрелку без текста.
 - Видны прямые сообщения и доступный текст поручений. Ошибки и неподтверждённые попытки отмечены отдельно. Чат не включает запросы пользователя, внутренние рассуждения, вывод команд или весь диалог с Codex. Фильтр может скрыть текст полностью или частично. Не рассчитывайте, что он удалит все конфиденциальные данные. Отключение через `OFFICE_PLAN_TITLES=0` закрывает доступ и к чату.
+- Если Codex сохранил сообщение только в зашифрованном виде, офис не может показать его текст. Рядом видны отрывки публичных комментариев обоих участников по той же задаче за две минуты до и после отправки, если они есть в журнале. У комментариев своя подпись, время и отдельный счётчик.
 - **RU ⇄ EN** переключает имена и подписи агентов и чата в этом браузере. Язык исходных сообщений определяется их авторами. Включение перевода не меняет инструкции агентов. Язык интерфейса сохраняется в браузере.
 - Для перевода русских или английских сообщений нажмите «Перевести». Офис сначала пробует встроенный переводчик браузера. Если он недоступен, можно отдельно выбрать локальную Ollama. Нужна запущенная Ollama с установленной языковой моделью на этом компьютере. Офис выбирает наименьшую подходящую локальную модель, не устанавливает модели и не использует облачные модели. При ошибке остаётся исходный текст. Кнопка «Оригинал» позволяет сверить перевод. Перевод может ошибаться. Режим перевода сбрасывается при переключении проекта.
 

@@ -141,17 +141,24 @@ const flush=()=>new Promise(r=>setImmediate(r));
    chats.push(url);
    return {ok:true,status:200,json:async()=>({version:'v'+chats.length,rows:[
     {sender:'PS',stamp:123,text:'Проверь поиск',status:'sent'},
-    {sender:'D',stamp:132,text:'Done',status:'sent',hidden:true}]})}
+    {sender:'D',stamp:132,text:'Done',status:'sent',hidden:true},
+    {sender:'PS',stamp:141,text:'',kind:'message',status:'pending',encrypted:true},
+    {sender:'D',stamp:145,text:'Checking layout.',kind:'commentary'}]})}
  };
  nodes.room.onclick({clientX:130,clientY:55});await flush();
  assert.equal(nodes.modal.open,false);assert.equal(nodes.chatPanel.hidden,false);
  assert.equal(chats[0],'/api/projects/one/chat/PS/D');
  assert.match(read(nodes.chatBody),/Проверь поиск.*\d\d:\d\d:\d\d.*Done/);
  assert.match(read(nodes.chatBody),/Done.*Часть сообщения скрыта/);
+ assert.match(read(nodes.chatBody),/Сообщений · 3 · Комментариев · 1.*Текст в журнале зашифрован.*Без подтверждения/);
+ const comment=nodes.chatBody.children[2].children.at(-1);
+ assert.match(read(comment),/Публичный комментарий.*Checking layout.*\d\d:\d\d:\d\d/);
+ assert.doesNotMatch(read(comment),/Без подтверждения|скрыт/);
  assert.equal(nodes.chatBody.children[2].children[2].className,'bubble other');
  await ctx.refreshChat();assert.equal(chats[1],chats[0]+'?version=v1');
  nodes.language.onclick();await flush();
  assert.match(read(nodes.chatBody),/Local time.*Проверь поиск/);
+ assert.match(read(nodes.chatBody),/Messages · 3 · Comments · 1.*Encrypted in the log.*Public comment.*Checking layout/);
  assert.ok(!/[а-я]/i.test(nodes.chatTitle.textContent));
  ctx.window.Translator={create:async()=>({translate:async t=>t==='Проверь поиск'?'Check search':t})};
  await nodes.chatBody.children[0].children[1].onclick();await flush();await flush();

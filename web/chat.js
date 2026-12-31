@@ -138,9 +138,11 @@ function drawChat(view){
  }));
  const notice=view.notice==='report'?tr('У передачи по отчёту нет идентификаторов участников.','A role report has no participant IDs.'):
   view.notice?tr('Чат доступен владельцу в локальном офисе с включёнными деталями.','Open the local office as owner with details enabled.'):'';
+ const comments=rows.filter(row=>row.kind==='commentary').length;
+ const count=tr('Сообщений · ','Messages · ')+(rows.length-comments)+(comments?tr(' · Комментариев · ',' · Comments · ')+comments:'');
  hint.textContent=notice||(view.failed?tr('Нет связи. Повторяем запрос…','Disconnected. Retrying…'):
    view.partial?tr('Часть журналов недоступна.','Some logs are unavailable.'):
-   view.demo||view.loaded?tr('Сообщений · ','Messages · ')+rows.length:tr('Загрузка…','Loading…'));
+   view.demo||view.loaded?count:tr('Загрузка…','Loading…'));
  if(!view.original&&!view.demo&&translationFailure&&!view.notice){
   hint.append(' · ',tr('Показан оригинал. ','Showing original. '),button(localModel?tr('Повторить с Ollama','Retry Ollama'):tr('Локальная Ollama','Use local Ollama'),()=>{
    localModel=true;enableTranslation();drawChat(view)
@@ -154,17 +156,20 @@ function drawChat(view){
   const date=new Date(row.stamp*1000),locale=en?'en-GB':'ru-RU';
   const current=view.demo?'':date.toLocaleDateString(locale,{day:'numeric',month:'long',year:'numeric'});
   if(day!==current){day=current;parts.push(el('div',day,'chatDate'))}
-  const item=el('article',null,'bubble'+(index?' other':'')),who=el('b');
+  const comment=row.kind==='commentary';
+  const item=el('article',null,comment?'bubble commentary':'bubble'+(index?' other':'')),who=el('b');
   const person=pair[index];
   who.append(dot(person.role<0&&!person.actor?0:person.role),named(person));
   const body=view.demo||view.original?row.text:translated(row.text);
   const meta=el('footer'),clock=view.demo?'+'+row.stamp+tr(' с',' s'):date.toLocaleTimeString(locale,{hour12:false});
   item.append(who);
+  if(comment)item.append(el('small',tr('Публичный комментарий','Public comment')));
   if(row.kind==='delegate')item.append(el('small',tr('Поручение','Assignment')));
   if(body)item.append(el('div',body));
-  if(!body||row.hidden)item.append(el('em',row.hidden?(body?tr('Часть сообщения скрыта','Partially redacted'):tr('Текст скрыт фильтром','Filtered text')):tr('В журнале нет текста','No text in log')));
+  if(row.encrypted)item.append(el('em',tr('Текст в журнале зашифрован','Encrypted in the log')));
+  else if(!body||row.hidden)item.append(el('em',row.hidden?(body?tr('Часть сообщения скрыта','Partially redacted'):tr('Текст скрыт фильтром','Filtered text')):tr('В журнале нет текста','No text in log')));
   if(body&&body!==row.text)meta.append(tr('Перевод · ','Translated · '));
-  if(row.status!=='sent')meta.append(tr(row.status==='failed'?'Ошибка · ':'Без подтверждения · ',row.status==='failed'?'Failed · ':'Unconfirmed · '));
+  if(!comment&&row.status!=='sent')meta.append(tr(row.status==='failed'?'Ошибка · ':'Без подтверждения · ',row.status==='failed'?'Failed · ':'Unconfirmed · '));
   meta.append(el('time',clock));item.append(meta);parts.push(item)
  }
  if(!parts.length&&!view.notice&&(view.loaded||view.demo))parts.push(el('p',tr('В доступных журналах нет сообщений этой пары. Стрелка может означать возврат результата.','No messages found for this pair. An arrow may indicate a returned result.')));

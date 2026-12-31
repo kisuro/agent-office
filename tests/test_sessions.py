@@ -96,6 +96,89 @@ class Files(unittest.TestCase):
         self.response(b,'function_call_output',call_id='spawn',output='{"agent_id":"A"}')
         self.assertEqual(chat(first,second)['rows'][0]['text'],'Проверь макет.')
 
+    def test_chat_encrypted_messages_with_public_context(self):
+        import conversations
+        self.clock=time.time()-200
+        main=self.write()
+        peer=self.write('A','pipeline_designer')
+        other=self.write('B','pipeline_designer')
+        root,first,second=map(sessions.observe.anon,('parent','A','B'))
+        self.append(main,'agent_message',phase='commentary',message='Too early.')
+        self.clock+=150
+        self.append(main,'agent_message',phase='commentary',message='Проверяю панель.')
+        self.append(peer,'item_completed',item=dict(type='AgentMessage',id='note',phase='commentary',
+                    content=[dict(type='Text',text='The button moved.')]))
+        self.response(peer,'message',id='note',phase='commentary',role='assistant',
+                      content=[dict(type='output_text',text='The button moved.')])
+        self.append(other,'agent_message',phase='commentary',message='Unrelated agent.')
+        self.append(main,'agent_message',phase='commentary',message='Password: private')
+        self.append(main,'agent_message',phase='commentary',turn_id='another',message='Wrong turn.')
+        self.append(main,'item_started',item=dict(type='AgentMessage',phase='commentary',text='Draft.'))
+        self.response(peer,'message',phase='commentary',role='user',content=[dict(type='output_text',text='User.')])
+        self.append(peer,'agent_message',phase='final_answer',message='Final.')
+        self.append(peer,'agent_reasoning',phase='commentary',message='Reasoning.')
+        self.append(peer,'task_complete',turn_id='step')
+        self.append(peer,'agent_message',phase='commentary',message='After completion.')
+        self.response(main,'function_call',name='send_message',call_id='normal',
+                      arguments=json.dumps(dict(target='B',message='Check the layout.')))
+        opaque='gAAAA'+'x'*115+'=='
+        self.response(main,'function_call',name='send_message',call_id='send',
+                      arguments=json.dumps(dict(target='A',message=opaque)))
+        self.response(main,'function_call_output',call_id='send',output='')
+        def chat(actor,version=''):
+            snapshot=self.watch.scan(self.roots)
+            self.assertNotRegex(str(snapshot),'панель|button|encrypted|dispatch')
+            self.assertNotIn(opaque,str(self.watch.cache))
+            return conversations.read(conversations.index(self.watch,'Catalog'),self.roots,'Catalog',root,actor,version)
+        view=chat(first)
+        rows=view['rows']
+        self.assertEqual([(r['sender'],r['kind'],r['text']) for r in rows],[
+            (root,'commentary','Проверяю панель.'),(first,'commentary','The button moved.'),(root,'message','')])
+        self.assertNotIn('status',rows[0])
+        self.assertLess(rows[1]['stamp'],rows[2]['stamp'])
+        self.assertEqual(rows[2]['status'],'pending')
+        self.assertTrue(rows[2]['encrypted'])
+        self.assertFalse(rows[2]['hidden'])
+        self.assertNotRegex(str(view),'_task|gAAAA')
+        dispatch=self.watch.operations['Catalog'][root,root][0]['dispatch']
+        self.assertTrue(dispatch['encrypted'])
+        self.assertFalse(dispatch['hidden'])
+        self.assertEqual([r['text'] for r in chat(second)['rows']],['Check the layout.'])
+        self.assertEqual(chat(first,view['version']),{'unchanged':True})
+        self.append(peer,'task_started',turn_id='new',root_turn_id='different')
+        self.append(peer,'agent_message',phase='commentary',message='Different task.')
+        self.append(main,'agent_message',phase='commentary',message='Кнопка видна.')
+        self.assertEqual([r['text'] for r in chat(first)['rows']],['Проверяю панель.','The button moved.','','Кнопка видна.'])
+        # A later explicit copy for the same call replaces the envelope, never a tool result.
+        self.append(main,'collab_agent_interaction_end',receiver_thread_id='A',call_id='send',
+                    prompt='Проверь кнопку.\npassword=private')
+        final=chat(first,view['version'])['rows']
+        self.assertEqual(len(final),1)
+        self.assertEqual(final[0],dict(sender=root,kind='message',text='Проверь кнопку.',hidden=True,
+                                      status='sent',stamp=rows[2]['stamp']))
+        self.assertNotIn('encrypted',self.watch.operations['Catalog'][root,root][1]['dispatch'])
+
+    def test_chat_encrypted_assignment_and_filtered_text(self):
+        import conversations
+        main=self.write()
+        self.write('A','pipeline_qa')
+        root,peer=map(sessions.observe.anon,('parent','A'))
+        self.append(main,'agent_message',phase='commentary',message='Проверяю форму.')
+        self.response(main,'function_call',name='send_message',call_id='first',
+                      arguments=json.dumps(dict(target='A',message='password=sample')))
+        def rows():
+            self.watch.scan(self.roots)
+            source=conversations.index(self.watch,'Catalog')
+            return conversations.read(source,self.roots,'Catalog',root,peer)['rows']
+        self.assertEqual([(r['text'],r['hidden']) for r in rows()],[('',True)])
+        self.response(main,'function_call',name='spawn_agent',call_id='next',
+                      arguments=json.dumps(dict(items=[dict(type='input_text',text='gAAAA'+'x'*115)])))
+        self.response(main,'function_call_output',call_id='next',output='{"agent_id":"A","message":"Private."}')
+        result=rows()
+        self.assertEqual([r['kind'] for r in result],['commentary','message','delegate'])
+        self.assertTrue(result[-1]['encrypted'])
+        self.assertNotRegex(str(result),'Private|sample|gAAAA')
+
     def test_chat_redaction(self):
         from conversations import clean
         for line in ['Включил кнопку.', 'Подключи проверку.', 'Исключение исправлено.',

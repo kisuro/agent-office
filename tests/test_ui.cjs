@@ -265,6 +265,7 @@ assert.equal(pending.text,'Без подтверждения · Владельц
 assert.equal(pending.dispatch.status,'Отправка не подтверждена');
 const failed=tip({...task,dispatch:{...dispatch,status:'failed',text:'',hidden:true,recipients:[]}});
 assert.match(failed.text,/Ошибка → Адресат не определён · Текст скрыт фильтром/);
+assert.equal(env.messageView({...dispatch,text:'',encrypted:true}).body,'Текст в журнале зашифрован');
 console.log('Recipients, message excerpts and delivery confirmation passed');
 
 const mikes=Array.from({length:2000},(_,i)=>({actor:'a'+i,role:3})).filter(e=>env.nickname(e)==='Майкл').slice(0,2);

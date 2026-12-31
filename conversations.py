@@ -1,4 +1,5 @@
 """On-demand local pair transcripts. Never put message bodies into a snapshot."""
+from bisect import bisect_left
 import hashlib
 import json
 import os
@@ -46,11 +47,7 @@ def _path_label(match):
 
 
 def clean(value):
-    if isinstance(value, list):
-        value = '\n'.join(x['text'] for x in value if isinstance(x, dict)
-                          and x.get('type') in ('text', 'input_text', 'Text') and isinstance(x.get('text'), str))
-    if not isinstance(value, str):
-        return '', False
+    value = task_details.message_text(value)
     lines, hidden, fence, pem, continuation = [], False, '', False, False
     for raw in value.split('\n'):
         line = raw.strip()
@@ -94,6 +91,18 @@ def clean(value):
     return '\n'.join(lines), hidden
 
 
+def message_body(value):
+    value = task_details.message_text(value)
+    if task_details.encrypted_message(value):
+        return dict(text='', hidden=False, encrypted=True)
+    text, hidden = clean(value)
+    return dict(text=text, hidden=hidden)
+
+
+_EVENT_MARKERS = (b'function_call', b'custom_tool_call', b'collab_', b'item_started', b'item_completed',
+                  b'task_started', b'turn_started', b'commentary', *(name.encode() for name in sessions.END))
+
+
 def events(fp, size):
     while fp.tell() < size:
         raw = fp.readline(min(sessions.MAX_FILE, size - fp.tell()))
@@ -101,8 +110,7 @@ def events(fp, size):
             while raw and not raw.endswith(b'\n'):
                 raw = fp.readline(min(sessions.MAX_FILE, size - fp.tell()))
             continue
-        if not any(k in raw for k in (b'function_call', b'custom_tool_call', b'collab_', b'item_started',
-                                      b'item_completed', b'task_started', b'turn_started')):
+        if not any(k in raw for k in _EVENT_MARKERS):
             continue
         try:
             rec = sessions.obj(json.loads(raw))
@@ -110,21 +118,51 @@ def events(fp, size):
         except (ValueError, RecursionError, OverflowError):
             continue
         if rec.get('type') in ('response_item', 'event_msg') and 0 < stamp <= time.time()+30:
-            yield stamp, sessions.obj(rec.get('payload'))
+            yield stamp, rec['type'], sessions.obj(rec.get('payload'))
+
+
+def public_comment(state, source, p, stamp):
+    """Only completed public commentary from the current turn, as in operation history."""
+    event = p.get('type')
+    if source == 'event_msg' and event == 'item_completed':
+        note = sessions.obj(p.get('item'))
+        if sessions.token(note.get('type')) != 'agentmessage':
+            return
+    elif source == 'event_msg' and event == 'agent_message':
+        note = p
+    elif source == 'response_item' and event == 'message' and p.get('role') == 'assistant':
+        note = p
+    else:
+        return
+    ref = p.get('turn_id') or sessions.obj(p.get('internal_chat_message_metadata_passthrough')).get('turn_id')
+    if note.get('phase') != 'commentary' or (ref and observe.anon(ref) != state['own_turn']):
+        return
+    entry = task_details.record_comment(state, note, stamp, observe.anon(note.get('id')))
+    if entry:
+        return clean(entry['label'])[0]
 
 
 def messages(fp, size, meta, actor, peer, aliases, files):
     pending, rows = {}, {}
     state = dict(meta)
-    turn = ''
-    for stamp, p in events(fp, size):
+    turn, task, comments = '', None, {}
+    for stamp, source, p in events(fp, size):
         event = p.get('type')
         if not isinstance(event, str):
             continue
-        if event in ('task_started', 'turn_started'):
+        if source == 'event_msg' and event in ('task_started', 'turn_started'):
             turn = observe.anon(p.get('turn_id')) or stamp
+            task = (meta['session'], observe.anon(p.get('root_turn_id')) or turn)
+            comments = dict(own_turn=turn)
             pending.clear()
             state.pop('calls', None)
+            continue
+        if source == 'event_msg' and event in sessions.END:
+            if not p.get('turn_id') or observe.anon(p['turn_id']) == turn:
+                task = None
+            continue
+        if task and (text := public_comment(comments, source, p, stamp)):
+            rows[('commentary', len(rows))] = dict(sender=actor, stamp=stamp, kind='commentary', text=text, _task=task)
             continue
         item = sessions.obj(p.get('item'))
         call = sessions.call_id(p)
@@ -141,12 +179,16 @@ def messages(fp, size, meta, actor, peer, aliases, files):
         # Reuse the live parser for sender checks, explicit targets and delivery receipts.
         action = sessions.exchange(state, p, event, stamp, dispatch)
         if tool == 'spawnagent' and call and event in ('function_call','custom_tool_call'):
-            pending[call] = clean(args.get('message') or args.get('items'))
+            pending[call] = message_body(args.get('message') or args.get('items'))
         if action in ('delegate', 'result') and state.get('links'):
             link = state['links'][-1]
             if link['stamp']==stamp and link['kind']=='delegate' and link['receiver']==peer:
-                body, hidden = pending.pop(call, None) or clean(item.get('prompt') or p.get('prompt'))
-                rows[key] = dict(sender=actor, stamp=stamp, text=body, hidden=hidden, status='sent', kind='delegate')
+                body = pending.pop(call, None)
+                prompt = item.get('prompt') if event == 'item_completed' else (
+                    p.get('prompt') if event == 'collab_agent_spawn_end' else None)
+                if not body or (body.get('encrypted') and prompt):
+                    body = message_body(prompt)
+                rows[key] = dict(sender=actor, stamp=stamp, status='sent', kind='delegate', _task=task, **body)
         if not dispatch:
             continue
         targets = dispatch.get('targets', [])
@@ -155,15 +197,35 @@ def messages(fp, size, meta, actor, peer, aliases, files):
             continue
         if not targets and key not in rows:
             continue
-        row = rows.setdefault(key, dict(sender=actor, stamp=stamp, text='', hidden=False, kind='message'))
+        row = rows.setdefault(key, dict(sender=actor, stamp=stamp, text='', hidden=False, kind='message', _task=task))
         value = (args.get('message') or args.get('items')) if event in ('function_call','custom_tool_call') else (
             item.get('message') or item.get('prompt') if event in ('item_started','item_completed')
             else p.get('message') or p.get('prompt') if event.startswith('collab_agent_interaction_') else None)
         if value and not row['text'] and not row['hidden']:
-            row['text'], row['hidden'] = clean(value)
+            body = message_body(value)
+            if body['text'] or body['hidden']:
+                row.pop('encrypted', None)
+            row.update(body)
         if dispatch['status'] != 'pending' or 'status' not in row:
             row['status'] = dispatch['status']
     return rows.values()
+
+
+def with_context(rows):
+    """Keep public updates near encrypted sends, never treat them as replies."""
+    rows.sort(key=lambda row: row['stamp'])
+    times = {}
+    for row in rows:
+        if row.get('encrypted') and row['_task']:
+            times.setdefault(row['_task'], []).append(row['stamp'])
+    for row in rows:
+        task = row.pop('_task')
+        if row['kind'] == 'commentary':
+            stamps = times.get(task, ())
+            i = bisect_left(stamps, row['stamp'] - task_details.AGE)
+            if i == len(stamps) or stamps[i] > row['stamp'] + task_details.AGE:
+                continue
+        yield row
 
 
 def open_log(path, flags):
@@ -207,7 +269,7 @@ def read(source, roots, project, a, b, version=''):
                 inputs.append((actor, peer, path, (st.st_dev, st.st_ino), st.st_size, st.st_mtime_ns))
             except (OSError, ValueError, RuntimeError):
                 partial = True
-    mark = hashlib.sha256(repr(('chat-v2', inputs, aliases, partial)).encode()).hexdigest()
+    mark = hashlib.sha256(repr(('chat-v3', inputs, aliases, partial)).encode()).hexdigest()
     if version == mark and not partial:
         return dict(unchanged=True)
     for actor, peer, path, identity, size, _ in inputs:
@@ -222,4 +284,4 @@ def read(source, roots, project, a, b, version=''):
                 result.extend(messages(fp, size, meta, actor, peer, aliases, files))
         except (OSError, ValueError, TypeError, RecursionError, KeyError, OverflowError):
             partial = True
-    return dict(rows=sorted(result, key=lambda x:x['stamp']), partial=partial, version='' if partial else mark)
+    return dict(rows=list(with_context(result)), partial=partial, version='' if partial else mark)
