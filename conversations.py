@@ -6,10 +6,9 @@ import os
 import re
 import stat
 import time
-import sqlite3
-from contextlib import closing
 
 import observe
+import opencode_adapter
 import sessions
 import task_details
 
@@ -261,28 +260,8 @@ def open_log(path, flags):
 
 
 def read_opencode(parent, child, roots, project, version):
-    rows = []
-    try:
-        with closing(sessions.opencode_db()) as db:
-            db.execute('BEGIN')
-            members = {sid: (owner, sessions.project_for(cwd, roots)) for sid, owner, cwd in db.execute(
-                'SELECT id,parent_id,directory FROM session_v2 WHERE id IN (?,?) AND time_archived IS NULL',
-                (parent, child))}
-            if members.get(child) != (parent, project) or parent not in members or members[parent][1] != project:
-                return dict(rows=[], partial=True)
-            for stamp, sender, _, kind, text in sessions.oc_exchanges(db, parent, {child}, time.time(), True):
-                if kind == 'reply':
-                    # Strip only the known OpenCode envelope. Never display a raw notification.
-                    header, _, body = text.partition('\n') if isinstance(text, str) else ('', '', '')
-                    if not (header.startswith(f'<background-result kind="subagent" sessionID="{child}" state="completed" ')
-                            and header.endswith('>') and body.endswith('\n</background-result>')):
-                        text = None
-                    else:
-                        text = body.removesuffix('\n</background-result>')
-                body = message_body(text) if isinstance(text, str) and len(text) <= 65536 else dict(text='', hidden=True)
-                rows.append(dict(sender=observe.anon('opencode:'+sender), stamp=stamp, status='sent',
-                                 kind='delegate' if kind == 'delegate' else 'message', **body))
-    except (sqlite3.Error, OSError, RuntimeError, ValueError):
+    rows = opencode_adapter.chat_rows(parent, child, roots, project, message_body)
+    if rows is None:
         return dict(rows=[], partial=True)
     rows.sort(key=lambda row: row['stamp'])
     mark = hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
