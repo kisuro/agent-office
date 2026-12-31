@@ -431,6 +431,8 @@ class Transfer(Strict):
 
 class Activity(Strict):
     waiting_for:list[ActorId]=Field(default_factory=list,max_length=8)
+    workSeconds:float | None=Field(default=None,ge=0,lt=10**11)
+    workSince:float | None=Field(default=None,ge=0,lt=10**11)
     session:str=Field(pattern='^[0-9a-f]{16}$')
     actor:str=Field(pattern='^([0-9a-f]{16})?$')
     turn:str=Field(pattern='^([0-9a-f]{16})?$')
@@ -467,6 +469,7 @@ def ingest(r:Request,b:Batch):
             for link in b.snapshot.links:
                 if link.stamp>now()+30 or link.sender==link.receiver or {link.sender,link.receiver}-members:fail()
             for a in b.snapshot.items:
+                if a.workSince is not None and (a.workSeconds is None or a.workSince>now()+300):fail()
                 if set(a.waiting_for)-members:fail()
                 allowed={'idle','recent','uncertain'} if a.source=='log' else {'active','approval','input','idle','systemError'}
                 if a.status not in allowed or a.stamp>now()+300 or (a.source=='runtime' and not b.snapshot.runtime):fail()

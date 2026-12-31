@@ -12,6 +12,34 @@
           "title": "Waiting For",
           "type": "array"
         },
+        "workSeconds": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 100000000000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workseconds"
+        },
+        "workSince": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 100000000000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Worksince"
+        },
         "session": {
           "pattern": "^[0-9a-f]{16}$",
           "title": "Session",

@@ -415,6 +415,68 @@ function derive(rows,now,connected,items=[],links=[],roster){
  const main=active.some(e=>e.role===-1&&!e.actor)&&!visible.has(0);
  return {visible,counts,parallel,meeting,latest,active,reports,reported,main,sessionRows,current,overlay};
 }
+function workTimes(state,rows,now,online){
+ const people=new Map(),open=new Map();
+ const key=e=>e.session+':'+(e.source==='report'?e.role:identity(e));
+ function finish(id,stamp){
+  const start=open.get(id);
+  if(!start)return;
+  const person=people.get(id);
+  person.seconds=(person.seconds||0)+Math.max(0,stamp-start.stamp);
+  open.delete(id)
+ }
+ // Hooks, CLI runs and role reports can supply intervals even without a local log.
+ for(const e of [...rows].reverse()){
+  const id=key(e);
+  if(['SubagentStart','UserPromptSubmit','turn.started','start'].includes(e.event)){
+   if(!people.has(id))people.set(id,{...e,seconds:null});
+   if(e.turn&&open.get(id)?.turn===e.turn)continue;
+   open.set(id,e)
+  }else if(['Stop','Interrupt','SessionEnd'].includes(e.event)){
+   for(const [k,v] of open)if(v.source==='mac'&&v.session===e.session&&
+    (e.event==='SessionEnd'||!e.turn||!v.turn||v.turn===e.turn))finish(k,e.stamp)
+  }else if(['SubagentStop','turn.completed','turn.failed','waiting','done','pass','fail','handoff','fix'].includes(e.event)){
+   const v=open.get(id);
+   if(v&&(!v.turn||!e.turn||v.turn===e.turn))finish(id,e.stamp)
+  }
+ }
+ // The log already covers the same turns as the hooks. Never sum both sources.
+ for(const e of state.sessionRows){
+  const id=key(e);
+  const active=state.current.includes(e)&&['recent','active'].includes(e.status);
+  if(e.workSeconds==null&&people.has(id)){
+   if(!active&&e.stamp>=open.get(id)?.stamp)open.delete(id);
+   continue
+  }
+  open.delete(id);
+  const running=active&&e.workSince!=null&&e.workSeconds!=null;
+  const seconds=e.workSeconds==null?null:e.workSeconds+(running?Math.max(0,now-e.workSince):0);
+  people.set(id,{...e,seconds,running})
+ }
+ for(const [id,e] of open){
+  if(!online||now-e.stamp>=900||now<e.stamp-30)continue;
+  const person=people.get(id);
+  person.seconds=(person.seconds||0)+Math.max(0,now-e.stamp);
+  person.running=true
+ }
+ return [...people.values()]
+}
+function demoTimes(step){
+ const people=new Map();
+ for(let n=0;n<=step;n++)demoWork(n).notes.forEach((group,role)=>{
+  for(const {id,waiting} of group){
+   if(!people.has(id))people.set(id,{actor:id,role,session:'demo',seconds:0});
+   if(!waiting)people.get(id).seconds+=4.5
+  }
+ });
+ return [...people.values()]
+}
+function workDuration(seconds){
+ if(seconds==null)return '—';
+ if(seconds>0&&seconds<1)return tr('< 1 с','< 1 s');
+ return [seconds/3600,seconds/60%60,seconds%60].map(n=>String(Math.floor(n)).padStart(2,'0')).join(':')
+}
+
 // Use the entire project. Session/source filters change the view, not the lights.
 function lightsOff(data,online,state){
  if(!online||state.active.length||state.visible.size||state.overlay.arrows.length)return false;
@@ -1010,6 +1072,44 @@ canvas.onclick=e=>{
  if(i===0&&mainOnMap)return notify(tr('Product owner · основной сеанс Codex','Product owner · main Codex session'));
  if(i>=0)filterRole(i);else{let j=people.findIndex(([,,,[a,d,w,h]])=>x>a&&x<a+w&&y>d&&y<d+h);if(j===0&&mainOnMap)return notify(tr('Product owner · основной сеанс Codex','Product owner · main Codex session'));if(j>=0)filterRole(j)}
 };
+let ticking=[],clockUpdated=0;
+function showWorkTimes(people,sessions){
+ const groups=new Map(),list=$('workList');
+ ticking=[];
+ for(const e of people){
+  if(!groups.has(e.session))groups.set(e.session,[]);
+  groups.get(e.session).push(e)
+ }
+ $('workScope').textContent=demo?tr('Симуляция','Simulation'):tr('За сеанс','Per session');
+ const out=[];
+ for(const id of (demo?groups:sessions).keys()){
+  const group=groups.get(id);
+  if(!group)continue;
+  if(!demo)out.push(el('div',tr('Сеанс ','Session ')+(sessions.get(id)||id.slice(0,6)),'workSession'));
+  const max=Math.max(1,...group.map(e=>e.seconds));
+  group.sort((a,b)=>a.role-b.role||identity(a).localeCompare(identity(b)));
+  for(const e of group){
+   const row=el('div',null,'workRow'),label=el('div'),role=e.role<0&&!e.actor?0:e.role;
+   const name=demo?given(e.actor):nickname(e);
+   label.append(dot(role),el('b',name||memberName(e)));
+   if(name)label.append(el('span',memberName(e)));
+   const bar=el('div',null,'workBar'),fill=el('div');
+   fill.style.width=(100*e.seconds/max)+'%';
+   fill.style.background=palette[role]||'#a39683';
+   bar.append(fill);
+   const value=el('b',(e.running?'≈ ':'')+workDuration(e.seconds),e.running?'counting':'');
+   if(e.running)ticking.push({value,seconds:e.seconds});
+   row.append(label,bar,value);
+   out.push(row)
+  }
+ }
+ list.replaceChildren(...out);
+ $('workHint').textContent=!people.length?tr('Пока нет данных о времени работы.','No work time recorded yet.'):
+  demo?tr('Пример на конец текущего этапа.','Example through the end of this stage.'):
+  [people.some(e=>e.running)&&tr('≈ Время текущей работы уточняется по журналу.','≈ Ongoing work is estimated until confirmed.'),
+   people.some(e=>e.seconds==null)&&tr('Прочерк означает, что данных недостаточно.','A dash means there is not enough data.')].filter(Boolean).join(' ');
+ $('workHint').hidden=!$('workHint').textContent
+}
 function showTeam(visible,counts=[],latest=new Map(),reported=new Set(),current=[],notes=[]){
  $('roster').replaceChildren(...roles.map((name,i)=>{
   const owner=i===0&&mainOnMap,group=notes[i]||[];
@@ -1097,6 +1197,7 @@ function render(){
   box.replaceChildren(el('b',label),tr('Это вымышленная задача. Журнал проекта не изменяется.','This is a fictional task. Your project log stays unchanged.'));
   log.replaceChildren(...demoSteps.slice(0,step+1).reverse().map(([p,l],j)=>el('div',(step+1-j)+'. '+l,'entry')));
   const sample=demoOverlay(step);
+  showWorkTimes(demoTimes(step));
   if(openedChat?.demo&&openedChat.step!==step)closeChat();
   rememberPairs(sample.arrows);
   if(step===4)signal.textContent=tr('Симуляция · 10 за столами · 1 на кухне','Simulation · 10 at desks · 1 on break');
@@ -1136,6 +1237,7 @@ function render(){
  const participants=meeting?.participants;
  scene(visible,meeting?'explicit':'alone',JSON.stringify(participants),state.main,counts,{...state.overlay,participants});
  showTeam(visible,counts,latest,state.reported,state.current,state.overlay.notes);
+ showWorkTimes(workTimes(state,rows,data?.now,online),sessions);
  const peer=(i,id)=>{
    const list=state.overlay.notes[i],j=list.findIndex(n=>n.id===id);
    const person=list[j]||state.overlay.away.find(a=>a.id===id);
@@ -1180,7 +1282,7 @@ function render(){
 async function poll(){
  if(!projectId||demo||pending||!account?.name)return;
  pending=true;const id=rev;
- try{const update=await api('/api/projects/'+projectId);if(rev===id&&!demo){data=update;project().paired=data.paired;$('manage').textContent=data.paired?tr('Подключение','Connection'):tr('Выбрать папку','Choose folder');render()}}
+ try{const update=await api('/api/projects/'+projectId);if(rev===id&&!demo){data=update;clockUpdated=Date.now();project().paired=data.paired;$('manage').textContent=data.paired?tr('Подключение','Connection'):tr('Выбрать папку','Choose folder');render()}}
  catch(e){if(rev===id&&!demo){data=null;render();$('signal').textContent=tr('Сервер недоступен','Server unavailable')}}
  finally{pending=false;if(rev!==id&&!demo)poll()}
 }
@@ -1191,6 +1293,12 @@ $('play').onclick=()=>{playing=!playing;advance(0)};
 $('demo').onclick=()=>{closeChat();rev++;demo=!demo;playing=demo;roleFilter=-1;step=0;data=null;advance(0);if(!demo)poll()};
 setInterval(()=>{if(playing&&Date.now()>=deadline)advance(1)},200);
 setInterval(poll,2300);
+setInterval(()=>{
+ // Interpolate only between healthy polls. The next snapshot replaces the estimate.
+ const elapsed=(Date.now()-clockUpdated)/1000;
+ if(elapsed<0||elapsed>3)return;
+ for(const {value,seconds} of ticking)value.textContent='≈ '+workDuration(seconds+elapsed)
+},1000);
 setInterval(()=>{
  if(pageBuild&&account?.name&&(demo||!projectId))api('/api/me').catch(()=>{})
 },10000);

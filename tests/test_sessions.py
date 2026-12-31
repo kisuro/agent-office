@@ -588,6 +588,59 @@ class Files(unittest.TestCase):
             self.watch.scan(self.roots)
             self.assertFalse(self.watch.details['Catalog'])
 
+    def test_work_time_across_turns_waits_and_restart(self):
+        t=int(time.time())-600
+        self.clock=t
+        path=self.write('A','pipeline_qa')
+        def at(offset,event,**kwargs):
+            self.clock=t+offset
+            self.append(path,event,**kwargs)
+        def item(scanner):
+            return scanner.scan(self.roots)['Catalog']['items'][0]
+        at(10,'collab_waiting_begin')
+        at(20,'token_count')
+        waiting=item(self.watch)
+        self.assertAlmostEqual(waiting['workSeconds'],10)
+        self.assertNotIn('workSince',waiting)
+        at(50,'collab_waiting_end')
+        at(60,'turn_completed',turn_id='another')
+        at(70,'task_complete',turn_id='step')
+        at(75,'shutdown_complete')
+        self.assertAlmostEqual(item(self.watch)['workSeconds'],30)
+        at(500,'turn_started',turn_id='next')
+        at(510,'exec_approval_request')
+        at(525,'exec_command_begin')
+        running=item(self.watch)
+        self.assertAlmostEqual(running['workSeconds'],40)
+        self.assertAlmostEqual(running['workSince'],t+525.01)
+        at(530,'request_user_input')
+        at(550,'turn_aborted',turn_id='next')
+        final=item(self.watch)
+        self.assertAlmostEqual(final['workSeconds'],45)
+        self.assertNotIn('workSince',final)
+        with patch.dict(os.environ,OFFICE_PLAN_TITLES='0'):
+            self.assertEqual(item(sessions.Scanner(self.home)),final)
+
+    def test_work_time_large_log_and_missing_start(self):
+        self.clock=int(time.time())-100
+        path=self.write()
+        self.clock+=10
+        self.response(path,'function_call',name='wait_agent',arguments='{}')
+        self.assertAlmostEqual(self.watch.scan(self.roots)['Catalog']['items'][0]['workSeconds'],10.01,places=5)
+        self.response(path,'message',role='user',content='X'*(sessions.MAX_FILE+100))
+        self.clock+=40
+        self.response(path,'function_call_output',output='{}')
+        self.clock+=20
+        self.append(path,'task_complete')
+        item=self.watch.scan(self.roots)['Catalog']['items'][0]
+        self.assertAlmostEqual(item['workSeconds'],30.02,places=5)
+        cold=sessions.Scanner(self.home).scan(self.roots)['Catalog']['items'][0]
+        self.assertEqual(cold['workSeconds'],item['workSeconds'])
+        self.assertNotIn('workSince',item)
+        path.write_text(path.read_text().splitlines()[0]+'\n')
+        self.append(path,'task_complete')
+        self.assertNotIn('workSeconds',self.watch.scan(self.roots)['Catalog']['items'][0])
+
     def test_existing(self):
         p=self.write()
         self.append(p,'user_message',message='PIPELINE: DEMO-132 secret text')
@@ -638,6 +691,8 @@ class Files(unittest.TestCase):
             self.assertTrue(data['Catalog']['runtime'])
             self.assertEqual(len(data['Catalog']['items']),1)
             self.assertEqual(data['Catalog']['items'][0]['status'],'approval')
+            self.assertEqual(data['Catalog']['items'][0]['workSeconds'],0)
+            self.assertNotIn('workSince',data['Catalog']['items'][0])
             self.assertEqual(data['Catalog']['items'][0]['turn'],sessions.observe.anon('root'))
             self.assertNotIn('secret',json.dumps(data))
     def test_runtime_state_changes(self):
@@ -786,6 +841,8 @@ class Files(unittest.TestCase):
             self.assertEqual(result['links'][0]['kind'],'send')
             self.assertEqual(next(x for x in result['items'] if x['role']==6)['step'],'Verify the product')
             review_item=next(x for x in result['items'] if x['role']==5)
+            self.assertGreaterEqual(review_item['workSeconds'],0)
+            self.assertEqual(review_item['workSince'],review_item['stamp'])
             self.assertEqual(c.get(left).json()['detailMode'],'local')
             self.assertEqual(review_item['assignment'],'Проверь меню товара')
             self.assertEqual(review_item['activity'],'Проверка правок · List.tsx')

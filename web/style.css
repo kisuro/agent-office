@@ -21,6 +21,15 @@ small{font-size:11px;font-weight:700;color:var(--teal);letter-spacing:.13em;disp
 aside,.team{padding:21px}.team{margin-top:20px}#roster{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:16px}
 #roster button{font-size:13px;text-align:left;background:#f7f5ef;line-height:1.6;border-color:transparent;padding:10px;overflow-wrap:anywhere}
 #roster button.hot{background:var(--mint)}#roster button.selected{border-color:var(--teal)}#roster span{display:block;font-weight:400;color:#675e55;font-size:12px}
+.workTime{padding:21px;margin-top:20px}
+#workList{max-height:420px;overflow:auto;scrollbar-width:thin;margin-top:12px}
+.workSession{font-size:12px;font-weight:600;color:var(--teal);background:var(--paper);position:sticky;top:0;padding:8px 0;border-bottom:1px solid var(--line)}
+.workRow{display:grid;grid-template-columns:minmax(190px,32%) 1fr 88px;gap:14px;align-items:center;font-size:14px;padding:9px 0}
+.workRow span{font-size:13px;color:var(--muted);margin-left:8px}
+.workRow>b{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.counting{color:var(--teal)}
+.workBar,.workBar div{height:6px;border-radius:4px;background:#f1eee7}
+#workHint{font-size:13px}
 i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;flex-shrink:0}
 #filters{margin:18px 0 12px;gap:6px}select{font-size:13px;min-width:0;flex:1;padding:8px}
 #context{padding:15px 16px;background:#f3efe6;border-radius:13px;font-size:14px;overflow-wrap:anywhere}
@@ -100,7 +109,13 @@ dialog.agentWindow{max-width:min(540px,94vw);padding:22px}
  .columns{display:flex;flex-direction:column;align-items:stretch}
  .columns>div:first-child,.rail{display:contents}
  .team{order:2;margin:0}
+ .workTime{order:3;margin:0;padding:16px}
  #chatPanel{padding:14px}
+}
+@media(max-width:560px){
+ .workRow{grid-template-columns:1fr auto;gap:5px 8px}
+ .workBar{grid-column:1/-1;grid-row:2}
+ .workRow span{font-size:12px}
 }
 .chatTools,.bubble b{display:flex;align-items:center;gap:7px}
 .chatTools{justify-content:space-between;color:var(--muted);font-size:13px;margin:6px 0}

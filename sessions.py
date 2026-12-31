@@ -17,6 +17,11 @@ HISTORY = 86400
 MAX_FILE = 2 * 1024 * 1024
 END = {'task_complete', 'turn_complete', 'turn_completed', 'turn_aborted',
        'task_aborted', 'shutdown_complete', 'turn_failed'}
+# Outside the detail window we only need turn boundaries and transitions into
+# or out of a wait. Avoid decoding old command output and message bodies.
+TIME_MARKERS = tuple(name.encode() for name in (*END,'task_started','turn_started',
+                     'wait','Wait','approval','request_user_input','requestUserInput'))
+WAIT_ACTIONS = ('agents','approval','input')
 ACTIONS = {'exec_command_begin': 'command', 'exec_command_end': 'result',
            'patch_apply_begin': 'edit', 'patch_apply_end': 'result',
            'mcp_tool_call_begin': 'tool', 'mcp_tool_call_end': 'result',
@@ -335,13 +340,28 @@ def call_id(p):
                         or item.get('call_id') or item.get('callId') or item.get('id'))
 
 
-def update(s,record):
+def track_work(s,stamp,action,turn=''):
+    """Accumulate only inside a started turn. The immutable tuple is safe across cache copies."""
+    seconds,last,mode,owner=s.get('work',(0,0,'idle',''))
+    if stamp<last:return
+    if action=='start':
+        # A new turn without a matching stop doesn't prove the agent worked through the gap.
+        if mode!='idle' and turn and turn==owner:return
+        s['work']=(seconds,stamp,'working',turn)
+        return
+    if mode=='idle' or (turn and owner and turn!=owner):return
+    if mode=='working':seconds+=stamp-last
+    mode='idle' if action=='end' else action if action in WAIT_ACTIONS else 'working'
+    s['work']=(seconds,stamp,mode,owner)
+
+
+def update(s,record,timing_only=False):
     p=obj(record.get('payload'))
     event=p.get('type')
     stamp=when(record.get('timestamp'))
     if not stamp or not isinstance(event,str) or stamp>time.time()+30:return
     kind=record.get('type')
-    local=os.getenv('OFFICE_PLAN_TITLES')!='0'
+    local=not timing_only and os.getenv('OFFICE_PLAN_TITLES')!='0'
     dispatch={} if local else None
     if kind=='event_msg':
         if event in ('task_started','turn_started'):
@@ -350,12 +370,14 @@ def update(s,record):
             s.setdefault('first_start',stamp)
             s['began']=stamp
             s['own_turn']=observe.anon(p.get('turn_id'))
+            track_work(s,stamp,'start',s['own_turn'])
             s.update(turn=observe.anon(p.get('root_turn_id') or p.get('turn_id')),
                      ticket='',pipeline=False,phase='open',action='work',stamp=stamp)
             if local:task_details.operation(s,event,stamp)
             return
         if event in END:
             if p.get('turn_id') and s.get('own_turn') and observe.anon(p['turn_id'])!=s['own_turn']:return
+            track_work(s,stamp,'end',observe.anon(p.get('turn_id')))
             for field in ('step','progress','comment_stamp','activity','waiting_for','calls'):s.pop(field,None)
             s.update(phase='idle',action='stopped' if event in ('turn_aborted','turn_failed','task_aborted') else 'done',stamp=stamp)
             if local:task_details.operation(s,event,stamp,action=s['action'])
@@ -408,7 +430,9 @@ def update(s,record):
         if task_details.tool_name(p.get('name'))=='js':label='Действие в браузере'
         task_details.operation(s,operation,stamp,call,action,label,payload=item if item else p,dispatch=dispatch)
     if action:
-        if event=='token_count' and s['action'] not in ('unknown','work'):return
+        if event=='token_count' and (s['action'] not in ('unknown','work') or
+                                     ('work' in s and s['work'][2] in WAIT_ACTIONS)):return
+        track_work(s,stamp,action,observe.anon(p.get('turn_id')))
         if action!='agents':s.pop('waiting_for',None)
         s.update(stamp=stamp,action=action)
 
@@ -431,19 +455,33 @@ def read_log(p,roots,cache,now):
             s=prev[2].copy()
             s['operations']=list(s.get('operations',[]))
             f.seek(prev[1])
-        if st.st_size-f.tell()>MAX_FILE:
-            # Missing start/stop in a truncated window must not be interpreted as a running task.
+        # Keep the detail window bounded. Older records contribute only to the
+        # clock, including on a cold start with a large session file.
+        cutoff=st.st_size-MAX_FILE
+        earlier=s if f.tell()<cutoff else None
+        if earlier is not None:
             s=dict(**h,pid=pid,stamp=0,phase='unknown',action='unknown')
-            f.seek(st.st_size-MAX_FILE)
-            f.readline(MAX_FILE)
+            if 'work' in earlier:s['work']=earlier['work']
         offset=f.tell()
         while offset<st.st_size:
+            prefix=offset<cutoff
             raw=f.readline(min(MAX_FILE,st.st_size-offset))
-            if not raw.endswith(b'\n'):break
+            if not raw.endswith(b'\n'):
+                while raw and not raw.endswith(b'\n'):
+                    raw=f.readline(min(MAX_FILE,st.st_size-f.tell()))
+                if not raw:break
+                offset=f.tell()
+                continue
             offset=f.tell()
+            if prefix and earlier['action'] not in WAIT_ACTIONS:
+                head=raw[:1024]
+                if not any(marker in head for marker in TIME_MARKERS):continue
             try:
                 rec=obj(json.loads(raw))
-                update(s,rec)
+                if prefix:
+                    update(earlier,rec,timing_only=True)
+                    if 'work' in earlier:s['work']=earlier['work']
+                else:update(s,rec)
             except (ValueError,TypeError,RecursionError):continue
         cache[p]=(signature,offset,s)
         return s
@@ -473,7 +511,12 @@ def rpc_threads(sock):
             if item and item.get('id')==tid:yield item
 
 def public(s,status,source):
-    return {k:s[k] for k in ('session','actor','turn','role','action','ticket','pipeline','stamp')} | dict(status=status,source=source)
+    record={k:s[k] for k in ('session','actor','turn','role','action','ticket','pipeline','stamp')}
+    if 'work' in s:
+        seconds,last,mode,_=s['work']
+        record['workSeconds']=seconds
+        if mode=='working':record['workSince']=last
+    return dict(record,status=status,source=source)
 
 
 def local_messages(group,histories,details,resolve,now):
@@ -608,6 +651,8 @@ class Scanner:
             entry=value.copy()
             last=rows[pid].get(key)
             if last:
+                if 'workSeconds' in last:entry['workSeconds']=last['workSeconds']
+                if entry['status']=='active' and 'workSince' in last:entry['workSince']=last['workSince']
                 if not entry['actor'] and last['actor']:
                     entry.update(actor=last['actor'],session=last['session'])
                 if entry['role']==-1:entry['role']=last['role']
