@@ -185,6 +185,35 @@ function hair(c,photo,i,x,y,angle){
  c.beginPath();mask.forEach(([a,b],k)=>k?c.lineTo(a,b):c.moveTo(a,b));c.closePath();
  c.fillStyle='#332322';c.fill();c.clip();c.drawImage(photo,sx-42,sy-40,84,92,-42,-40,84,92);c.restore()
 }
+// Screen interiors in the workstation artwork: left, top, width, height, slope.
+const monitors=[
+ [[635,109,82,43,-.3],[727,81,98,42,0],[835,84,81,43,.3]],
+ [[185,379,99,40,0]],[[195,668,99,39,0]],[[1248,375,110,44,0]],
+ [[206,112,73,39,-.05],[287,108,74,39,.05]],
+ [[1245,668,102,39,0]],[[899,764,97,38,0]],[[1213,115,99,38,0]]
+];
+function monitorMotion(c,[x,y,w,h,slope],t){
+ c.save();c.translate(x,y);c.transform(1,slope,0,1,0,0);
+ c.fillStyle='#10263cf5';c.fillRect(0,0,w,h);
+ // A new line grows at the bottom, then the completed lines scroll up.
+ const tick=t*1.35,line=Math.floor(tick),progress=tick-line;
+ const scroll=ease(clamp((progress-.8)*5)),step=h/5;
+ for(let row=0;row<5;row++){
+  const k=(line+row)%7,left=6+(k%3)*5,top=(row+.32-scroll)*step;
+  if(top<0)continue;
+  const width=(w-26)*(.45+(k*3%7)*.085);
+  const typed=row===4?Math.floor(clamp(progress/.72)*12)/12:1;
+  c.fillStyle=k%2?'#71d4ff':'#75ebc4';
+  c.fillRect(left,top,Math.min(width*typed,13),3);
+  if(width*typed>17){
+   c.fillStyle='#b4d2f4';c.fillRect(left+17,top,width*typed-17,3)
+  }
+  if(row===4&&progress<.8){
+   c.fillStyle='#fff1b3';c.fillRect(left+width*typed+2,top-1,3,5)
+  }
+ }
+ c.restore()
+}
 function deskMotion(c,bg,photo,i,t,sleep){
  const [x,y,color]=people[i],phase=t+i*1.73,breath=Math.sin(phase*2.15);
  // Pause between bursts of typing to lean back and glance across the desk.
@@ -623,10 +652,14 @@ function balloon(c,i,p,list,small,role,count,t,placed,number=0){
  const w=Math.ceil(Math.max(bodyWidth,Math.min(limit,width(title)+26+(z?zz:0)))+2*margin);
  const h=top+line*lines.length+(high?10:small?13:12);
  // Bottom-row captions would otherwise cover the people in the top chairs.
- const below=p.s>.5&&p.y>510;
+ const screenTop=p.annex?p.y-108:monitors[i][0][1];
+ const atDesk=p.annex||!p.w;
+ // Keep the wide central caption between the two outer desks. In the
+ // wing, leave room for the person immediately above the next monitor.
+ const below=p.s>.5&&p.y>510||atDesk&&!p.annex&&i!==0&&h>screenTop+10;
  // Leave a clear band between headers at the table and those at side desks.
  const center=p.x+(p.x<770?-1:1)*p.s*w*.25;
- const desired=below?p.y+54:Math.max(7,bottom-h-9-24*p.s);
+ const desired=below?p.y+54:Math.max(7,p.annex?p.y-184:0,atDesk?screenTop-h-13:bottom-h-9-24*p.s);
  const [x,cap]=p.x<0?[p.x,desired]:placePlate(center,desired,w,h,placed);
  const left=x-w/2,base=cap+h,tip=Math.max(left+24,Math.min(left+w-24,p.x));
  const bg=z?'#f0ebff':'#fffefa',dark=z?'#3f345a':graphite;
@@ -738,7 +771,8 @@ function namePlate(c,i,p,total,scale,role,obstacles){
  const w=Math.min(394,Math.max(nameWidth,roleWidth)),h=line+header;
  const center=p.x+(p.x<770?-1:1)*p.s*w*.42;
  const below=p.s>.5&&p.y>510;
- const desired=below?p.y+52:Math.max(6,p.y-52-(n.waiting?26:0)-h);
+ const topEdge=p.annex?p.y-108:!p.w?monitors[i][0][1]:p.y-52-(n.waiting?26:0);
+ const desired=below?p.y+52:Math.max(6,topEdge-h-5);
  const [x,top]=p.x<0?[p.x,desired]:placePlate(center,desired,w,h,obstacles),left=x-w/2;
  rect(c,left,top,w,h,16,graphite,'#fffefa');
  if(header){
@@ -1009,6 +1043,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
   if(v.w>=1)continue;
   c.save();c.beginPath();c.roundRect(x,y,w,h,7);c.clip();c.globalAlpha=1-v.w;
   c.drawImage(photo,x,y,w,h,x,y,w,h);
+  if(visible.has(i)&&!v.w)monitors[i].forEach((screen,j)=>monitorMotion(c,screen,time+i*1.73+j*.48));
   const note=notes[i]?.[0];
   if(note)deskMotion(c,bg,photo,i,time,note.waiting?(overlay.rest?.[i]??1):0);
   c.restore()
@@ -1019,7 +1054,10 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
   if(!group.length&&v.w>0)upper(c,photo,i,v,time);
   for(const p of group){
    if(p.n.id)peers.set(p.n.id,p);
-   if(p.annex&&!p.guest&&!p.walking)coworker(c,photo,i,p,time);
+   if(p.annex&&!p.guest&&!p.walking){
+    monitorMotion(c,[p.x-50,p.y-106,105,34,0],time+i*1.73+p.j*.48);
+    coworker(c,photo,i,p,time)
+   }
    else if(p.w>0){c.save();c.globalAlpha=p.w;upper(c,photo,i,p,time);c.restore()}
    const name=deskRole(i,p.n.owner||main&&i===0);
    p.hit={x:p.x,y:p.y,posture:{s:p.s,angle:p.angle,j:p.j},r:52*p.size,i,index:p.j,label:name+(group.length>1?' №'+(p.j+1):'')+(p.n.nickname?' · '+p.n.nickname:''),note:p.n};

@@ -263,6 +263,26 @@ assert.notDeepEqual(animated.drawing,paused.drawing);
 assert.deepEqual(motionFrame(0),paused);
 console.log('Motion preserves click targets, routes and the paused frame');
 
+// Each occupied workstation uses the scene clock, including the west wing.
+const drawMonitor=env.monitorMotion;
+function screens(t,overlay={notes}){
+ const frames=[];
+ env.monitorMotion=(ctx,screen,time)=>{
+  const start=calls.length;
+  drawMonitor(ctx,screen,time);
+  frames.push(calls.slice(start))
+ };
+ try{env.paint(c,{}, {},visible,'explicit',1,false,true,[],overlay,t)}
+ finally{env.monitorMotion=drawMonitor}
+ return frames
+}
+const stillScreens=screens(0);
+assert.equal(stillScreens.length,7); // Three central displays and four extra desks.
+assert.deepEqual(screens(0),stillScreens);
+assert.notDeepEqual(screens(.4),stillScreens);
+assert.equal(screens(1,{notes,guests}).length,5);
+assert.equal(screens(1,{notes:[[],[],[],[],[{id:'solo',text:'Testing'}]]}).length,5);
+
 assert.equal(env.weather(0).sun,1);
 assert.equal(env.weather(270).sun,1);
 assert.equal(env.weather(300).rain,1);
