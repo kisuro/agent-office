@@ -927,7 +927,7 @@ function planJourneys(away,notes,start,still){
 function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows:[]}){
  mainOnMap=main||!!overlay.away?.some(a=>a.owner)&&!visible.has(0);
  if(main)visible=new Set([...visible,0]);
- const key=[rev,detailEpoch,projectId,$('session').value,$('channel').value,[...visible],which,stamp,innerWidth,demo,main,...counts,JSON.stringify(overlay),playing].join('|');
+ const key=[rev,detailEpoch,projectId,$('session').value,$('channel').value,[...visible],which,stamp,innerWidth,$('map').classList.contains('large'),demo,main,...counts,JSON.stringify(overlay),playing].join('|');
  if(!bg.naturalWidth||!photo.naturalWidth||!bg.complete||!photo.complete||key===lastScene)return;
  lastScene=key;cancelAnimationFrame(frame);
  const start=performance.now(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -948,7 +948,7 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
  planJourneys(away,overlay.notes,start,still);
  resting=new Map(overlay.notes.flatMap((list,i)=>list.some(n=>n.waiting)?[[i,resting.get(i)??start]]:[]));
  const loop=!still&&(visible.size||away.length||overlay.arrows.length);
- let previous=-Infinity;
+ let previous=-Infinity,displayWidth;
  function draw(t){
   const x=duration?clamp((t-meetingStart)/duration):1;
   const progress=fade?clamp((t-fadeStart)/fade):1;
@@ -975,7 +975,7 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
    const door=leaving?ease(clamp(Math.min((t-first+710)/360,(close-t)/350))):0;
    const width=roomWidth(trips.concat(outgoing));
    if(canvas.width!==width){
-    canvas.width=width;
+    canvas.width=width;displayWidth=0;
     canvas.style.minWidth=width>officeWidth+2*kitchenWidth?Math.round(width*.34)+'px':''
    }
    const desks=new Set(visible);
@@ -984,7 +984,10 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
     if(group.length&&!seated.length)desks.delete(i);
     return seated
    });
-   marks=paint(ctx,bg,photo,desks,which,x,innerWidth<760,main,counts,{...overlay,guests,notes,away:trips,rest,darkness,arrived,departures:outgoing,door},still?0:t/1000);
+   // Measure once per scene or backing-size change, never on every animation frame.
+   displayWidth ||= canvas.clientWidth;
+   const scale=displayWidth/width;
+   marks=paint(ctx,bg,photo,desks,which,x,scale<.44,main,counts,{...overlay,scale,guests,notes,away:trips,rest,darkness,arrived,departures:outgoing,door},still?0:t/1000);
    if(!leaving)departures.clear()
   }
   if(x<1||progress<1||loop||leaving)frame=requestAnimationFrame(draw)
@@ -994,7 +997,7 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
 bg.onload=photo.onload=()=>{if(account?.name)render()};
 bg.src='/assets/room.webp';photo.src='/assets/people.webp';
 window.addEventListener('resize',()=>{if(account?.name)render()});
-$('zoom').onclick=()=>{let on=$('map').classList.toggle('large');$('zoom').textContent=on?tr('Уместить ↙','Fit ↙'):tr('Увеличить ↗','Expand ↗');$('map').scrollLeft=($('map').scrollWidth-$('map').clientWidth)/2};
+$('zoom').onclick=()=>{let on=$('map').classList.toggle('large');$('zoom').textContent=on?tr('Уместить ↙','Fit ↙'):tr('Увеличить ↗','Expand ↗');render();$('map').scrollLeft=($('map').scrollWidth-$('map').clientWidth)/2};
 function filterRole(i){if(demo)return;roleFilter=roleFilter===i?-1:i;render()}
 function agentAt(x,y){
  const hits=marks.hits||[];

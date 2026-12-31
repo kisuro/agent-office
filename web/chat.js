@@ -197,6 +197,7 @@ function drawChat(view){
   if(row.encrypted)item.append(el('em',tr('Текст в журнале зашифрован','Encrypted in the log')));
   else if(!body||row.hidden)item.append(el('em',row.hidden?(body?tr('Часть сообщения скрыта','Partially redacted'):tr('Текст скрыт фильтром','Filtered text')):tr('В журнале нет текста','No text in log')));
   if(body&&body!==row.text)meta.append(tr('Перевод · ','Translated · '));
+  if(!comment&&row.status==='failed')meta.className='danger';
   if(!comment&&row.status!=='sent')meta.append(tr(row.status==='failed'?'Ошибка · ':'Без подтверждения · ',row.status==='failed'?'Failed · ':'Unconfirmed · '));
   meta.append(el('time',clock));item.append(meta);parts.push(item)
  }
