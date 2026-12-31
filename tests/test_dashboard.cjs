@@ -212,6 +212,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.match(read(nodes.chatBody),/Check search.*Translated/);
  await nodes.chatBody.children[0].children[1].onclick();await flush();
  assert.match(read(nodes.chatBody),/Проверь поиск/);
+ assert.equal(ctx.prose('Проверь поиск'),'Проверь поиск');
  nodes.closeChat.onclick();nodes.language.onclick();
  // Historical OpenCode pairs remain available without a live arrow or a mapped role.
  vm.runInContext(`{

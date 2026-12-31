@@ -100,9 +100,6 @@ aside,.team,.workTime,#chatPanel{padding:var(--pad)}
 #overview .danger{color:#ffb5a7}
 #overview .scope{color:#fff}
 #overview .attention{color:#ffe0b0;border-color:#978264;text-align:left;overflow-wrap:anywhere;white-space:normal}
-#languageInfo{display:flex;align-items:center;gap:6px;padding:10px var(--inset) 0;font-size:13px;color:#c6c7ce}
-#languageInfo button{flex:none;white-space:normal}
-#languageInfo:has(button+button){display:block}
 #map{overflow:auto;background:#1c1c20}
 canvas{display:block;width:100%;height:auto;background:center/cover url(/assets/room.webp)}
 #exitZoom{display:none}

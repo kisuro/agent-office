@@ -1850,7 +1850,6 @@ function renderBoard(fromPoll){
  roles=desks?defaultRoles.map((name,i)=>desks[i]||name):defaultRoles;
  $('add').textContent=tr('＋ Проект','＋ Add project');
  $('language').textContent=en?'EN ⇄ RU':'RU ⇄ EN';
- translationInfo();
  document.body.classList.toggle('sim',demo);
  $('sessionFilter').hidden=demo||!projectId;
  $('playback').hidden=!demo;$('filters').hidden=demo;$('demo').textContent=demo?tr('К событиям','Back to events'):tr('Симуляция','Simulation');

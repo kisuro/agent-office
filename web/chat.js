@@ -161,6 +161,7 @@ function drawChat(view){
  if(!view.demo&&!view.notice)controls.append(button(view.original?tr('Перевести','Translate'):tr('Оригинал','Original'),()=>{
    view.original=!view.original;
    if(!view.original)enableTranslation();
+   else{translateLive=false;queueText.clear();translationRevision++;render()}
    drawChat(view)
  }));
  if(controls.children[1])controls.children[1].dataset.focus='chatTranslate';
@@ -212,21 +213,6 @@ function drawChat(view){
 let translateLive=false,translationRevision=0,localModel=false,translating=false;
 const cacheText=new Map(),queueText=new Set(),engines=new Map();
 let currentText='';
-function translationInfo(){
- const panel=$('languageInfo');
- panel.hidden=demo||!account?.local||data?.detailMode!=='local';
- if(panel.hidden)return;
- const toggle=button(translateLive?tr('Оригинал','Original'):tr('Перевести на русский','Translate to English'),()=>{
-  if(translateLive){translateLive=false;queueText.clear();translationRevision++;render()}else enableTranslation()
- });
- toggle.dataset.focus='translate';
- panel.replaceChildren(toggle,' ',translateLive?tr('Локальный перевод','Local translation'):tr('Сообщения на языке авторов','Messages in their original language'));
- if(translateLive&&translationFailure){
-  panel.append(' · ',tr('Показан оригинал. ','Showing original. '),button(localModel?tr('Повторить с Ollama','Retry Ollama'):tr('Перевод через локальную Ollama','Use local Ollama'),()=>{
-   localModel=true;enableTranslation()
-  }))
- }
-}
 let translationFailure=false;
 function enableTranslation(){
  translateLive=true;translationFailure=false;translationRevision++;
