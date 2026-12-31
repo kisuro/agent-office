@@ -433,6 +433,7 @@ class Transfer(Strict):
 
 class Activity(Strict):
     waiting_for:list[ActorId]=Field(default_factory=list,max_length=8)
+    tokenCount:int | None=Field(default=None,ge=0,lt=10**14)
     workSeconds:float | None=Field(default=None,ge=0,lt=10**11)
     workSince:float | None=Field(default=None,ge=0,lt=10**11)
     session:str=Field(pattern='^[0-9a-f]{16}$')

@@ -502,6 +502,7 @@ function workTimes(state,rows,now,online,hookEvidence){
   const id=key(e);
   const active=state.current.includes(e)&&canEstimate(e);
   if(e.workSeconds==null&&people.has(id)){
+   if(e.tokenCount!=null)people.get(id).tokenCount=e.tokenCount;
    if(!active)open.delete(id);
    continue
   }
@@ -527,8 +528,11 @@ function demoTimes(step){
  const people=new Map();
  for(let n=0;n<=step;n++)demoWork(n).notes.forEach((group,role)=>{
   for(const {id,waiting} of group){
-   if(!people.has(id))people.set(id,{actor:id,role,session:'demo',seconds:0});
-   if(!waiting)people.get(id).seconds+=4.5
+   if(!people.has(id))people.set(id,{actor:id,role,session:'demo',seconds:0,tokenCount:0});
+   if(!waiting){
+    people.get(id).seconds+=4.5;
+    people.get(id).tokenCount+=320+((role+1)*137+n*83)%780
+   }
   }
  });
  return [...people.values()]
@@ -1483,21 +1487,21 @@ function showWorkTimes(people,cleared=false){
   const key=e.role>=0?e.role:owner?'owner':memberKey(e);
   if(!groups.has(key))groups.set(key,{
    name:roles[e.role]||(owner?'Product owner':nickname(e)||memberName(e)),
-   color:owner?0:e.role,seconds:null,running:0,missing:0
+   color:owner?0:e.role,seconds:null,running:0,missing:0,tokens:null,missingTokens:0
   });
   const group=groups.get(key);
+  if(e.tokenCount==null)group.missingTokens++;
+  else group.tokens=(group.tokens??0)+e.tokenCount;
   if(e.seconds==null){group.missing++;continue}
   group.seconds=(group.seconds??0)+e.seconds;
   if(e.running)group.running++
  }
- $('workScope').textContent=demo?tr('Симуляция','Simulation'):tr('По ролям','By role');
+ $('tokenScope').textContent=$('workScope').textContent=demo?tr('Симуляция','Simulation'):tr('По ролям','By role');
  const totals=[...groups.values()];
- function draw(elapsed){
-  // Each active agent adds one second per second, including parallel work.
-  for(const g of totals)g.total=g.seconds==null?null:g.seconds+elapsed*g.running;
-  totals.sort((a,b)=>(b.total??-1)-(a.total??-1)||a.name.localeCompare(b.name));
-  const max=Math.max(1,totals[0]?.total??0);
-  $('workList').replaceChildren(...totals.map(g=>{
+ function ranking(list,values,format){
+  values.sort((a,b)=>(b.total??-1)-(a.total??-1)||a.name.localeCompare(b.name));
+  const max=values[0]?.total||1;
+  list.replaceChildren(...values.map(g=>{
    const row=el('div',null,'workRow'),label=el('div');
    label.append(dot(g.color),el('b',g.name));
    if(g.missing&&g.total!=null)label.append(el('span',tr('неполные данные','partial data')));
@@ -1505,9 +1509,21 @@ function showWorkTimes(people,cleared=false){
    fill.style.width=(100*(g.total??0)/max)+'%';
    fill.style.background=palette[g.color]||'#a39683';
    bar.append(fill);
-   row.append(label,bar,el('b',(g.running?'≈ ':'')+workDuration(g.total),g.running?'counting':''));
+   row.append(label,bar,el('b',(g.running?'≈ ':'')+format(g.total),g.running?'counting':''));
    return row
   }))
+ }
+ const numbers=new Intl.NumberFormat(en?'en-US':'ru-RU');
+ ranking($('tokenList'),totals.map(g=>({name:g.name,color:g.color,total:g.tokens,missing:g.missingTokens})),
+  n=>n==null?'—':numbers.format(n));
+ $('tokenHint').textContent=cleared?'':demo?tr('Пример на конец текущего этапа.','Example through the end of this stage.'):
+  !totals.length?tr('Пока нет данных о расходе токенов.','No token usage recorded yet.'):
+  totals.some(g=>g.tokens==null)?tr('Прочерк означает, что источник не передал расход токенов.','A dash means the source did not report token usage.'):'';
+ $('tokenHint').hidden=!$('tokenHint').textContent;
+ function draw(elapsed){
+  // Each active agent adds one second per second, including parallel work.
+  for(const g of totals)g.total=g.seconds==null?null:g.seconds+elapsed*g.running;
+  ranking($('workList'),totals,workDuration)
  }
  draw(0);
  tickWork=totals.some(g=>g.running)?draw:null;

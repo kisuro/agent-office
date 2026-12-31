@@ -62,7 +62,7 @@ input::placeholder{color:var(--muted);opacity:1}
 }
 #close,#closeChat{width:var(--compact);flex:none;padding:0;background:transparent;color:var(--muted)}
 #close:hover,#closeChat:hover{background:var(--wash);color:var(--text)}
-#workList,.desk,#events,#sessions,.opList,.chatLog,#pairs,nav{overflow:auto;scrollbar-width:thin}
+#workList,#tokenList,.desk,#events,#sessions,.opList,.chatLog,#pairs,nav{overflow:auto;scrollbar-width:thin}
 
 /* Project strip */
 header,.scene{background:var(--console);color:#f6f6f7}
@@ -164,17 +164,17 @@ body.expanded{overflow:hidden;visibility:hidden}
 #roster button:disabled{opacity:1}
 #roster [aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--accent)}
 #roster span{display:block;font-weight:400;color:var(--muted);margin-top:2px}
-#workList{max-height:420px;margin-top:10px}
+#workList,#tokenList{max-height:420px;margin-top:10px}
 .workRow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 8px;align-items:center;font-size:14px;padding:9px 0;overflow-wrap:anywhere}
 .workRow span{font-size:13px;color:var(--muted);margin-left:8px}
 .workRow>b{text-align:right;white-space:nowrap}
 .counting,.opMeta.success{color:var(--accent)}
 .workBar{grid-column:1/-1;grid-row:2}
 .workBar,.workBar div{height:6px;border-radius:4px;background:var(--line)}
-#workHint{font-size:13px}
+#workHint,#tokenHint{font-size:13px}
 
 /* Activity rail */
-#clock,#active,#workScope{font-size:13px}
+#clock,#active,#workScope,#tokenScope{font-size:13px}
 #filters{margin:15px 0 12px;gap:6px}
 #filterScope{margin-bottom:12px;color:var(--accent);font-size:13px;overflow-wrap:anywhere}
 #diagnostic{margin-bottom:12px;padding:12px;border-radius:8px;background:var(--warn);color:var(--warning-text);font-size:13px}

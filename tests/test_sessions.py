@@ -868,8 +868,26 @@ class Files(unittest.TestCase):
         self.append(main,'task_started',turn_id='next')
         self.assertEqual(turn(),sessions.observe.anon('personal'))
 
+    def test_token_count(self):
+        path=self.write()
+        def item(scanner):
+            return scanner.scan(self.roots)['Catalog']['items'][0]
+        self.assertNotIn('tokenCount',item(self.watch))
+        for n in (20,45,45,None,True,-1,'99'):
+            self.append(path,'token_count',info={'total_token_usage':{'total_tokens':n}})
+        self.assertEqual(item(self.watch)['tokenCount'],45)
+        self.response(path,'message',role='user',content='X'*(sessions.MAX_FILE+100))
+        self.append(path,'task_complete')
+        self.assertEqual(item(sessions.Scanner(self.home))['tokenCount'],45)
+        self.append(path,'token_count',info={'total_token_usage':{'total_tokens':60}})
+        final=item(self.watch)
+        self.assertEqual(final['tokenCount'],60)
+        self.assertEqual(final['status'],'idle')
+
     def test_runtime(self):
-        self.write('A','pipeline_qa')
+        with patch.object(self,'event_time',return_value=time.time()):
+            path=self.write('A','pipeline_qa')
+            self.append(path,'token_count',info={'total_token_usage':{'total_tokens':123}})
         live=[dict(id='A',agentRole='pipeline_qa',cwd=self.roots['Catalog'],
                    status={'type':'active','activeFlags':['waitingOnApproval']},
                    source={'subAgent':{'thread_spawn':{'parent_thread_id':'parent'}}},preview='secret')]
@@ -881,6 +899,7 @@ class Files(unittest.TestCase):
             self.assertEqual(len(data['Catalog']['items']),1)
             self.assertEqual(data['Catalog']['items'][0]['status'],'approval')
             self.assertEqual(data['Catalog']['items'][0]['workSeconds'],0)
+            self.assertEqual(data['Catalog']['items'][0]['tokenCount'],123)
             self.assertNotIn('workSince',data['Catalog']['items'][0])
             self.assertEqual(data['Catalog']['items'][0]['turn'],sessions.observe.anon('root'))
             self.assertNotIn('secret',json.dumps(data))
@@ -1123,6 +1142,20 @@ class Files(unittest.TestCase):
             self.assertNotIn('progressAt',details)
             self.assertFalse(rows)
             self.assertNotRegex(str((self.watch.details,self.watch.operations)),'Скрытый|secret')
+
+    def test_opencode_tokens(self):
+        path=self.opencode_fixture(self.folders[0])
+        with patch.dict(os.environ,OPENCODE_DB=str(path)),closing(sqlite3.connect(path)) as db:
+            t=db.execute('SELECT time_updated FROM session_v2').fetchone()[0]
+            usage=dict(input=20,output=10,reasoning=2,cache=dict(read=12,write=1))
+            for seq,(kind,tokens) in enumerate([('assistant',usage),('assistant',dict(total=7,input=1,output=2)),
+                                               ('compaction',usage),('user',usage),('assistant',dict(total=-2))],2):
+                db.execute("INSERT INTO session_message VALUES (?,'parent',?,?,?,?,?)",
+                           (str(seq),kind,seq,t,t-500,json.dumps(dict(tokens=tokens))))
+            db.commit()
+            for scanner in (self.watch,self.watch,sessions.Scanner(self.home)):
+                item=scanner.scan(self.roots,local={'Catalog'})['Catalog']['items'][0]
+                self.assertEqual(item['tokenCount'],97)
 
     def test_opencode_timing(self):
         path=self.opencode_fixture(self.folders[0])

@@ -17,9 +17,8 @@ from session_policy import HISTORY, RECENT, project_for
 MAX_FILE = 2 * 1024 * 1024
 END = {'task_complete', 'turn_complete', 'turn_completed', 'turn_aborted',
        'task_aborted', 'shutdown_complete', 'turn_failed'}
-# Outside the detail window we only need turn boundaries and transitions into
-# or out of a wait. Avoid decoding old command output and message bodies.
-TIME_MARKERS = tuple(name.encode() for name in (*END,'task_started','turn_started',
+# Outside the detail window only read usage, turn boundaries and wait transitions.
+TIME_MARKERS = tuple(name.encode() for name in (*END,'task_started','turn_started','token_count',
                      'wait','Wait','approval','request_user_input','requestUserInput'))
 WAIT_ACTIONS = ('agents','approval','input')
 ACTIONS = {'exec_command_begin': 'command', 'exec_command_end': 'result',
@@ -358,6 +357,11 @@ def update(s,record,timing_only=False):
     local=not timing_only and os.getenv('OFFICE_PLAN_TITLES')!='0'
     dispatch={} if local else None
     if kind=='event_msg':
+        if event=='token_count':
+            # Codex repeats cumulative usage, including after the final turn.
+            count=obj(obj(p.get('info')).get('total_token_usage')).get('total_tokens')
+            if type(count) is int and 0<=count<10**14 and stamp>=s.get('usageStamp',0):
+                s.update(tokenCount=count,usageStamp=stamp)
         if event in ('task_started','turn_started'):
             for field in ('step','progress','comment_stamp','activity','waiting_for','calls'):s.pop(field,None)
             s.pop('assigned',None)
@@ -449,13 +453,13 @@ def read_log(p,roots,cache,now):
             s=prev[2].copy()
             s['operations']=list(s.get('operations',[]))
             f.seek(prev[1])
-        # Keep the detail window bounded. Older records contribute only to the
-        # clock, including on a cold start with a large session file.
+        # Keep older totals even on a cold start with a large session file.
         cutoff=st.st_size-MAX_FILE
         earlier=s if f.tell()<cutoff else None
         if earlier is not None:
             s=dict(**h,pid=pid,stamp=0,phase='unknown',action='unknown')
-            if 'work' in earlier:s['work']=earlier['work']
+            for key in ('work','tokenCount','usageStamp'):
+                if key in earlier:s[key]=earlier[key]
         offset=f.tell()
         while offset<st.st_size:
             prefix=offset<cutoff
@@ -474,7 +478,8 @@ def read_log(p,roots,cache,now):
                 rec=obj(json.loads(raw))
                 if prefix:
                     update(earlier,rec,timing_only=True)
-                    if 'work' in earlier:s['work']=earlier['work']
+                    for key in ('work','tokenCount','usageStamp'):
+                        if key in earlier:s[key]=earlier[key]
                 else:update(s,rec)
             except (ValueError,TypeError,RecursionError):continue
         cache[p]=(signature,offset,s)
@@ -506,6 +511,7 @@ def rpc_threads(sock):
 
 def public(s,status,source):
     record={k:s[k] for k in ('session','actor','turn','role','action','ticket','pipeline','stamp')}
+    if 'tokenCount' in s:record['tokenCount']=s['tokenCount']
     if 'work' in s:
         seconds,last,mode,_=s['work']
         record['workSeconds']=seconds
@@ -696,7 +702,8 @@ class Scanner:
             entry=value.copy()
             last=rows[pid].get(key)
             if last:
-                if 'workSeconds' in last:entry['workSeconds']=last['workSeconds']
+                for field in ('workSeconds','tokenCount'):
+                    if field in last:entry[field]=last[field]
                 if entry['status']=='active' and 'workSince' in last:entry['workSince']=last['workSince']
                 if not entry['actor'] and last['actor']:
                     entry.update(actor=last['actor'],session=last['session'])
