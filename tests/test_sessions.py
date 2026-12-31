@@ -995,6 +995,76 @@ class Files(unittest.TestCase):
             db.commit()
             self.assertEqual(len(scan()['Catalog']['items']),1)
 
+    def oc_progress(self,db):
+        db.commit()
+        snap=self.watch.scan(self.roots,local={'Catalog'})
+        key=snap['Catalog']['items'][0]['session']
+        self.assertNotRegex(str(snap),'progress|Проверяю|Скрытый|пароль|secret')
+        details=self.watch.details['Catalog'].get(key,(None,None,{}))[2]
+        rows=self.watch.operations['Catalog'].get((key,key),[])
+        return details,[row for row in rows if row['kind']=='commentary']
+
+    def test_opencode_commentary(self):
+        path=self.opencode_fixture(self.folders[0])
+        with patch.dict(os.environ,OPENCODE_DB=str(path)),closing(sqlite3.connect(path)) as db:
+            t=db.execute('SELECT time_updated FROM session_v2').fetchone()[0]
+            def comment(i,text):
+                data=dict(text=text,native=dict(openai=dict(phase='commentary')))
+                db.execute("INSERT INTO session_part VALUES ('parent','m','text',?,?,?)",
+                           (i,t-300+i*100,json.dumps(data)))
+            db.execute('UPDATE session_part SET time_updated=?',(t-500,))
+            comment(1,'Проверяю сортировку.')
+            details,rows=self.oc_progress(db)
+            self.assertEqual(details.get('progress'),'Проверяю сортировку')
+            self.assertEqual(details['progressAt'],(t-200)/1000)
+            self.assertEqual(rows,[dict(kind='commentary',stamp=(t-200)/1000,label='Проверяю сортировку.')])
+            with patch.dict(os.environ,OFFICE_PLAN_TITLES='0'):
+                self.assertEqual(self.oc_progress(db),({},[]))
+                self.assertFalse(self.watch.operations['Catalog'])
+            self.assertEqual(self.oc_progress(db),(details,rows))
+            comment(2,'Нашёл пароль. Скрытый текст.')
+            current,history=self.oc_progress(db)
+            self.assertNotIn('progress',current)
+            self.assertNotIn('progressAt',current)
+            self.assertEqual(history,rows)
+            self.assertNotRegex(str((self.watch.details,self.watch.operations)),'Скрытый|пароль|secret')
+
+    def test_opencode_unphased_text_needs_later_tool_in_same_message(self):
+        path=self.opencode_fixture(self.folders[0])
+        with patch.dict(os.environ,OPENCODE_DB=str(path)),closing(sqlite3.connect(path)) as db:
+            t=db.execute('SELECT time_updated FROM session_v2').fetchone()[0]
+            db.execute('UPDATE session_part SET ordinal=1,time_updated=?',(t-200,))
+            db.execute("INSERT INTO session_message VALUES ('other','parent','assistant',0,?,?,'{}')",(t-600,t-800))
+            for mid,i,at,text in [('other',0,t-600,'Скрытый черновик.'),
+                                  ('m',0,t-400,'Проверяю список.'),
+                                  ('m',2,t,'Скрытый итог.')]:
+                db.execute("INSERT INTO session_part VALUES ('parent',?,'text',?,?,?)",
+                           (mid,i,at,json.dumps(dict(text=text))))
+            details,rows=self.oc_progress(db)
+            self.assertEqual(details.get('progress'),'Проверяю список')
+            self.assertEqual(details['progressAt'],(t-400)/1000)
+            self.assertEqual(rows,[dict(kind='commentary',stamp=(t-400)/1000,label='Проверяю список.')])
+
+    def test_opencode_private_parts(self):
+        path=self.opencode_fixture(self.folders[0])
+        with patch.dict(os.environ,OPENCODE_DB=str(path)),closing(sqlite3.connect(path)) as db:
+            t=db.execute('SELECT time_updated FROM session_v2').fetchone()[0]
+            db.execute("INSERT INTO session_message VALUES ('old','parent','assistant',-1,?,?,'{}')",(t-1200,t-1400))
+            db.execute("INSERT INTO session_message VALUES ('u','parent','user',0,?,?,'{}')",(t-950,t-980))
+            db.execute('UPDATE session_part SET ordinal=5')
+            for i,(mid,kind,phase,at) in enumerate([
+                    ('old','text','commentary',t-1200),('u','text','commentary',t-950),
+                    ('m','reasoning','commentary',t-700),('m','text','reasoning',t-600),
+                    ('m','text','final_answer',t-500)]):
+                data=dict(text=f'Скрытый текст {i}.',native=dict(openai=dict(phase=phase)))
+                db.execute("INSERT INTO session_part VALUES ('parent',?,?,?,?,?)",
+                           (mid,kind,i,at,json.dumps(data)))
+            details,rows=self.oc_progress(db)
+            self.assertNotIn('progress',details)
+            self.assertNotIn('progressAt',details)
+            self.assertFalse(rows)
+            self.assertNotRegex(str((self.watch.details,self.watch.operations)),'Скрытый|secret')
+
     def test_opencode_timing(self):
         path=self.opencode_fixture(self.folders[0])
         with patch.dict(os.environ,OPENCODE_DB=str(path)),closing(sqlite3.connect(path)) as db:
@@ -1043,6 +1113,31 @@ class Files(unittest.TestCase):
             db.execute("INSERT INTO session_message VALUES (?,'parent','synthetic',?,?,?,?)",
                        (str(i),i,t-50,t-50,json.dumps(message)))
         db.commit()
+
+    def test_opencode_child_progress_with_chat_link(self):
+        path=self.opencode_fixture(self.folders[0])
+        with patch.dict(os.environ,OPENCODE_DB=str(path)),closing(sqlite3.connect(path)) as db:
+            self.oc_pair(db,self.folders[0])
+            t=db.execute("SELECT time_updated FROM session_v2 WHERE id='parent'").fetchone()[0]
+            db.execute("DELETE FROM session_message WHERE type='synthetic'")
+            db.execute("UPDATE session_v2 SET time_idle=NULL WHERE id='child'")
+            db.execute("INSERT INTO session_message VALUES ('c','child','assistant',1,?,?,'{}')",(t-500,t-600))
+            data=dict(text='Проверяю список.',native=dict(openai=dict(phase='commentary')))
+            db.execute("INSERT INTO session_part VALUES ('child','c','text',0,?,?)",(t-100,json.dumps(data)))
+            db.commit()
+            snap=self.watch.scan(self.roots,t/1000,local={'Catalog'})['Catalog']
+            child=next(item for item in snap['items'] if item['actor'])
+            key=child['actor']
+            stamp=(t-100)/1000
+            turn,updated,detail=self.watch.details['Catalog'][key]
+            self.assertEqual((turn,updated,child['stamp']),(child['turn'],stamp,stamp))
+            self.assertEqual(detail['chatLink'],snap['links'][0])
+            self.assertEqual(detail['chatLink']['receiver'],key)
+            self.assertEqual(detail['progress'],'Проверяю список')
+            self.assertEqual(detail['progressAt'],stamp)
+            self.assertEqual(self.watch.operations['Catalog'][child['session'],key],
+                             [dict(kind='commentary',stamp=stamp,label=data['text'])])
+            self.assertNotRegex(str(snap),'Проверяю|progress|chatLink')
 
     def test_opencode_chat(self):
         import conversations
