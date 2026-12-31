@@ -85,8 +85,10 @@ function rect(c,x,y,w,h,r,col,stroke){
 }
 function orb(c,x,y,r,col){c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=col;c.fill()}
 function gradient(c,color,x,y,a,b){let g=c.createLinearGradient(x,y,a,b);g.addColorStop(0,'#2c1919');g.addColorStop(.24,color);g.addColorStop(.52,color);g.addColorStop(1,'#271d1d');return g}
-function upper(c,photo,i,p){
+function upper(c,photo,i,p,t=0){
  const [x,y,,,mask]=people[(i+3*(p.j||0))%people.length],shade=people[i][2],{leg,s}=p;
+ const rhythm=t*1.36+i*2.1+(p.j||0)*1.7;
+ const gesture=t?s*Math.max(0,Math.sin(rhythm))**3:0;
  c.save();c.translate(p.x,p.y);c.rotate(p.angle*Math.PI/180);
  const alpha=.86+.14*s;c.scale(alpha,alpha);
  c.save();c.shadowColor='#1c0c05aa';c.shadowBlur=14;c.shadowOffsetY=6;
@@ -100,17 +102,19 @@ function upper(c,photo,i,p){
  rect(c,-41,-13,82,52,21,gradient(c,shade,0,-13,0,40));
  rect(c,-27,4,54,24,12,'#20121165');
  for(let sign of [-1,1]){
-  let armY=-leg*sign*20-s*29;
+  const reach=gesture*(sign===1?20:6);
+  let armY=-leg*sign*20-s*29-reach;
   c.save();c.translate(sign*40,0);
   c.beginPath();c.moveTo(-2*sign,10);c.lineTo(5*sign,3);c.lineTo((5-s*11)*sign,armY-11);
   c.lineCap='round';c.lineJoin='round';c.strokeStyle='#271811';c.lineWidth=23;c.stroke();c.strokeStyle=gradient(c,shade,-8,0,17,0);c.lineWidth=21;c.stroke();
 
-  c.translate((5-s*12)*sign,armY-17);c.rotate(-s*sign*.40);
+  c.translate((5-s*12)*sign,armY-17);c.rotate(-s*sign*.40+gesture*.42);
   rect(c,-7,-7,14,16,5,gradient(c,'#e5a678',-11,0,14,0));
   for(let k=0;k<4;k++)rect(c,k*3.4-6.5,-11-(k===1||k===2?2:0),3.1,10,1.4,k%2?'#e7ab7b':'#d99d72');
   rect(c,-sign*7-1,-5,4,10,2,'#d18b5f');
   rect(c,-10,5,20,5,2,gradient(c,shade,-13,0,12,0));c.restore()
  }
+ if(t){c.translate(leg*2,-4*gesture);c.rotate(.09*leg+.19*s*Math.sin(rhythm*.74))}
  c.save();c.shadowBlur=6;c.shadowOffsetY=6;c.shadowColor='#140e0dcc';orb(c,0,1,25,'#281a15');c.restore();
  c.beginPath();mask.forEach(([mx,my],n)=>n?c.lineTo(mx,my):c.moveTo(mx,my));c.closePath();c.clip();c.drawImage(photo,x-40,y-35,80,94,-40,-35,80,94);
  c.restore()
@@ -159,7 +163,7 @@ function segment(c,x,y,u,v,size,color){
  c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.lineCap='round';c.lineWidth=size;c.strokeStyle=g;c.stroke();
  c.lineWidth=size*.35;c.strokeStyle='#ffefdc26';c.stroke()
 }
-function hand(c,x,y,angle,sign,t,pen=false){
+function hand(c,x,y,angle,sign,t,pen=false,activity=1){
  c.save();c.translate(x,y);c.rotate(angle);c.scale(sign,1);
  c.shadowColor='#210f0e70';c.shadowBlur=3;c.shadowOffsetY=2;
  rect(c,-7,-10,14,18,6,'#dd905d');c.shadowColor='transparent';
@@ -168,7 +172,7 @@ function hand(c,x,y,angle,sign,t,pen=false){
   segment(c,-5,-5,-1,-11,6,'#f3b982')
  }else{
   for(let k=0;k<4;k++){
-   const h=Math.sin(t*13+k*2)*2.5;
+   const h=Math.sin(t*13+k*2)*2.5*activity;
    rect(c,-7+k*3.6,-16+h+(k===3?4:0),3.7,12,2,'#f3b881');
    rect(c,-6.7+k*3.6,-15+h+(k===3?4:0),3,3,1.5,'#ffdbb0')
   }
@@ -183,11 +187,13 @@ function hair(c,photo,i,x,y,angle){
 }
 function deskMotion(c,bg,photo,i,t,sleep){
  const [x,y,color]=people[i],phase=t+i*1.73,breath=Math.sin(phase*2.15);
+ // Pause between bursts of typing to lean back and glance across the desk.
+ const glance=t?(1-sleep)*ease(clamp((Math.sin(phase*.81)-.65)*3)):0;
  c.save();c.translate(x,y);
  // Restore only the desktop under the original hands. Keep the monitor and chair.
  c.save();c.beginPath();c.roundRect(-58,-36,116,72,16);c.clip();
  c.drawImage(bg,x-59,y-37,118,74,-59,-37,118,74);c.restore();
- const lean=sleep*(37+breath*1.8);
+ const lean=sleep*(37+breath*1.8)-glance*9;
  c.save();c.shadowColor='#25170d85';c.shadowBlur=10;c.shadowOffsetY=5;
  const cloth=c.createRadialGradient(-14,17,4,0,32,55);
  cloth.addColorStop(0,color);cloth.addColorStop(.60,color);cloth.addColorStop(1,'#211b20');
@@ -201,15 +207,15 @@ function deskMotion(c,bg,photo,i,t,sleep){
  for(let side of [-1,1]){
   const [a,b]=wrists[i][side===1?1:0];
   const q=phase*4.8+side*1.87;
-  const reach=side===1&&[0,4,7].includes(i)?Math.pow(Math.max(0,Math.sin(phase*1.22)),4):0;
+  const reach=side===1&&[0,4,7].includes(i)?(1-glance)*Math.pow(Math.max(0,Math.sin(phase*1.22)),4):0;
   const mix=(u,v)=>u+(v-u)*sleep;
-  const hx=mix(a+6*Math.sin(q*.67)+reach*25,-side*18),hy=mix(b+5*Math.sin(q)+2*Math.sin(q*2.2),-25+side*8);
+  const hx=mix(a+6*Math.sin(q*.67)*(1-glance)+reach*25,-side*18),hy=mix(b+(5*Math.sin(q)+2*Math.sin(q*2.2))*(1-glance)+10*glance,-25+side*8);
   const ex=side*(45+3*Math.sin(q*.67)*(1-sleep)+6*sleep),ey=mix(38+Math.sin(q)*3,-13+side*6);
   segment(c,side*27,28-lean*.65,ex,ey,24,color);
   segment(c,ex,ey,hx,hy+5*(1-sleep),19,color);
-  hand(c,hx,hy,mix(-side*.28+.15*Math.sin(q),-side*1.34),side,q,side===1&&[1,3,5,6].includes(i)&&sleep<.4)
+  hand(c,hx,hy,mix(-side*.28+.15*Math.sin(q),-side*1.34),side,q,side===1&&[1,3,5,6].includes(i)&&sleep<.4,1-glance)
  }
- hair(c,photo,i,Math.sin(phase*1.7)*1.8+sleep*4,breath*1.5-lean,.075*Math.sin(phase*2)+sleep*.58);
+ hair(c,photo,i,Math.sin(phase*1.7)*1.8+sleep*4,breath*1.5-lean,.075*Math.sin(phase*2)+sleep*.58+glance*(i%2?.36:-.36));
  c.restore()
 }
 
@@ -227,6 +233,70 @@ const exits=[
 ];
 const restY=[318,423,528,633,738,843];
 const kitchenSeats=restY.length*2;
+// World coordinates stay anchored to the main office. Extra desks extend west.
+const wingColumn=480,wingRows=[177,688,407,918];
+function wingDesk(slot){
+ return {x:-wingColumn*(Math.floor(slot/wingRows.length)+.5),y:wingRows[slot%wingRows.length]}
+}
+function wingLayout(notes,previous=new Map()){
+ const members=notes.flatMap((group,i)=>group.length>1?group.map((n,j)=>({i,j,id:n.id})):[]);
+ const free=new Set(members.map((_,j)=>j)),layout=new Map();
+ for(const member of members){
+  const old=previous.get(member.id);
+  if(old?.i===member.i&&free.delete(old.slot))layout.set(member.id,{...member,slot:old.slot,...wingDesk(old.slot)})
+ }
+ for(const member of members){
+  if(layout.has(member.id))continue;
+  const slot=free.values().next().value;free.delete(slot);
+  layout.set(member.id,{...member,slot,...wingDesk(slot)})
+ }
+ return layout
+}
+function wingWidth(layout,walkers=[]){
+ let columns=Math.ceil(layout.size/wingRows.length);
+ for(const p of walkers)if(p.x<0)columns=Math.max(columns,Math.ceil(-p.x/wingColumn));
+ return columns*wingColumn
+}
+function wingAisle({x,y}){
+ const aisle=-wingColumn*Math.floor(-x/wingColumn)-46;
+ return [[aisle,y],[aisle,532],[-46,532],[-34,618],[0,618]]
+}
+function toWestDoor({x,y}){
+ if(x<0)return wingAisle({x,y});
+ const path=[];
+ if(x>1510)return [[1080,618],[1000,714],[468,714],[436,618],[0,618]];
+ if(y<340)path.push([x,313],[465,313]);
+ else if(y>735)path.push([x,907],[x>768?1110:423,907],[x>768?1100:430,716],[473,716]);
+ else if(x>540){
+  const aisle=y<510?310:712;
+  path.push([x,aisle],[465,aisle])
+ }
+ else if(x<405)path.push([x,618]);
+ path.push([435,618],[0,618]);
+ return path
+}
+function wingWalk(from,to){
+ const start=[from.x,from.y],end=[to.x,to.y];
+ if(from.x>=0&&to.x>=0){
+  const path=[start,...toWestDoor(from)],back=[end,...toWestDoor(to)];
+  // A group dissolved before the walker reached the door. Turn around
+  // at the nearest common aisle instead of going all the way to the door.
+  while(path.length>1&&back.length>1&&path.at(-2).every((v,j)=>v===back.at(-2)[j])){
+   path.pop();back.pop()
+  }
+  return walkPath([...path,...back.reverse().slice(1)])
+ }
+ if(from.x<0&&to.x<0){
+  const a=wingAisle(from),b=wingAisle(to);
+  return walkPath([start,a[0],a[1],b[1],b[0],end])
+ }
+ return walkPath([start,...toWestDoor(from),...toWestDoor(to).reverse(),end])
+}
+function walkingPose(route,u){
+ const d=route.total*(.7*u+.3*ease(u)),[x,y]=pathPoint(route,d);
+ const a=pathPoint(route,Math.max(0,d-18)),b=pathPoint(route,d+18);
+ return {x,y,w:1,s:0,leg:Math.sin(d/48*Math.PI),angle:Math.atan2(b[0]-a[0],a[1]-b[1])*180/Math.PI,u,walking:true}
+}
 function roomWidth(trips){
  const last=trips.reduce((max,a,j)=>Math.max(max,a.slot??j),-1);
  return officeWidth+kitchenWidth*Math.ceil((last+1)/kitchenSeats)
@@ -239,7 +309,9 @@ function kitchenRoute(i,slot,origin){
  const path=[standing?[origin.x,origin.y]:desk];
  // Leave the meeting table by its nearest aisle, without flashing back
  // to an empty workstation. Coworkers start from their own desk positions.
- if(standing&&origin.x>520&&origin.x<1020&&origin.y>300&&origin.y<700){
+ if(standing&&origin.x<0){
+  path.push(...wingAisle(origin),[435,618],[490,710],[995,710],[1090,618])
+ }else if(standing&&origin.x>520&&origin.x<1020&&origin.y>300&&origin.y<700){
   const aisle=origin.y<510?310:710;
   path.push([origin.x,aisle],[1008,aisle],[1090,618])
  }else path.push(...exits[i]);
@@ -279,7 +351,9 @@ function leavePose(i,elapsed,slot,returning=false,route=kitchenRoute(i,slot)){
 const exitSpeed=510;
 function exitRoute({x,y,i,slot,posture={}}){
  const path=[[x,y]],left=x<768;
- if(x>1536){
+ if(x<0){
+  path.push(...wingAisle({x,y}),[424,618],[421,732],[414,911],[444,950])
+ }else if(x>1536){
   const offset=kitchenWidth*Math.floor(slot/kitchenSeats);
   const aisle=offset+(slot%2?1956:1596);
   if(y>=925)path.push([1596,934]);
@@ -297,9 +371,11 @@ function exitRoute({x,y,i,slot,posture={}}){
  }else if(y>740&&(x<400||x>1140)){
   path.push([x,895])
  }
- if(y<740||x>1536)path.push([left?421:1115,732]);
- if(x<445||x>1090||y<740)path.push([left?414:1122,911],[left?444:1092,950]);
- else path.push([x,950]);
+ if(x>=0){
+  if(y<740||x>1536)path.push([left?421:1115,732]);
+  if(x<445||x>1090||y<740)path.push([left?414:1122,911],[left?444:1092,950]);
+  else path.push([x,950])
+ }
  path.push([left?738:798,950],[768,966],[768,1090]);
  const route=walkPath(path);
  const desk=x===people[i][0]&&y===people[i][1];
@@ -396,7 +472,12 @@ function kitchen(c,bg,t,offset,width){
  }
 }
 function phoneUser(c,photo,i,p,t){
- const color=people[i][2],f=t+i*1.15,tap=Math.sin(f*3.3),swipe=Math.max(0,Math.sin(f*1.9));
+ const color=people[i][2],f=t+i*1.15+p.y*.017;
+ const sideCup=Math.sign(p.angle),cycle=(f%9);
+ const lift=t?p.s*ease(clamp((1.25-Math.abs(cycle-4))/.85)):0;
+ const grab=t?p.s*ease(clamp((1.75-Math.abs(cycle-4))/.5)):0;
+ const tap=Math.sin(f*3.3)*(1-grab),swipe=Math.max(0,Math.sin(f*1.9))*(1-grab);
+ const cx=sideCup*(37-23*lift),cy=-74+35*lift;
  c.save();c.translate(p.x,p.y);c.rotate(p.angle*Math.PI/180);c.scale(1-.12*p.s,1-.12*p.s);
  c.shadowBlur=13;c.shadowOffsetY=6;c.shadowColor='#0009';
  for(const side of [-1,1])rect(c,side*18-11,13,22,32,11,'#211c1c');
@@ -404,10 +485,12 @@ function phoneUser(c,photo,i,p,t){
  c.shadowColor='transparent';
  for(const side of [-1,1]){
   segment(c,side*31,12,side*40,-10,23,color);
-  segment(c,side*40,-10,side*18,-47+tap,19,color);
-  hand(c,side*16,-49+tap,-side*.3,side,0)
+  const taking=side===sideCup?grab:0;
+  const hx=side*17+(cx+side*14-side*17)*taking,hy=-49+tap+(cy+49)*taking;
+  segment(c,side*40,-10,hx,hy,19,color);
+  hand(c,hx,hy,-side*(.3+taking),side,0)
  }
- c.save();c.translate(0,-59+tap+5*p.s);c.rotate(.06*tap);
+ c.save();c.translate(-sideCup*21*grab,-59+tap+5*p.s);c.rotate(.06*tap-sideCup*.2*grab);
  rect(c,-14,-23,28,47,5,'#161521','#e4cfa8');
  c.shadowColor='#76dfff';c.shadowBlur=12;
  rect(c,-11,-19,22,39,3,'#9bdeff');c.shadowBlur=0;
@@ -416,12 +499,15 @@ function phoneUser(c,photo,i,p,t){
   rect(c,-9,y-swipe*12,18,9,2,y%3?'#fff':'#3077ad');
   rect(c,-7,y+3-swipe*12,10,2,1,'#d5ecff')
  }
- c.restore();segment(c,14,14,5,8-13*swipe,7,'#efb581');c.restore();
- hair(c,photo,i,1,-9+tap,-.18+.08*tap);c.restore()
+ c.restore();segment(c,-sideCup*14,14,-sideCup*5,8-13*swipe,7,'#efb581');c.restore();
+ if(p.s>0){
+  c.save();c.translate(cx,cy);c.scale(sideCup*p.s,p.s);cup(c,0,0);c.restore()
+ }
+ hair(c,photo,i,1+sideCup*4*lift,-9+tap-3*lift,-.18+.08*tap+sideCup*.35*lift);c.restore()
 }
 
 // Curved, directed paths use the sender's colour. Reciprocal paths bend to opposite sides.
-function transfer(c,p,q,edge,t,small,blocks){
+function transfer(c,p,q,edge,t,small,blocks,west=0,east=officeWidth){
  const dx=q.x-p.x,dy=q.y-p.y,d=Math.hypot(dx,dy),col=palette[edge.a];
  if(d<35)return;
  function path(bend){
@@ -438,7 +524,7 @@ function transfer(c,p,q,edge,t,small,blocks){
   let cost=0;
   for(let k=0;k<=16;k++){
    const {x,y}=trial(k/16);
-   if(x<12||x>(Math.max(p.x,q.x)>1536?2006:1524)||y<14||y>1010)cost+=10;
+   if(x<12-west||x>east-12||y<14||y>1010)cost+=10;
    for(const [a,b,w,h] of blocks)if(Math.abs(a-x)<w/2+8&&Math.abs(b-y)<h/2+8)cost+=k===16?50:1
   }
   if(cost<score){curve=trial;score=cost}
@@ -459,14 +545,28 @@ function transfer(c,p,q,edge,t,small,blocks){
   c.beginPath();c.moveTo(size*.5,0);c.lineTo(-size*.62,-size*.57);c.lineTo(-size*.36,0);c.lineTo(-size*.62,size*.57);c.closePath();
   c.lineWidth=small?5:3.5;c.strokeStyle='#18191d';c.stroke();c.fillStyle=color;c.fill();c.restore()
  }
- const phase=(t*.65+.32)%1,w=small?9:5;
+ const phase=(t*.49+edge.a*.23+edge.b*.13)%1,w=small?9:5;
  stroke(0,1,w+4,'#18191de6');stroke(0,1,w,col);
  const from=curve(0);
  orb(c,from.x,from.y,w+4,'#18191d');orb(c,from.x,from.y,w+1,col);
- if(t&&phase>.04&&phase<.94){
-  const dot=curve(phase);
-  const radius=(w+2)*clamp(Math.min(phase-.04,.94-phase)*12);
-  orb(c,dot.x,dot.y,radius,'#fffefa')
+ if(t&&phase<.83){
+  const u=phase/.83,dot=curve(u),prev=curve(u-.01);
+  const size=Math.min(small?26:19,d*.09)*clamp(Math.min(u,1-u)*7);
+  for(let j=1;j<=3;j++){
+   const v=u-j*size/d;
+   if(v<0)break;
+   const trail=curve(v);
+   orb(c,trail.x,trail.y,size*(.27-.05*j),'#fffefa')
+  }
+  c.save();c.translate(dot.x,dot.y);c.rotate(Math.atan2(dot.y-prev.y,dot.x-prev.x));
+  c.beginPath();c.moveTo(size,0);c.lineTo(-size,-size*.8);c.lineTo(-size*.55,0);c.lineTo(-size,size*.8);c.closePath();
+  c.lineWidth=3;c.strokeStyle='#18191d';c.stroke();c.fillStyle='#fffefa';c.fill();
+  c.beginPath();c.moveTo(size,0);c.lineTo(-size*.55,0);c.lineTo(-size,size*.8);
+  c.fillStyle=col;c.fill();c.restore()
+ }else if(t){
+  const end=curve(1),u=(phase-.83)/.17;
+  c.save();c.globalAlpha=1-u;c.strokeStyle='#fffefa';c.lineWidth=w*.7;
+  c.beginPath();c.arc(end.x,end.y,(w+4)*(1+2*u),0,Math.PI*2);c.stroke();c.restore()
  }
  pointer(1,small?33:23,col);c.restore()
  return Array.from({length:33},(_,i)=>curve(i/32))
@@ -498,7 +598,7 @@ function balloon(c,i,p,list,small,role,count,t,placed,number=0){
  for(;;font--){
   setFont(c,font,false);
   lines=[''];line=font+(high?2:4);
-  const maxLines=Math.max(2,Math.min(5,Math.floor((bottom-top-(high?15:30))/line)));
+  const maxLines=Math.max(2,Math.min(p.x<0?(small?2:3):5,Math.floor((bottom-top-(high?15:30))/line)));
   let clipped=false;
   for(const word of words){
    const last=lines.length-1,trial=(lines[last]+' '+word).trim();
@@ -527,7 +627,7 @@ function balloon(c,i,p,list,small,role,count,t,placed,number=0){
  // Leave a clear band between headers at the table and those at side desks.
  const center=p.x+(p.x<770?-1:1)*p.s*w*.25;
  const desired=below?p.y+54:Math.max(7,bottom-h-9-24*p.s);
- const [x,cap]=placePlate(center,desired,w,h,placed);
+ const [x,cap]=p.x<0?[p.x,desired]:placePlate(center,desired,w,h,placed);
  const left=x-w/2,base=cap+h,tip=Math.max(left+24,Math.min(left+w-24,p.x));
  const bg=z?'#f0ebff':'#fffefa',dark=z?'#3f345a':graphite;
  c.save();c.shadowColor='#160d0866';c.shadowBlur=9;c.shadowOffsetY=4;
@@ -553,23 +653,27 @@ function balloon(c,i,p,list,small,role,count,t,placed,number=0){
  c.restore();return [x,cap+h/2,w,h]
 }
 
-// Each desk has one chair. Coworkers lean towards the same screen from the sides.
-function groupPositions(i,list,p){
- const sign=[0,3,5,6,7].includes(i)?-1:1;
- const places=[[-102,11],[102,11],[sign*63,85],[-sign*63,85],[-180,48],[180,48]];
- if(list.length>7){
-  const cols=Math.ceil(Math.sqrt((list.length-1)*2)),rows=Math.ceil((list.length-1)/cols);
-  const gap=Math.min(74,330/cols,128/rows);
-  for(let j=0;j<list.length-1;j++){
-   const k=j%cols;
-   places[j]=[(k-(cols-1)/2)*gap+(k<cols/2?-55:55),-18+(Math.floor(j/cols)+.5)*gap]
-  }
+function workroom(c,bg,west,layout){
+ c.save();
+ c.fillStyle='#382d27';c.fillRect(-west,0,west,1024);
+ for(let x=-west;x<0;x+=wingColumn){
+  for(let row=0;row<23;row++)c.drawImage(bg,147,297+row%2,260,43,x,31+row*42,wingColumn,42);
+  c.drawImage(bg,520,0,298,65,x,0,wingColumn,65);
+  c.drawImage(bg,481,978,184,46,x,978,wingColumn,46);
+  for(const y of [82,553])rect(c,x+42,y,396,416,40,'#51392362','#ebc48969')
  }
- return list.map((n,j)=>{
-  if(!j)return {...p,n,j,size:1};
-  const [dx,dy]=places[j-1],size=list.length>7?Math.min(.7,2.1/Math.sqrt(list.length)):.9;
-  return {x:p.x+dx,y:p.y+dy,angle:Math.atan2(-dx,dy+67),size,n,j}
- })
+ c.drawImage(bg,0,52,56,918,-west,52,28,918);
+ c.drawImage(bg,450,416,71,77,-63,573,143,78);
+ for(const y of [568,650])rect(c,-63,y,143,9,3,'#563c24','#dfb974');
+ for(const {x,y,i} of layout.values()){
+  c.save();c.translate(x,y);
+  c.beginPath();c.roundRect(-158,-120,316,194,28);c.clip();
+  c.drawImage(bg,96,652,292,222,-158,-120,316,194);
+  rect(c,-47,8,94,63,23,'#352a24','#b58754');
+  rect(c,-40,34,80,32,15,people[i][2],'#b58754');
+  c.restore()
+ }
+ c.restore()
 }
 function coworker(c,photo,i,p,t){
  const {x,y,j,angle,size,n}=p,phase=t*2.3+j*3,tilt=Math.sin(phase),sleep=n.waiting;
@@ -590,7 +694,7 @@ function marker(c,x,y,i,num,r){
  orb(c,x,y,r+2,'#221f20');orb(c,x,y,r,palette[i]);
  setFont(c,r*1.33);c.textAlign='center';c.textBaseline='middle';c.fillStyle='#171416';c.fillText(String(num),x,y+1,r*1.7)
 }
-// Shared desks can be closer together than the combined width of their
+// Desks can be closer together than the combined width of their
 // nameplates. Keep each plate near its desk, clear of earlier plates and
 // heads. Try the original row first, then the edges of occupied rows.
 function placePlate(cx,top,w,h,obstacles){
@@ -621,80 +725,143 @@ function placePlate(cx,top,w,h,obstacles){
 }
 
 // On a small overview show names instead of shrinking task text to a few
-// pixels. Each visible name has its own hit box, even at a shared desk.
+// pixels. Each visible name has its own hit box.
 // Expand restores the full captions without changing the underlying notes.
-function namePlate(c,i,p,group,total,scale,t,role,obstacles){
+function namePlate(c,i,p,total,scale,role,obstacles){
  const size=Math.min(56,Math.round(11/scale)),line=size+14;
- const start=4*(Math.floor(t/4)%Math.ceil(group.length/4));
- const shown=group.slice(start,start+4),cols=Math.min(2,shown.length);
- const names=shown.map(({n})=>(n.nickname||role)+(n.waiting?' Zzzz…':''));
+ const {n,hit}=p,name=(n.nickname||role)+(n.waiting?' Zzzz…':'');
  c.save();setFont(c,size);
  const numbered=total>1,pad=numbered?size+16:40;
- const header=role!==tags[i]&&role!=='Product owner'&&shown.every(({n})=>n.nickname)?size+6:0;
- const nameWidth=Math.ceil(Math.max(...names.map(s=>c.measureText(s).width)))+pad+14;
- const roleWidth=header?(c.measureText(role).width+24)/cols:0;
- const cell=Math.min(cols===2?244:394,Math.max(nameWidth,roleWidth));
- const w=cols*cell,h=line*Math.ceil(shown.length/cols)+header;
+ const header=role!==tags[i]&&role!=='Product owner'&&n.nickname?size+6:0;
+ const nameWidth=Math.ceil(c.measureText(name).width)+pad+14;
+ const roleWidth=header?c.measureText(role).width+24:0;
+ const w=Math.min(394,Math.max(nameWidth,roleWidth)),h=line+header;
  const center=p.x+(p.x<770?-1:1)*p.s*w*.42;
  const below=p.s>.5&&p.y>510;
- const desired=below?p.y+52:Math.max(6,p.y-52-(shown[0].n.waiting?26:0)-h);
- const [x,top]=placePlate(center,desired,w,h,obstacles),left=x-w/2;
+ const desired=below?p.y+52:Math.max(6,p.y-52-(n.waiting?26:0)-h);
+ const [x,top]=p.x<0?[p.x,desired]:placePlate(center,desired,w,h,obstacles),left=x-w/2;
  rect(c,left,top,w,h,16,graphite,'#fffefa');
  if(header){
   setFont(c,Math.round(size*.8));c.fillStyle='#fffefa';c.textAlign='center';c.textBaseline='middle';
   c.fillText(fitRole(c,role,w-24),x,top+header/2+2)
  }
- for(const [j,{n,hit}] of shown.entries()){
-  const a=left+(j%cols)*cell,b=top+header+(Math.floor(j/cols)+.5)*line;
-  if(numbered)marker(c,a+pad/2,b,i,hit.index+1,size*.46);
-  else orb(c,a+20,b,11,palette[i]);
-  setFont(c,size);c.textAlign='left';c.textBaseline='middle';
-  c.fillStyle=n.waiting?'#e1d3ff':'#fffefa';
-  c.fillText(names[j],a+pad,b+1,cell-pad-10);
-  hit.cap=[a+cell/2,b,cell,line]
- }
+ const b=top+header+line/2;
+ if(numbered)marker(c,left+pad/2,b,i,hit.index+1,size*.46);
+ else orb(c,left+20,b,11,palette[i]);
+ setFont(c,size);c.textAlign='left';c.textBaseline='middle';
+ c.fillStyle=n.waiting?'#e1d3ff':'#fffefa';
+ c.fillText(name,left+pad,b+1,w-pad-10);
  c.restore();
  return [x,top+h/2,w,h]
 }
 
-function groupBalloon(c,i,p,group,small,t,role,placed,total){
- const list=group.map(p=>p.n);
- // A clipped prefix can hide the actual requirement or its negation.
- // Page through full captions when the compact list cannot fit them.
- setFont(c,small?26:23,false);
- const caption=n=>(n.nickname?n.nickname+' · ':'')+(n.waiting?'Zzzz… ':n.previous?(n.en?'Last · ':'Было · '):'')+n.text;
- if(list.some(n=>n.origin||c.measureText(caption(n)).width>(small?390:354))){
-  const index=Math.floor(t/5)%list.length;
-  const number=group[index].j;
-  const box=balloon(c,i,p,[list[index]],small,role,total,t,placed,number+1);
-  box.number=number;return box
+// Project soft silhouettes into a reusable quarter-resolution shadow map.
+// Composite once, below people and labels, so overlapping shadows stay soft.
+let shadowLayer;
+function castShadows(c,t,sky,dark,west,east,wing,groups,trips){
+ if(!c.canvas?.ownerDocument)return;
+ shadowLayer??=c.canvas.ownerDocument.createElement('canvas');
+ const width=(west+east)/4;
+ if(shadowLayer.width!==width||shadowLayer.height!==256){
+  shadowLayer.width=width;shadowLayer.height=256
  }
- const step=4,page=Math.floor(t/4)%Math.ceil(list.length/step);
- const start=page*step,shown=list.slice(start,start+step);
- const line=small?29:27,top=small?36:32,w=small?444:408,h=top+shown.length*line+6;
- const [x,y]=placePlate(p.x,Math.max(6,p.y-48-h),w,h,placed),left=x-w/2;
- c.save();c.shadowColor='#130f0a9c';c.shadowOffsetY=4;c.shadowBlur=9;
- rect(c,left,y,w,h,11,graphite,'#fff9ec');c.shadowColor='transparent';
- rect(c,left+1,y+top,w-2,h-top-1,[0,0,11,11],'#fffefa');
- orb(c,left+19,y+top/2,7,palette[i]);c.fillStyle='#fff';c.textAlign='left';c.textBaseline='middle';
- setFont(c,small?26:22);c.fillText(fitRole(c,role,w-45-c.measureText(' ×'+total).width)+' ×'+total,left+35,y+top/2+1);
- shown.forEach((note,j)=>{
-  const cy=y+top+(j+.5)*line;
-  marker(c,left+20,cy,i,group[start+j].j+1,line*.39);
-  setFont(c,small?26:23,false);c.textAlign='left';c.fillStyle=note.waiting?'#593887':graphite;
-  let text=caption(note);
-  if(c.measureText(text).width>w-54){
-   while(text.length&&c.measureText(text+'…').width>w-54)text=text.slice(0,-1);
-   text=text.trimEnd()+'…'
-  }
-  c.fillText(text,left+40,cy+1)
- });
- c.restore();
- const box=[x,y+h/2,w,h];box.rows={start,count:shown.length,top:y+top,line};return box
+ const m=shadowLayer.getContext('2d');
+ m.clearRect(0,0,width,256);m.save();m.scale(.25,.25);m.translate(west,0);
+ const dx=(1-dark)*(.35+.18*Math.sin(t*.018))-.32*dark;
+ const length=.54+.42*Math.abs(dx);
+ function shade(x,y,w,h,height,angle=0){
+  m.save();m.translate(x+dx*height*.65,y+length*height);
+  m.rotate(angle);m.scale(w,h);
+  const fade=m.createRadialGradient(0,0,.38,0,0,1);
+  fade.addColorStop(0,'#201426');fade.addColorStop(.75,'#211629aa');fade.addColorStop(1,'#21162900');
+  m.fillStyle=fade;m.fillRect(-1,-1,2,2);m.restore()
+ }
+ for(const [x,y] of people)shade(x,y+37,164,55,43);
+ for(const {x,y} of wing.values())shade(x,y+37,168,50,42);
+ for(const [x,y,r] of foliage)shade(x,y+r*.64,r*1.2,r*.72,r*(1+.08*Math.sin(t*2+x)));
+ shade(768,525,112,85,48);
+ for(const group of groups)for(const p of group)shade(p.x,p.y,53,33,44);
+ for(const {p} of trips)shade(p.x,p.y,53,33,44);
+ const cat=catPose(t);
+ shade(cat.x,cat.y,53,23,19,cat.angle);
+ m.restore();
+ c.save();c.globalAlpha=.17+.17*sky.sun+.06*dark;
+ c.globalCompositeOperation='multiply';
+ c.drawImage(shadowLayer,-west,0,west+east,1024);c.restore()
 }
+const panes=[[136,98],[245,112],[368,94],[519,71],[601,107],[721,94],[827,98],[937,78],[1071,91],[1175,116],[1303,105]];
+const lamps=[[389,134],[946,139],[1384,133],[324,400],[1392,402],[330,690],[1379,690],[672,780],[1023,780]];
+const foliage=[[78,66,49],[499,77,64],[1052,78,60],[1472,69,48],[82,889,64],[1449,900,64],[765,480,44],
+ [168,137,32],[604,143,30],[1340,110,34],[140,399,40],[1208,398,32],[141,691,40],[1206,702,33],[508,778,31]];
+
+// Local scenery only. Crossfade each weather front over the last four seconds.
+function weather(t){
+ const phase=t%60,front=ease(clamp((phase%20-16)/4));
+ const rain=phase<20?front:phase<40?1-front:0;
+ const snow=phase<20?0:phase<40?front:1-front;
+ return {rain,snow,sun:1-rain-snow,wind:.55+rain+.25*Math.sin(t*1.7)}
+}
+function outdoors(c,bg,t,{rain,snow,wind}){
+ c.save();c.beginPath();
+ for(const [x,w] of panes)c.rect(x,0,w,39);
+ c.clip();
+ c.fillStyle=`rgba(44,73,101,${rain*.76})`;c.fillRect(0,0,officeWidth,40);
+ c.fillStyle=`rgba(153,191,214,${snow*.74})`;c.fillRect(0,0,officeWidth,40);
+ if(rain){
+  c.globalAlpha=rain;c.beginPath();
+  for(let j=0;j<150;j++){
+   const y=(j*37+t*(164+j%5*24))%64-12,x=126+j*277%1300-y*.36;
+   c.moveTo(x,y);c.lineTo(x-5,y+14)
+  }
+  c.lineWidth=2;c.strokeStyle='#d4efffc9';c.stroke()
+ }
+ if(snow){
+  c.globalAlpha=snow;c.fillStyle='#fff';c.beginPath();
+  for(let j=0;j<122;j++){
+   const x=124+j*277%1300+9*Math.sin(t*1.5+j),y=(j*37+t*(15+j%5*6))%52-6;
+   c.moveTo(x,y);c.arc(x,y,1.7+j%3,0,2*Math.PI)
+  }
+  c.fill()
+ }
+ c.restore();
+ // Move the illustrated crowns around the stems, leaving the pots anchored.
+ for(const [x,y,r] of foliage){
+  const sway=wind*(.062*Math.sin(t*2+x*.012)+.026*Math.sin(t*3.3+y));
+  c.save();c.translate(x,y+r*.72);c.rotate(sway);
+  c.beginPath();c.ellipse(0,-r*.72,r,r*.94,0,0,Math.PI*2);c.clip();
+  c.drawImage(bg,x-r,y-r,2*r,2*r,-r,-1.72*r,2*r,2*r);c.restore()
+ }
+}
+// The illustration already has window light. Add only a soft tint near the sill.
+function windowLight(c,color,strength){
+ c.save();c.globalAlpha=strength;
+ for(const x of [302,768,1234]){
+  const light=c.createRadialGradient(x,0,0,x,0,345);
+  light.addColorStop(0,color+'ff');light.addColorStop(.5,color+'42');light.addColorStop(1,color+'00');
+  c.fillStyle=light;c.fillRect(x-345,0,690,345)
+ }
+ c.restore()
+}
+function daylight(c,t,{sun,rain,snow},dark){
+ c.save();c.beginPath();c.rect(0,0,officeWidth,1024);c.clip();
+ const cloud=(1+Math.sin(t*.12))/2;
+ c.globalAlpha=1-dark;
+ c.fillStyle=`rgba(28,51,91,${.04+rain*.28+snow*.16+sun*.03*cloud})`;
+ c.fillRect(0,39,officeWidth,985);
+ c.globalCompositeOperation='screen';
+ if(sun)windowLight(c,'#ffeac3',(1-dark)*sun*(.11-.04*cloud));
+ c.globalAlpha=(1-dark)*(.28+rain*.39+snow*.26+sun*.06*cloud);
+ for(const [x,y] of lamps){
+  const glow=c.createRadialGradient(x,y,9,x,y,114);
+  glow.addColorStop(0,'#ffdf97');glow.addColorStop(.4,'#ffac4766');glow.addColorStop(1,'#ff9a3500');
+  c.fillStyle=glow;c.fillRect(x-114,y-114,228,228)
+ }
+ c.restore()
+}
+
 // Light from the windows fades across the floor. Keep the adjoining kitchen
 // and all interactive labels independent of the office light switch.
-function night(c,level,breakRoom){
+function night(c,level,breakRoom,weather){
  c.save();c.globalAlpha=level;
  c.beginPath();c.rect(0,0,officeWidth,1024);c.clip();
  c.globalCompositeOperation='multiply';
@@ -703,7 +870,7 @@ function night(c,level,breakRoom){
  shade.addColorStop(.47,'#283e70');shade.addColorStop(1,'#172443');
  c.fillStyle=shade;c.fillRect(0,0,officeWidth,1024);
  // The lamp bulbs are baked into the original illustration.
- for(const [x,y] of [[389,134],[946,139],[1384,133],[324,400],[1392,402],[330,690],[1379,690],[672,780],[1023,780]]){
+ for(const [x,y] of lamps){
   const bulb=c.createRadialGradient(x,y,10,x,y,49);
   bulb.addColorStop(0,'#393742');bulb.addColorStop(.53,'#797985');bulb.addColorStop(1,'#fff');
   c.fillStyle=bulb;c.fillRect(x-50,y-50,100,100)
@@ -712,12 +879,7 @@ function night(c,level,breakRoom){
  edge.addColorStop(0,'#fff');edge.addColorStop(1,'#63607c');
  c.fillStyle=edge;c.fillRect(0,0,officeWidth,1024);
  c.globalCompositeOperation='screen';
- const sky=c.createLinearGradient(0,32,0,660);
- sky.addColorStop(0,'#83bdff46');sky.addColorStop(.4,'#649dff1a');sky.addColorStop(1,'#649dff00');
- c.fillStyle=sky;
- for(const [x,w] of [[136,98],[245,112],[368,94],[519,71],[601,107],[721,94],[827,98],[937,78],[1071,91],[1175,116],[1303,105]]){
-  c.beginPath();c.moveTo(x,36);c.lineTo(x+w,36);c.lineTo(x+w-225,660);c.lineTo(x-225,660);c.fill()
- }
+ windowLight(c,'#a7c4ea',level*(.09-.05*weather.rain-.02*weather.snow));
  if(breakRoom){
   const spill=c.createRadialGradient(1536,618,15,1536,618,225);
   spill.addColorStop(0,'#ffb85eba');spill.addColorStop(1,'#ffb85e00');
@@ -727,9 +889,67 @@ function night(c,level,breakRoom){
  c.restore()
 }
 
+// A rounded circuit in the aisles, with a short stop on each side.
+function catPose(t){
+ const u=t%9,step=clamp(u/7);
+ const progress=Math.floor(t/9)+step-Math.sin(2*Math.PI*step)/(2*Math.PI);
+ const a=progress*Math.PI/2,s=Math.sin(a),k=Math.cos(a);
+ const stride=Math.sin(step*Math.PI)**2;
+ return {x:768+312*k*(1+.38*s*s),y:510+201*s*(1+.38*k*k),
+  angle:Math.atan2(201*k*(1.38-1.14*s*s),-312*s*(1.38-1.14*k*k)),
+  stride,step:progress*22*Math.PI}
+}
+function gingerCat(c,t){
+ const {x,y,angle,stride,step}=catPose(t);
+ const swing=Math.sin(step)*stride,look=(1-stride)*Math.sin(t*2.8);
+ c.save();c.translate(x,y);c.rotate(angle);
+ function oval(x,y,w,h,color){
+  c.beginPath();c.ellipse(x,y,w,h,0,0,2*Math.PI);c.fillStyle=color;c.fill()
+ }
+ oval(0,5,40,20,'#26150842');
+ const tail=14*Math.sin(t*3.4)+10*look;
+ function curl(width,color){
+  c.beginPath();c.moveTo(-19,0);c.bezierCurveTo(-44,0,-51,tail*1.6,-62,tail);
+  c.lineCap='round';c.lineWidth=width;c.strokeStyle=color;c.stroke()
+ }
+ curl(12,'#843515');curl(9,'#ec7823');orb(c,-62,tail,5,'#ffe5b3');
+ for(const side of [-1,1]){
+  for(const end of [-1,1]){
+   const foot=end*(18+side*9*swing);
+   oval(foot,side*14,9,5,'#ad491a');oval(foot+4,side*14,6,4,'#fff0cb')
+  }
+ }
+ c.rotate(swing*.065);
+ const fur=c.createLinearGradient(0,-18,0,18);
+ fur.addColorStop(0,'#ae4514');fur.addColorStop(.38,'#ffad46');fur.addColorStop(.72,'#ec741a');fur.addColorStop(1,'#9e3c0e');
+ oval(-3,0,31,18,fur);
+ for(const side of [-1,1]){
+  for(const x of [-19,-9,1]){
+   c.beginPath();c.moveTo(x-4,side*14);c.lineTo(x+2,side*4);c.lineTo(x+2,side*15);c.fillStyle='#a94115';c.fill()
+  }
+ }
+ oval(15,0,8,17,'#ffedcc');
+ c.translate(25+Math.abs(swing)*2,look*5);c.rotate(look*.68);
+ oval(2,0,18,18,fur);
+ for(const side of [-1,1]){
+  c.beginPath();c.moveTo(-3,side*7);c.lineTo(-18,side*19);c.lineTo(1,side*17);
+  c.closePath();c.strokeStyle='#a44612';c.lineWidth=3;c.stroke();c.fillStyle='#ffb568';c.fill();
+  oval(14,side*5,7,6,'#fff2d3');
+  orb(c,10,side*10,2.5,'#382417');
+  for(const dy of [0,6]){
+   c.beginPath();c.moveTo(16,side*6);c.lineTo(21-dy,side*23);c.lineWidth=1.4;c.strokeStyle='#fff4d9';c.stroke()
+  }
+ }
+ orb(c,21,0,2.8,'#653527');c.restore()
+}
+
 function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=false,counts=[],overlay={},time=0){
- c.save();c.drawImage(bg,0,0,1536,1024);
  const notes=overlay.notes||[],arrows=overlay.arrows||[];
+ const wing=overlay.wing||wingLayout(notes),west=overlay.west??wingWidth(wing);
+ c.save();c.translate(west,0);c.drawImage(bg,0,0,1536,1024);
+ if(west)workroom(c,bg,west,wing);
+ const sceneryTime=overlay.sceneryTime??time,sky=weather(sceneryTime);
+ outdoors(c,bg,sceneryTime,sky);
  const deskRole=(i,owner=main&&i===0)=>owner?'Product owner':overlay.deskLabels?.[i]?.toUpperCase()||tags[i];
  const away=overlay.away||[],actors=new Set(visible);
  const poses=people.map((_,i)=>{
@@ -737,14 +957,18 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
   const stay=group.length>1||group[0]?.waiting;
   return pose(i,which,stay?0:overlay.arrived?.[group[0]?.id]??progress)
  });
- const trips=away.map((a,j)=>({...a,p:leavePose(a.i,a.elapsed??Infinity,a.slot??j,a.returning,a.route)}));
- for(const a of overlay.departures||[])trips.push({...a,exiting:true,p:exitPose(a.route,a.elapsed)});
+ const trips=away.map((a,j)=>a.p?a:{...a,p:leavePose(a.i,a.elapsed??Infinity,a.slot??j,a.returning,a.route)});
+ for(const a of overlay.departures||[])trips.push({...a,exiting:true,p:a.p||exitPose(a.route,a.elapsed)});
  const fullWidth=roomWidth(trips);
  const mini=overlay.scale>0&&overlay.scale<.33;
  for(let offset=officeWidth;offset<fullWidth;offset+=kitchenWidth)kitchen(c,bg,time,offset,fullWidth);
  if(overlay.door>0)slidingDoors(c,bg,overlay.door);
  for(const {i,p,exiting} of trips)if(!actors.has(i)&&(!exiting||p.w<1)){poses[i]=p;actors.add(i)}
- const groups=poses.map((p,i)=>groupPositions(i,visible.has(i)?notes[i]||[]:[],p));
+ const groups=poses.map((p,i)=>(visible.has(i)?notes[i]||[]:[]).map((n,j)=>{
+  const desk=wing.get(n.id);
+  const base=desk?{...desk,w:1,u:0,s:0,angle:0,annex:true}:p;
+  return {...base,n,j,size:1,...overlay.walkers?.get(n.id)}
+ }));
  // A live meeting moves individuals, including two people with the same role.
  // Keep everyone else's desk position and number unchanged.
  const guests=[];
@@ -752,9 +976,17 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
   const p=groups[i].find(p=>p.n.id===id);
   if(!p)continue; // Still returning from the kitchen.
   const t=clamp(((overlay.arrived?.[id]??progress)-delay)/(1-delay));
-  Object.assign(p,pose(i,which,t,place,[p.x,p.y]),{guest:true});
+  if(p.walking)continue;
+  if(p.annex&&t<1&&!overlay.walkers){
+   const [x,y]=seats[place];
+   if(t>0)Object.assign(p,walkingPose(wingWalk(p,{x,y}),t));
+   continue
+  }
+  const origin=p.annex?people[i]:[p.x,p.y];
+  Object.assign(p,pose(i,which,t,place,origin),{guest:true});
   guests.push({i,p})
  }
+ castShadows(c,sceneryTime,sky,overlay.darkness||0,west,fullWidth,wing,groups,trips);
  const badges=[],placed=[],peers=new Map(),hits=[],routes=[];
  for(const i of actors){
   if(i<0)continue;
@@ -766,13 +998,14 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
   if(note)deskMotion(c,bg,photo,i,time,note.waiting?(overlay.rest?.[i]??1):0);
   c.restore()
  }
+ gingerCat(c,sceneryTime);
  for(const i of visible){
   const group=groups[i],v=group[0]||poses[i];
-  if(v.w>0){c.save();c.globalAlpha=v.w;upper(c,photo,i,v);c.restore()}
+  if(!group.length&&v.w>0)upper(c,photo,i,v,time);
   for(const p of group){
    if(p.n.id)peers.set(p.n.id,p);
-   if(p.j&&p.guest&&p.w>0)upper(c,photo,i,p);
-   else if(p.j)coworker(c,photo,i,p,time);
+   if(p.annex&&!p.guest&&!p.walking)coworker(c,photo,i,p,time);
+   else if(p.w>0){c.save();c.globalAlpha=p.w;upper(c,photo,i,p,time);c.restore()}
    const name=deskRole(i,p.n.owner||main&&i===0);
    p.hit={x:p.x,y:p.y,posture:{s:p.s,angle:p.angle,j:p.j},r:52*p.size,i,index:p.j,label:name+(group.length>1?' №'+(p.j+1):'')+(p.n.nickname?' · '+p.n.nickname:''),note:p.n};
    hits.push(p.hit)
@@ -789,34 +1022,36 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
   c.save();c.globalAlpha=v.w;
   if(v.phone>.8){
    phoneUser(c,photo,i,v,time);
-   if(v.s>.5)cup(c,v.x+(v.angle>0?52:-52),v.y+45)
-  }else upper(c,photo,i,v);
+  }else upper(c,photo,i,v,time);
   c.restore()
  }
- if(overlay.darkness>0)night(c,overlay.darkness,fullWidth>officeWidth);
+ if(overlay.darkness!==1)daylight(c,sceneryTime,sky,overlay.darkness||0);
+ if(overlay.darkness>0)night(c,overlay.darkness,fullWidth>officeWidth,sky);
  // Anchor edge desks first. The central desks have room to move their
  // captions inward when the QA and Reviewer goals both need several lines.
  const occupied=hits.map(({x,y,r})=>[x,y,Math.round(r*1.4),Math.round(r*1.4)]);
  const outerFirst=[...visible].sort((a,b)=>Math.abs(poses[b].x-768)-Math.abs(poses[a].x-768));
  for(const i of outerFirst){
-   const desk=groups[i].filter(p=>!p.guest);
-   if(!desk.length)continue;
-   const role=deskRole(i);
-   const box=mini?namePlate(c,i,poses[i],desk,groups[i].length,overlay.scale,time,role,occupied)
-     :groups[i].length>1?groupBalloon(c,i,poses[i],desk,compact,time,role,occupied,groups[i].length)
-     :balloon(c,i,poses[i],notes[i],compact,role,counts[i],time,occupied);
-   if(!mini)for(const [index,{hit}] of desk.entries()){
-    if(box.rows){
-     const {start,count,top,line}=box.rows,j=index-start;
-     if(j>=0&&j<count)hit.cap=[box[0],top+(j+.5)*line,box[2],line]
-    }else if(hit.index===(box.number??0))hit.cap=box
+   for(const p of groups[i]){
+    if(p.guest)continue;
+    const role=deskRole(i,p.n.owner||main&&i===0),total=groups[i].length;
+    let box;
+    if(p.walking){
+     const x=Math.max(-west+112,Math.min(fullWidth-112,p.x)),y=Math.max(30,p.y-79);
+     const h=mini?58:40;
+     rect(c,x-108,y-h/2,216,h,12,graphite,'#fffefa');
+     setFont(c,mini?40:24);c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';
+     c.fillText(p.n.nickname||role,x,y,194);box=[x,y,216,h]
+    }else box=mini?namePlate(c,i,p,total,overlay.scale,role,occupied)
+     :balloon(c,i,p,[p.n],compact,role,total>1?total:counts[i],time,occupied,total>1?p.j+1:0);
+    p.hit.cap=box;
+    badges[i]??=box;placed.push(box);occupied.push(box)
    }
-   badges[i]=box;placed.push(box);occupied.push(box)
  }
  for(const {i,p} of guests){
    const total=groups[i].length;
    const role=deskRole(i,!!p.n.owner);
-   const box=mini?namePlate(c,i,p,[p],total,overlay.scale,time,role,occupied)
+    const box=mini?namePlate(c,i,p,total,overlay.scale,role,occupied)
      :balloon(c,i,p,[p.n],compact,role,total,time,occupied,total>1?p.j+1:0);
    p.hit.cap=box;
    badges[i]??=box;placed.push(box);occupied.push(box)
@@ -827,15 +1062,15 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
    const obstacles=placed.concat(groups.flat().filter(p=>p!==from&&p!==to).map(p=>[p.x,p.y,95,95]));
    c.save();
    for(const [x,y,w,h] of placed){
-    c.beginPath();c.rect(0,0,fullWidth,1024);c.roundRect(x-w/2-2,y-h/2-2,w+4,h+4,16);c.clip('evenodd')
+    c.beginPath();c.rect(-west,0,west+fullWidth,1024);c.roundRect(x-w/2-2,y-h/2-2,w+4,h+4,16);c.clip('evenodd')
    }
    // Short paths across a crowded desk must not obscure another face or number.
    for(const p of groups.flat()){
     if(p===from||p===to)continue;
-    c.beginPath();c.rect(0,0,fullWidth,1024);c.moveTo(p.x+43*p.size,p.y);
+    c.beginPath();c.rect(-west,0,west+fullWidth,1024);c.moveTo(p.x+43*p.size,p.y);
     c.arc(p.x,p.y,43*p.size,0,Math.PI*2);c.clip('evenodd')
    }
-   const points=transfer(c,from,to,edge,time,compact,obstacles);
+   const points=transfer(c,from,to,edge,time,compact,obstacles,west,fullWidth);
    if(points)routes.push({edge,points});
    c.restore()
  }
@@ -843,7 +1078,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
    if(exiting&&v.y>=1024)continue;
    const label=deskRole(i,!!owner)+(rest.nickname?' · '+rest.nickname:'');
    const badge=rest.nickname||label;
-   const x=Math.min(fullWidth-101,Math.max(100,v.x)),y=v.phone>.8?v.y+52:Math.max(28,v.y-75);
+   const x=Math.min(fullWidth-101,Math.max(100-west,v.x)),y=v.phone>.8?v.y+52:Math.max(28,v.y-75);
    c.save();if(exiting)c.globalAlpha=clamp((1000-v.y)/52);
    const size=mini?48:compact?29:22,h=size+12;
    setFont(c,size);const width=Math.min(193,c.measureText(badge).width+44);
@@ -858,5 +1093,5 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
    c.save();if(!visible.has(i))c.globalAlpha=.86-.08*(overlay.darkness||0);
    badges[i]=badge(c,i,poses[i],compact,badges.filter(Boolean),deskRole(i),counts[i]);c.restore()
  }
- c.restore();badges.hits=hits;badges.routes=routes;return badges
+ c.restore();badges.west=west;badges.hits=hits;badges.routes=routes;return badges
 }

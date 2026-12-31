@@ -893,8 +893,39 @@ async function manage(){
 $('manage').onclick=act(manage);
 const bg=new Image(),photo=new Image(),canvas=$('room'),ctx=canvas.getContext('2d');
 let frame,redrawZoom,marks=[],lastScene='',mainOnMap=false,darkness=0;
+let sceneryPausedAt=null,sceneryDelay=0;
 let motionKey='',journeys=new Map(),resting=new Map(),meetingKey='',meetingStart=0,guests=null;
 const departures=new Map();
+let wing=new Map(),deskWalks=new Map();
+function planDesks(notes,start,still){
+ const next=wingLayout(notes,wing),walks=new Map();
+ if(!still)notes.forEach((group,i)=>group.forEach((n,j)=>{
+  const desk=next.get(n.id),old=deskWalks.get(n.id);
+  const journey=journeys.get(n.id);
+  if(!desk&&!wing.has(n.id)&&!old&&!journey)return;
+  const guest=guests?.find(g=>g.id===n.id&&g.i===i);
+  const [x,y]=guest?seats[guest.place]:people[i];
+  const target=guest||!desk?{x,y}:desk;
+  if(old&&old.x===target.x&&old.y===target.y){
+   if(start<old.until)walks.set(n.id,old);
+   return
+  }
+  const hit=marks.hits?.find(h=>h.note.id===n.id&&h.i===i);
+  let origin=hit||{x:people[i][0],y:people[i][1]};
+  let since=start+(!hit?Math.min(j,6)*150:0);
+  if(journey){
+   const remaining=travelTime(journey,start);
+   if(remaining>=journey.route.duration)return; // planJourneys reroutes from the kitchen.
+   const [x,y]=journey.route.path[0];
+   origin={x,y};since=start+remaining*1000
+  }
+  if(origin.x===target.x&&origin.y===target.y)return;
+  if(origin.x>=0&&target.x>=0&&!old)return;
+  const route=wingWalk(origin,target);
+  walks.set(n.id,{x:target.x,y:target.y,route,since,until:since+350+route.total*1.55})
+ }));
+ wing=next;deskWalks=walks
+}
 function planDepartures(overlay,start,reduced){
  const here=new Set([...overlay.notes.flat(),...(overlay.away||[])].map(n=>n.id));
  for(const [id,a] of departures){
@@ -935,8 +966,8 @@ function planJourneys(away,notes,start,still){
   const old=journeys.get(n.id);
   if(!old||old.i!==i)return;
   let elapsed=travelTime(old,start),route=old.route;
-  if(!old.returning&&elapsed>=route.duration){
-   const desk=groupPositions(i,group,pose(i,'alone',0))[index];
+  const desk=wing.get(n.id)||pose(i,'alone',0);
+  if(elapsed>=route.duration&&(route.path[0][0]!==desk.x||route.path[0][1]!==desk.y)){
    route=kitchenRoute(i,old.slot,desk);
    elapsed+=route.duration-old.route.duration
   }
@@ -966,7 +997,7 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
  const start=performance.now(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const instance=[projectId,demo,rev,detailEpoch,$('session').value,$('channel').value].join('/');
  if(instance!==motionKey){
-  journeys.clear();departures.clear();resting.clear();
+  journeys.clear();departures.clear();resting.clear();wing.clear();deskWalks.clear();
   if(!overlay.returnToOverview)marks=[];
   motionKey=instance;meetingKey='';guests=null
  }
@@ -974,6 +1005,11 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
  const movement=[which,stamp].join('/');
  if(movement!==meetingKey){meetingStart=start;meetingKey=movement}
  const still=reduced||demo&&!playing,duration=which==='alone'||still?0:1750;
+ if(still)sceneryPausedAt??=start;
+ else if(sceneryPausedAt!==null){
+  sceneryDelay+=start-sceneryPausedAt;
+  sceneryPausedAt=null
+ }
  planDepartures(overlay,start,reduced);
  const exiting=[...departures.values()];
  const first=Math.min(...exiting.map(a=>a.until)),last=Math.max(...exiting.map(a=>a.until));
@@ -982,15 +1018,17 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
  const fade=from===to||still&&!exiting.length?0:to?950:400;
  const fadeStart=to?Math.max(start,close):start;
  const away=overlay.away||[];
+ planDesks(overlay.notes,start,still);
  planJourneys(away,overlay.notes,start,still);
  resting=new Map(overlay.notes.flatMap((list,i)=>list.some(n=>n.waiting)?[[i,resting.get(i)??start]]:[]));
- const loop=!still&&(visible.size||away.length||overlay.arrows.length);
+ const busy=visible.size||away.length||overlay.arrows.length;
  let previous=-Infinity,displayWidth;
  function draw(t){
   const x=duration?clamp((t-meetingStart)/duration):1;
   const progress=fade?clamp((t-fadeStart)/fade):1;
   const leaving=t<close;
-  if(x<1||t-previous>40||!loop&&!leaving&&progress===1){
+  // Keep the cat and weather moving at a lower frame rate in an empty office.
+  if(x<1||t-previous>(busy||leaving||progress<1?40:90)||still){
    darkness=from+(to-from)*ease(progress);
    previous=t;
    const rest=Object.fromEntries([...resting].map(([i,since])=>[i,still?1:ease(clamp((t-since)/740))]));
@@ -1006,11 +1044,20 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
      }
      returning.add(a.id)
     }
-    trips.push({...a,elapsed})
+    trips.push({...a,elapsed,p:leavePose(a.i,elapsed,a.slot,a.returning,a.route)})
    }
-   const outgoing=exiting.filter(a=>t<a.until).map(a=>({...a,elapsed:Math.max(0,(t-a.since)/1000)}));
+   const outgoing=exiting.filter(a=>t<a.until).map(a=>{
+    const elapsed=Math.max(0,(t-a.since)/1000);
+    return {...a,elapsed,p:exitPose(a.route,elapsed)}
+   });
    const door=leaving?ease(clamp(Math.min((t-first+710)/360,(close-t)/350))):0;
-   const width=roomWidth(trips.concat(outgoing));
+   const walkers=new Map();
+   for(const [id,walk] of deskWalks){
+    if(t<walk.until&&!returning.has(id))walkers.set(id,walkingPose(walk.route,clamp((t-walk.since)/(walk.until-walk.since))))
+   }
+   const traveling=trips.concat(outgoing);
+   const west=wingWidth(wing,[...walkers.values(),...traveling.map(a=>a.p)]);
+   const width=west+roomWidth(traveling);
    if(canvas.width!==width){
     canvas.width=width;displayWidth=0;
     canvas.style.minWidth=width>officeWidth+2*kitchenWidth?Math.round(width*.34)+'px':''
@@ -1024,10 +1071,11 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
    // Measure once per scene or backing-size change, never on every animation frame.
    displayWidth ||= expanded?Math.min(canvas.clientWidth,canvas.clientHeight*width/canvas.height):canvas.clientWidth;
    const scale=displayWidth/width;
-   marks=paint(ctx,bg,photo,desks,which,x,scale<.44,main,counts,{...overlay,scale,guests,notes,away:trips,rest,darkness,arrived,departures:outgoing,door},still?0:t/1000);
+   const sceneryTime=Math.max(0,(sceneryPausedAt??t)-sceneryDelay)/1000;
+   marks=paint(ctx,bg,photo,desks,which,x,scale<.44,main,counts,{...overlay,west,wing,walkers,scale,guests,notes,away:trips,rest,darkness,arrived,departures:outgoing,door,sceneryTime},still?0:t/1000);
    if(!leaving)departures.clear()
   }
-  if(x<1||progress<1||loop||leaving)frame=requestAnimationFrame(draw)
+  if(!still||x<1||progress<1||leaving)frame=requestAnimationFrame(draw)
  }
  // Rescale the existing scene without refreshing chats or restarting trips.
  redrawZoom=()=>{
@@ -1221,7 +1269,7 @@ function openAgent({label,i,note,index=0}){
 }
 function canvasHit(e){
  const b=canvas.getBoundingClientRect();
- return [(e.clientX-b.left)*canvas.width/b.width,(e.clientY-b.top)*1024/b.height]
+ return [(e.clientX-b.left)*canvas.width/b.width-(marks.west||0),(e.clientY-b.top)*1024/b.height]
 }
 canvas.onpointermove=e=>{const [x,y]=canvasHit(e);canvas.style.cursor=agentAt(x,y)||arrowAt(x,y)?'pointer':''};
 canvas.onclick=e=>{

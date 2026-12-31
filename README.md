@@ -31,6 +31,7 @@ Only share the source. Keep setup URLs, keys, settings, databases and logs priva
 - Below the map, **Working** means Codex confirms an active turn. **Recent signal** is evidence from a log. The office lists waits, session errors and unknown states separately. Select a highlighted name to inspect history and available work time. In **Team**, names open individual histories and roles filter the log. **Clear filters** returns to the project overview.
 - Automatic discovery and live chat use local Codex sessions. Use a project with actual subagents to see messages. Supported roles are listed in [ADAPTERS.md](ADAPTERS.md). Cursor and OpenCode adapters are design notes only. Manual reports are available for other workflows.
 - Chat opens above the activity log on desktop and below the map on mobile. Open **Simulation**, pause it, advance to step 5 of 13, and select **Chat · Eli ↔ Nora**. Ten agents are working and one is on break. Team members stay in the kitchen between assignments and walk back to their desks when work resumes.
+- When several agents share a role, each gets a desk in a temporary room on the left. The last agent in a role returns to the main office. The room closes when no group needs it.
 - Click an arrow or a recent conversation under the map. **RU ⇄ EN** switches agent names, statuses and chat labels. The same switch changes the full dashboard and account screens. Messages start in the language their authors used. Translation is optional and local.
 - The chat reads available messages and assignments from the two participants’ logs. It is read-only. The remote dashboard never receives transcripts. A handoff or a returned result may have no chat message.
 - When Codex logs only an encrypted message, the chat labels it and shows nearby public comments from the two participants in the same task. Comments have their own timestamps and count. They do not reveal the encrypted text.
@@ -103,7 +104,11 @@ Windows — запустите `start.bat`, macOS — `start.command`, Linux —
 
 «Сборщик на связи» подтверждает доставку данных в офис. В разделе «Подключение» на Mac проверьте путь к исходникам и число журналов за 24 часа. Если выбрана папка самого AgentOffice, выберите каталог нужного проекта и нажмите «Сменить папку». История останется. Привязка заменяется, прежний ключ перестаёт действовать, неотправленная очередь старой папки очищается. Полный путь и диагностика доступны только владельцу локального офиса.
 
-В названии проекта и каталога могут отличаться регистр, пробелы, точки, дефисы и подчёркивания. Например, для Demo Shop предлагается DemoShop. Совпадение имени используется только для подсказки, передачу разрешает выбор конкретной папки. При нескольких агентах одной роли на карте видны отдельные персонажи у общего компьютера. Офис выбирает вымышленное имя по ключу агента или основного сеанса. Имя сохраняется после обновления страницы и при смене фильтров. У тёзок в проекте появляются разные инициалы. Это подписи в интерфейсе, настройки Codex не меняются. В карточке ниже указан номер задачи или сеанса.
+В названии проекта и каталога могут отличаться регистр, пробелы, точки, дефисы и подчёркивания. Например, для Demo Shop предлагается DemoShop. Совпадение имени используется только для подсказки, передачу разрешает выбор конкретной папки.
+
+Если у нескольких агентов одна роль, каждый получает отдельный стол во временном кабинете слева. Когда в роли остаётся один агент, он возвращается в основной зал. Кабинет исчезает, когда в нём больше нет групп.
+
+Офис выбирает вымышленное имя по ключу агента или основного сеанса. Имя сохраняется после обновления страницы и при смене фильтров. У тёзок в проекте появляются разные инициалы. Это подписи в интерфейсе, настройки Codex не меняются. В карточке ниже указан номер задачи или сеанса.
 
 ## Просмотр с iPhone без публичного сайта
 

@@ -25,12 +25,12 @@ function frame(t,small=false){
  assert.equal(marks.length,8);
  assert.equal(calls.filter(v=>v[0]==='save').length,calls.filter(v=>v[0]==='restore').length);
  const labels=calls.filter(v=>v[0]==='fillText').map(v=>v[1]);
- for(const s of ['Product owner','Zzzz…','Ждёт Developer','DEVELOPER ×4','Поиск D4'])assert.ok(labels.includes(s),s);
+ for(const s of ['Product owner','Zzzz…','Ждёт Developer','DEVELOPER №4 / 4','Поиск D4'])assert.ok(labels.includes(s),s);
  const hits=marks.hits.filter(h=>h.label.includes('DEVELOPER'));
  assert.equal(hits.length,4);
  for(const a of hits)for(const b of hits)if(a!==b)assert.ok(Math.hypot(a.x-b.x,a.y-b.y)>60);
- assert.equal(hits[0].x,280);
- assert.equal(hits[0].y,198);
+ assert.equal(marks.west,480);
+ assert.ok(hits.every(h=>h.x<0&&h.x>-marks.west));
  return calls.filter(v=>v[0]==='translate')
 }
 assert.notDeepEqual(frame(0),frame(1));
@@ -121,7 +121,10 @@ for(const compact of [false,true]){
  assert.ok(labels.includes('Product owner · Адам'));
  assert.ok(labels.includes('Кира'));
  for(const {note,label} of hits)if(note.nickname)assert.ok(label.endsWith(' · '+note.nickname));
- for(const note of notes[4])assert.ok(labels.includes(note.nickname+' · '+note.text));
+ for(const note of notes[4]){
+  assert.ok(labels.some(s=>s.endsWith(' · '+note.nickname)));
+  assert.ok(labels.includes(note.text))
+ }
 }
 console.log('Named map labels, grouped agents and kitchen click targets passed');
 for(const scale of [.25,.7]){
@@ -130,7 +133,7 @@ for(const scale of [.25,.7]){
  const scene=env.paint(c,{}, {},visible,'alone',1,scale<.44,true,[],{notes,scale,deskLabels},0);
  const captions=calls.filter(([op])=>op==='fillText').map(v=>v[1]);
  assert.ok(captions.includes('EDITOR'));
- assert.ok(captions.includes(scale<.33?'WEB TEAM':'WEB TEAM ×4'));
+ assert.ok(captions.some(s=>s.startsWith(scale<.33?'WEB TEAM':'WEB TEAM №1 / 4')));
  assert.ok(captions.some(s=>s.startsWith('ОЧЕНЬ')&&s.endsWith('…')));
  assert.equal(scene.hits.filter(h=>h.label.startsWith('WEB TEAM №')).length,4);
  assert.ok(scene.hits.some(h=>h.label.startsWith('Product owner')));
@@ -157,7 +160,7 @@ for(const id of ['owner','D2','D4']){
  assert.equal(hit.index,origin.index)
 }
 assert.notEqual(byId(during,'D2').cap[1],byId(during,'D4').cap[1]);
-console.log('Shared-desk participants, distinct central chairs, captions and transfers passed');
+console.log('West office participants, distinct central chairs, captions and transfers passed');
 for(const hit of [...during.hits,...kitchen.hits,...historyMarks.hits]){
  const route=env.exitRoute(hit);
  const start=env.exitPose(route,0);
@@ -206,7 +209,7 @@ for(const scale of [.15,.3,.55]){
  for(const person of devs){
   assert.ok(captions.some(s=>s.includes(person.note.nickname)));
   const [x,y,w,h]=person.cap;
-  assert.ok(x-w/2>=0&&y-h/2>=0);
+  assert.ok(x-w/2>=-scene.west&&x+w/2<=0&&y-h/2>=0);
   assert.ok(y+h/2<person.y);
   for(const other of devs){
    if(person===other)continue;
@@ -215,10 +218,9 @@ for(const scale of [.15,.3,.55]){
   }
  }
 }
-console.log('Narrow and expanded room labels, shared desk targets and transfer routes passed');
+console.log('Narrow and expanded room labels, individual desk targets and transfer routes passed');
 
-// Reviewer and QA share a narrow corner. Neither desk's captions may mask
-// an adjacent name or receive clicks intended for that person's face.
+// Multiple roles can use the west office at once without sharing click targets.
 for(const scale of [.19,.24,.34,.55]){
  const context=scale<.33?Object.create(c,{measureText:{value:s=>({width:s.length*26})}}):c;
  for(const count of [2,3,4]){
@@ -229,9 +231,11 @@ for(const scale of [.19,.24,.34,.55]){
   }
   for(const meeting of [false,true]){
    const guests=meeting?env.meetingSeats([5,6].map(i=>({i,id:i+'-0'}))):[];
-   const {hits}=env.paint(context,{}, {},new Set([5,6]),meeting?'explicit':'alone',1,
+   const {hits,west}=env.paint(context,{}, {},new Set([5,6]),meeting?'explicit':'alone',1,
     scale<.44,false,[],{notes:adjacent,scale,guests},0);
    assert.equal(hits.length,count*2);
+   assert.equal(west,480*Math.ceil(count*2/4));
+   assert.equal(hits.filter(h=>h.x<0).length,count*2-guests.length);
    for(const hit of hits){
     const [x,y,w,h]=hit.cap;
     for(const other of hits){
@@ -244,4 +248,36 @@ for(const scale of [.19,.24,.34,.55]){
   }
  }
 }
-console.log('Adjacent shared desks and meeting labels keep distinct name and face targets');
+console.log('Multiple roles and meeting labels keep distinct name and face targets');
+
+// Gestures, coffee breaks and the paper plane are visual only.
+function motionFrame(t){
+ calls.length=0;
+ const {hits,routes}=env.paint(c,{}, {},visible,'explicit',1,false,true,[],{notes,guests,away,arrows},t);
+ return {hits,routes,drawing:calls.slice()}
+}
+const paused=motionFrame(0),animated=motionFrame(1.25);
+assert.deepEqual(animated.hits,paused.hits);
+assert.deepEqual(animated.routes,paused.routes);
+assert.notDeepEqual(animated.drawing,paused.drawing);
+assert.deepEqual(motionFrame(0),paused);
+console.log('Motion preserves click targets, routes and the paused frame');
+
+assert.equal(env.weather(0).sun,1);
+assert.equal(env.weather(24).rain,1);
+assert.equal(env.weather(48).snow,1);
+assert.equal(env.weather(60).sun,1);
+for(const t of [18,38,58]){
+ const {sun,rain,snow}=env.weather(t);
+ assert.equal(sun+rain+snow,1);
+ assert.equal(Math.max(sun,rain,snow),.5);
+ const scene=env.paint(c,{}, {},new Set(),'alone',1,false,false,[],{sceneryTime:t},0);
+ assert.equal(scene.hits.length,0);
+ assert.equal(scene.routes.length,0)
+}
+for(let i=0;i<=360;i++){
+ const {x,y}=env.catPose(i/10);
+ assert.ok(x>440&&x<1100&&y>300&&y<730);
+ assert.ok(Math.hypot(x-768,y-510)>190)
+}
+console.log('Weather transitions and cat circuit leave the empty office interactive state unchanged');
