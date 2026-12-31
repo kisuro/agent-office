@@ -44,6 +44,14 @@ The office follows a new chat and clears the filters. Choose **All chats** next 
 - Click an arrow or a pair below the map to open **Chat** above the desktop log or below the mobile map. A handoff may have no text. For encrypted Codex messages, nearby public comments appear separately with their own timestamps. Translation is optional and local.
 - Use the sun or moon to switch themes. **Expand** fills the screen or browser window with the map. Select **Exit** or press `Esc` to return.
 
+### Agent Replay
+
+Choose **Agent Replay** next to Simulation and select a date in your browser’s time zone. Replay opens paused at the first saved event. Select an event or drag the slider to pause and jump to it. Play at ×1, ×5 or ×20. Turn off **Skip gaps longer than 60 seconds** to watch the full intervals. **Back to live** reloads the project.
+
+Replay covers all chats, including finished ones, regardless of live filters. It uses only saved hook, CLI and role report events, not session snapshots, messages or operation details. The server keeps seven days, so the oldest date and today can be incomplete. Reload the date to include late arrivals.
+
+The summary counts the whole selection, not just events played so far. Failures are `fail` reports and CLI `error` or `turn.failed` events. Transfers are `handoff` and `fix` reports between different roles. Ticket counts include only direct `fix` reports from Reviewer to Developer, not QA returns or proof that work resumed.
+
 Only the owner connected directly to the local desktop office can read agent conversations and operation details. HTTPS access, including Tailscale, also excludes OpenCode V2 discovery. Keep setup links, keys, databases and logs private. See [ADAPTERS.md](ADAPTERS.md) for source limits.
 
 Updates are optional. In a trusted GitHub clone on `main`, stop the office and append `--auto-update` to the launch command. The clone remembers the setting. Use `--no-auto-update` to turn it off. Updates run new code and dependencies under your account.
@@ -106,6 +114,14 @@ Updates are optional. In a trusted GitHub clone on `main`, stop the office and a
 После завершения задачи команда выходит через дверь внизу карты. Если сборщик на связи и активных задач нет, свет гаснет. На освещение влияет выбранный чат. Фильтры роли и источника его не меняют. При включённом в системе уменьшении движения карта сразу показывает конечное состояние.
 
 В симуляции на шаге 4 работают четыре разработчика. На шаге 5 десять агентов за столами, один на кухне. На шагах 6 и 10 видно ожидание.
+
+## Повтор событий
+
+Рядом с «Симуляцией» выберите «Повтор событий», затем дату по местному времени браузера. Повтор откроется на паузе у первого события. Выберите запись в списке или передвиньте ползунок, чтобы остановиться на нужном событии. Доступны скорости ×1, ×5 и ×20. Чтобы увидеть интервалы целиком, снимите флажок «Пропускать паузы дольше 60 секунд». Кнопка «К текущим событиям» заново загрузит проект.
+
+В повтор попадают все чаты, в том числе завершённые, независимо от фильтров. На карте видны только сохранённые события хуков, CLI и отчётов. Снимки сеансов, переписка и подробности операций недоступны. Сервер хранит события семь суток, поэтому первый и текущий дни могут быть неполными. Чтобы увидеть записи, пришедшие с задержкой, заново выберите дату.
+
+Итоги относятся ко всей выборке за дату, а не только к просмотренным событиям. Ошибками считаются отчёты `fail` и события CLI `error` и `turn.failed`. Передачи — это отчёты `handoff` и `fix` между разными ролями. По каждой задаче отдельно подсчитаны только прямые возвраты `fix` от Reviewer к Developer. Возвраты от QA сюда не входят. Отчёт не подтверждает, что разработчик возобновил работу.
 
 ## История операций агента
 
@@ -217,7 +233,7 @@ The local office reads desk labels from a table in the project's root `AGENTS.md
 
 В `~/.local/share/agent-office-bridge` находятся привязки с путями и ключами, резервные копии настроек Codex и очередь. База сервера по умолчанию находится в `~/.local/share/agent-office-server`. Путь можно задать через `OFFICE_DATA`. Приложение не шифрует файлы на диске. Ограничьте доступ к ним и к резервным копиям.
 
-Сервер хранит события семь дней и удаляет старые записи при очистке базы. Клиент чистит очередь при добавлении событий. В выборку попадает до 1000 событий, в журнал после фильтрации до 100. Браузер опрашивает сервер каждые 2,3 секунды, сборщик проверяет очередь каждые 1,5 секунды при нормальной связи. Недоступность одного адреса может задержать другие отправки. Любой клиент с действующим ключом может заявить событие своего проекта.
+Сервер хранит события семь дней и удаляет старые записи при очистке базы. Клиент чистит очередь при добавлении событий. В текущую выборку попадает до 1000 событий, в журнал после фильтрации до 100. Повтор загружает записи за дату порциями до 1000 событий. В обычном режиме браузер опрашивает сервер каждые 2,3 секунды, сборщик проверяет очередь каждые 1,5 секунды при нормальной связи. Недоступность одного адреса может задержать другие отправки. Любой клиент с действующим ключом может заявить событие своего проекта.
 
 - Чтобы остановить приём для проекта, откройте «Подключение» → «Отозвать ключ». История сохранится. Удаление проекта сотрёт его серверный журнал. Файлы проекта останутся на месте.
 - Чтобы удалить одну локальную привязку и её очередь, выполните `python3 bridge.py forget Catalog`. При совпадении имён укажите ID из `python3 bridge.py list`. Вывод списка содержит локальные пути и адреса серверов.

@@ -39,17 +39,35 @@
 <button id="exitZoom" type="button" data-ru="Выйти ↙">Exit ↙</button></div>
 <div id="overview" hidden></div>
 <div id="languageInfo" hidden></div>
-<div class="row foot"><span id="summary"></span><button id="demo">Simulation</button></div>
+<div class="row foot" id="liveFoot"><span id="summary"></span><div class="buttons"><button id="replayOpen" data-ru="Повтор событий" hidden>Agent Replay</button><button id="demo">Simulation</button></div></div>
+<section id="replayConsole" hidden>
+<div class="row"><label><span data-ru="Дата по местному времени">Date (local time)</span> <select id="replayDate"></select></label>
+<button id="replayExit" data-ru="К текущим событиям">Back to live</button></div>
+<p data-ru="В повторе видны только сохранённые события этого проекта.">Replay shows only saved events for this project.</p>
+<p id="replayPartial" hidden data-ru="Часть событий за этот день могла не сохраниться.">Some events for this day may be missing.</p>
+<div id="replayStatus" role="status"></div><button id="replayRetry" data-ru="Повторить загрузку" hidden>Retry</button>
+<div id="replayControls" hidden>
+<div class="row"><b id="replayLabel"></b><time id="replayTime"></time></div>
+<input id="replayRange" type="range" min="0" step="1" aria-label="Event" data-en-aria-label="Event" data-ru-aria-label="Событие">
+<div class="row"><div class="buttons"><button id="replayPrev" data-ru="Назад">Previous</button><button id="replayPlay"></button><button id="replayNext" data-ru="Далее">Next</button></div>
+<label><span data-ru="Скорость">Speed</span> <select id="replaySpeed"><option value="1">×1</option><option value="5">×5</option><option value="20">×20</option></select></label></div>
+<label><input type="checkbox" id="replaySkip" checked><span data-ru="Пропускать паузы дольше 60 секунд">Skip gaps longer than 60 seconds</span></label>
+<div id="replaySkipped" role="status"></div>
+</div></section>
 <div id="pairs" hidden></div><div id="playback" hidden><div class="row"><button id="prev" aria-label="Previous" data-ru-aria-label="Назад" data-en-aria-label="Previous">←</button><button id="play">Pause</button><button id="next" aria-label="Next" data-ru-aria-label="Далее" data-en-aria-label="Next">→</button><span id="stage"></span></div></div>
 </section>
 <section class="panel team"><div class="row"><h2><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a7 5 0 0 1 14 0v1M16 5a3 3 0 0 1 0 6m2 3q4 1 4 5v1"/></svg><span data-ru="Команда">Team</span></h2><span id="active"></span></div><p id="teamHint" class="hint" data-ru="Имя открывает историю агента. Роль фильтрует журнал событий.">Select a name for history or a role to filter the log.</p><div id="roster"></div></section>
 </div>
 <div class="rail">
+<aside class="panel" id="replayRail" hidden>
+<h2 data-ru="Итоги за дату">Summary for date</h2><div id="replayTotals"></div>
+<h2 data-ru="События по порядку">Events in order</h2><div id="replayEvents"></div>
+</aside>
 <section class="panel" id="chatPanel" aria-labelledby="chatHeading" hidden>
 <div class="row"><h2 id="chatHeading"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path d="M7 18l-4 3V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7ZM8 9h8m-8 4h5"/></svg><span data-ru="Чат агентов">Agent chat</span></h2><button id="closeChat" aria-label="Close chat" data-en-aria-label="Close chat" data-ru-aria-label="Закрыть чат">✕</button></div>
 <div id="chatTitle"></div><div id="chatBody"></div>
 </section>
-<aside class="panel">
+<aside class="panel" id="liveRail">
 <div class="row"><h2><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path d="M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1"/></svg><span data-ru="Журнал">Activity log</span></h2><span id="clock"></span></div>
 <div id="filters"><select id="channel" aria-label="Source" data-ru-aria-label="Источник" data-en-aria-label="Source"><option value="" data-ru="Все источники">All sources</option><option value="sessions" data-ru="Сеансы">Sessions</option><option value="mac" data-ru="Codex · хуки">Codex · hooks</option><option value="stream">CLI · JSONL</option><option value="report" data-ru="Отчёты ролей">Role reports</option></select>
 </div>

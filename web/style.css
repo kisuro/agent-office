@@ -113,6 +113,31 @@ body.expanded{overflow:hidden;visibility:hidden}
 .expanded #map #exitZoom:hover{background:#393a40}
 #summary{overflow-wrap:anywhere;color:#e6e6ea}
 .foot button{flex:none}
+.foot,.foot .buttons,#replayConsole .row,#replayConsole .buttons{flex-wrap:wrap}
+.foot .buttons{margin-left:auto}
+#summary{flex:1 1 180px}
+.replaying .team,.replaying .workTime{display:none}
+.replaying canvas{pointer-events:none}
+#replayConsole{padding:12px var(--inset);font-size:14px;color-scheme:dark;accent-color:var(--brass);overflow-wrap:anywhere}
+#replayConsole label{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:44px;margin:0}
+#replayConsole select{flex:none;background:var(--console);border-color:var(--edge);font-size:16px}
+#replayConsole :is(button,input,select),#replayOpen,.foot button{min-height:44px}
+#replayConsole button{white-space:normal}
+#replayConsole p{margin-top:6px;color:#c6c7ce}
+#replayConsole #replayPartial,#replayStatus,#replaySkipped,#replayTime,.replaying #signal{color:var(--brass)}
+#replayConsole .danger{color:#ffb5a7}
+#replaySkip{width:21px;margin:0;flex:none}
+#replaySkip+span{flex:1}
+#replayControls,#replayStatus:not(:empty){margin-top:10px}
+#replayRange{padding:0;margin:0;cursor:pointer}
+#replayTime{flex:none}
+#replayTime,#replayTotals{font-variant-numeric:tabular-nums}
+#replayTotals{margin:12px 0 20px;overflow-wrap:anywhere}
+#replayTotals .row{padding-block:5px;border-bottom:1px solid var(--line)}
+#replayEvents{position:relative;overflow:auto;max-height:52vh;margin-top:12px}
+#replayEvents button{display:flex;align-items:baseline;gap:10px;width:100%;min-height:44px;text-align:left;font-weight:500;padding:10px 8px;border-color:transparent;overflow-wrap:anywhere}
+#replayEvents time{flex:none;font-size:13px}
+#replayEvents [aria-current=step]{background:var(--selected);box-shadow:inset 3px 0 var(--brass);font-weight:700}
 #pairs{display:flex;gap:6px;padding:0 var(--inset) 12px}
 #pairs button{flex:none;text-align:left;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 #pairs button span{display:block;font-weight:400;font-variant-numeric:tabular-nums;margin-top:3px}
