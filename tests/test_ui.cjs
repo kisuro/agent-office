@@ -304,3 +304,19 @@ assert.equal(tip({...qaLive,action:'work'}).text,'Недавний сигнал'
 assert.equal(reduce([qa]).overlay.notes[6][0].text,'Старт по хуку');
 assert.equal(view([{...qaLive,ticket:note.ticket}],[{...waitReport,role:6}]).overlay.notes[6][0].waiting,false);
 console.log('Evidence boundaries, hook fallback, wait clocks and role-only reports passed');
+
+const hookView=item=>{
+ const evidence=new Map([['S:Q',item]]);
+ const state=env.derive([qa],102,true,[],[],null,evidence);
+ const [person]=env.workTimes(state,[qa],102,true,evidence);
+ return {person,state}
+};
+for(const status of ['approval','input','systemError','idle','uncertain']){
+ const {person,state}=hookView({...runtime,status,action:'unknown',workSeconds:52});
+ assert.equal(person.seconds,52);
+ assert.ok(!person.running);
+ assert.equal(state.active.length,0)
+}
+assert.equal(hookView({...runtime,turn:'T2'}).person.running,true);
+assert.equal(hookView({...runtime,status:'active',action:'command'}).state.active.length,1);
+console.log('Hooks retain their event scope without restarting matching paused clocks');

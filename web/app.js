@@ -360,7 +360,20 @@ function demoOverlay(step){
  return {...work,away:[...away.values()]}
 }
 
-function derive(rows,now,connected,items=[],links=[],roster){
+function canEstimate(e){
+ return ['active','recent'].includes(memberStatus(e))&&!['approval','input','agents'].includes(e.action)
+}
+// Filtering the log must not restart a clock or reseat someone based on an
+// earlier hook. Keep the event itself and use only a matching member's time.
+function pausedHook(hook,byMember){
+ if(hook.source!=='mac')return;
+ const item=byMember?.get(memberKey(hook));
+ if(!item||canEstimate(item))return;
+ if(hook.turn&&item.turn&&hook.turn!==item.turn)return;
+ if(item.source==='log'&&hook.stamp>item.stamp&&(!hook.turn||!item.turn))return;
+ return item
+}
+function derive(rows,now,connected,items=[],links=[],roster,hookEvidence){
  const open=new Map(),reports=new Map(),latest=new Map(),counts=roles.map(()=>0);
  for(const e of [...rows].reverse()){
   if(e.source==='report'){reports.set(e.ticket+':'+e.role,e);continue}
@@ -402,7 +415,7 @@ function derive(rows,now,connected,items=[],links=[],roster){
   const parent=parents.get(e.session);
   if(parent?.turn===e.turn)e.teamStep=parent.step
  }
- const hooks=[...open.values()].filter(e=>!seen.has(memberKey(e))&&recent(e));
+ const hooks=[...open.values()].filter(e=>!seen.has(memberKey(e))&&recent(e)&&!pausedHook(e,hookEvidence));
  const active=hooks.concat(current);
  for(const e of active)if(e.role>=0)counts[e.role]++;
  const parallel=active.some(e=>e.role===5&&e.turn&&active.some(v=>v.role===6&&v.turn===e.turn&&v.session===e.session));
@@ -426,7 +439,7 @@ function derive(rows,now,connected,items=[],links=[],roster){
  const main=active.some(e=>e.role===-1&&!e.actor)&&!visible.has(0);
  return {visible,counts,parallel,meeting,latest,active,reports,reported,main,sessionRows,current,overlay};
 }
-function workTimes(state,rows,now,online){
+function workTimes(state,rows,now,online,hookEvidence){
  const people=new Map(),open=new Map();
  const key=memberKey;
  function finish(id,stamp){
@@ -454,7 +467,7 @@ function workTimes(state,rows,now,online){
  // The log already covers the same turns as the hooks. Never sum both sources.
  for(const e of state.sessionRows){
   const id=key(e);
-  const active=state.current.includes(e)&&['recent','active'].includes(memberStatus(e))&&!['approval','input','agents'].includes(e.action);
+  const active=state.current.includes(e)&&canEstimate(e);
   if(e.workSeconds==null&&people.has(id)){
    if(!active)open.delete(id);
    continue
@@ -467,6 +480,11 @@ function workTimes(state,rows,now,online){
  for(const [id,e] of open){
   if(!online||now-e.stamp>=900||now<e.stamp-30)continue;
   const person=people.get(id);
+  const paused=pausedHook(e,hookEvidence);
+  if(paused){
+   person.seconds=paused.workSeconds??person.seconds;
+   continue
+  }
   person.seconds=(person.seconds||0)+Math.max(0,now-e.stamp);
   person.running=true
  }
@@ -521,7 +539,16 @@ function button(text,action,cls){let b=el('button',text,cls);b.type='button';b.o
 function focusControl(key,preventScroll=true){
  if(!key)return;
  const btn=Array.from(document.querySelectorAll('[data-focus]')).find(b=>b.dataset.focus===key);
- btn?.focus({preventScroll})
+ btn?.focus({preventScroll});
+ // A changed status can reorder people inside a tall desk. Reveal the
+ // focused person below the sticky role button without scrolling the page.
+ if(btn&&key.startsWith('person:')){
+  const desk=btn.parentElement,box=btn.getBoundingClientRect();
+  const top=desk.firstElementChild.getBoundingClientRect().bottom;
+  const bottom=desk.getBoundingClientRect().bottom;
+  if(box.top<top||box.height>bottom-top)desk.scrollTop+=box.top-top;
+  else if(box.bottom>bottom)desk.scrollTop+=box.bottom-bottom
+ }
 }
 function dot(i){const d=el('i');d.style.background=palette[i]||'#a39683';return d}
 let toastTimer;
@@ -1179,7 +1206,11 @@ function showWorkTimes(people,sessions){
  $('workHint').hidden=!$('workHint').textContent
 }
 function showTeam(visible,notes,latest=new Map()){
- $('roster').replaceChildren(...roles.map((nameOfRole,i)=>{
+ const team=$('roster'),scope=[rev,projectId,demo,$('channel').value,$('session').value].join('|');
+ const offsets=team.dataset.scope===scope?Array.from(team.children,card=>card.scrollTop):[];
+ const pageY=offsets.some(Boolean)?window.scrollY:null;
+ team.dataset.scope=scope;
+ team.replaceChildren(...roles.map((nameOfRole,i)=>{
   const owner=i===0&&mainOnMap,group=notes[i]||[],role=owner?'Product owner':nameOfRole;
   const card=el('div',null,visible.has(i)||group.length?'desk hot':'desk');
   const filter=button('',()=>filterRole(i),'roleFilter');
@@ -1208,7 +1239,10 @@ function showTeam(visible,notes,latest=new Map()){
    card.append(person)
   });
   return card
- }))
+ }));
+ offsets.forEach((offset,i)=>{if(offset)team.children[i].scrollTop=offset});
+ // Detaching a focused button can scroll the document before focus returns.
+ if(pageY!=null&&window.scrollY!==pageY)window.scrollTo(window.scrollX,pageY)
 }
 function entry(e){
  const row=el('div',null,'entry'),top=el('div',null,'row'),name=el('b');
@@ -1369,14 +1403,15 @@ function renderBoard(){
  const rows=all.filter(e=>!select.value||e.session===select.value);
  if(!online)roster.clear();
  const projectState=derive(data?.rows||[],data?.now,online,snap?.items||[],snap?.links||[],roster);
+ const hookEvidence=$('channel').value==='mac'?new Map(projectState.sessionRows.map(e=>[memberKey(e),e])):null;
  const state=select.value||$('channel').value
-  ?derive(rows,data?.now,online,items.filter(e=>!select.value||e.session===select.value),snap?.links||[])
+  ?derive(rows,data?.now,online,items.filter(e=>!select.value||e.session===select.value),snap?.links||[],null,hookEvidence)
   :projectState;
  state.overlay.lightsOff=lightsOff(data,online,projectState)&&!state.visible.size&&!state.main
   &&!isOfficeMismatch(project(),data?.folder)&&data?.folder?.exists!==false;
  showFilters();
  sessionState=new Map(state.sessionRows.map(e=>[memberKey(e),e]));
- showWorkTimes(workTimes(state,rows,data?.now,online),sessions);
+ showWorkTimes(workTimes(state,rows,data?.now,online,hookEvidence),sessions);
  showOverview(state,online);
  rememberPairs(state.overlay.arrows);
  showSessions(state,online);
@@ -1441,7 +1476,7 @@ function renderBoard(){
     const count=matching.filter(e=>e.dispatch||e.assignment||e.progress||e.step||e.teamStep||e.activity).length;
     hint=data.detailMode==='disabled'?tr('Детали отключены через OFFICE_PLAN_TITLES=0.','Details disabled by OFFICE_PLAN_TITLES=0.'):
       data.detailMode==='unavailable'?tr('Проверьте локальную привязку проекта в разделе «Подключение».','Check the local project folder under Connection.'):
-      tr('Детали задач · ','Task details · ')+count+tr(' из ',' of ')+total+(count<total?tr('. Если описания нет, показан тип события.','. Event type shown when the description is missing.'):'')
+      tr('Детали задач · ','Task details · ')+count+tr(' из ',' of ')+total
    }
  }
  const wrong=isOfficeMismatch(project(),data?.folder);
