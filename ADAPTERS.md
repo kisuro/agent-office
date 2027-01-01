@@ -190,6 +190,8 @@ The built-in collector saves a separate owner-only map per observed root request
 - Pass the last response’s `version` to the same URL on a subsequent request to allow `unchanged=true`. A detail version accounts for available message text. A list row’s version covers only the saved projection. Treat `partial` as incomplete information.
 - Both routes require local owner access, an active binding and enabled details. A missing map returns 404. If local history is unavailable, the client can use the existing event feed. Remote clients use only that feed. Keep map data out of `/ingest`, the shared database, Replay and the outgoing queue.
 
+The local collector also checks for explicit plan updates and confirmed plan calls while scanning older turn boundaries before the 2 MiB tail. Other early events may still be missing. For an assignment without a plan, the detail endpoint builds a short label from the filtered delegation on demand. The label disappears when the message becomes unavailable.
+
 The bridge archive expires records by source timestamp after seven days. Reading a map never extends its lifetime. A restart can restore saved steps even when the underlying chat files have disappeared. It cannot reconstruct missing events from stale agent state.
 
 ### Loop warnings

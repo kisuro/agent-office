@@ -197,11 +197,29 @@ const missions=(()=>{
  function personName(m){
   return [named(m),!demo&&identity(m)?.slice(0,6)].filter(Boolean).join(' · ')
  }
- function eventLine(e){
+ function stepStatus(card,t){
+  if(t.source!=='assignment'||t.status!=='unknown')return status(t.status,card.live);
+  return tr('Передано','Assigned')
+ }
+ // Show evidence about the participant, not a guessed assignment outcome.
+ function assignmentInfo(card,t,items,n){
+  const member=t.members[0];
+  const title=t.title||[tr('Поручение','Assignment')+' '+(n+1),member&&memberName(member)].filter(Boolean).join(' · ');
+  if(!member)return {...t,title};
+  const current=items.find(e=>e.turn===card.turn&&memberKey(e)===memberKey(member)&&e.stamp>=t.stamp);
+  let activity='';
+  if(current&&current.source==='runtime'&&['active','approval','input'].includes(current.status)){
+   activity=memberStatus(current)==='waiting'?tr('Агент ждёт','Agent waiting'):tr('Агент работает','Agent working')
+  }
+  if(current&&localAccess()&&current.progress&&['active','recent'].includes(current.status)&&
+   (!current.progressAt||current.progressAt>=t.stamp))activity=current.progress;
+  return {...t,title,activity}
+ }
+ function eventLine(e,compact=false){
   const labels={delegate:tr('Поручение передано','Task assigned'),send:tr('Сообщение','Message'),
    reply:tr('Ответ получен','Reply received'),start:tr('Начало','Started'),stop:tr('Остановка','Stopped'),
    waiting:tr('Ожидание','Waiting'),error:tr('Ошибка','Error')};
-  const participants=[e.sender,e.receiver].filter(Boolean).map(personName).join(' → ');
+  const participants=[e.sender,e.receiver].filter(Boolean).map(m=>compact?nickname(m):personName(m)).join(' → ');
   return [time(e.stamp),e.label||labels[e.kind],participants].filter(Boolean).join(' · ')
  }
  function openStep(card,t,origin,refresh=false){
@@ -211,8 +229,9 @@ const missions=(()=>{
   const body=el('section',null,'missionInfo');
   const source=t.source==='plan'?tr('План','Plan'):t.source==='assignment'?tr('Поручение','Assignment'):tr('Событие','Event');
   const count=progress(card.steps.filter(v=>v.parent===t.id));
-  body.append(el('b',card.title||tr('Задача','Task')),hint([t.title,status(t.status,card.live),time(t.stamp)].join(' · ')),
+  body.append(el('b',card.title||tr('Задача','Task')),hint([t.title,stepStatus(card,t),time(t.stamp)].join(' · ')),
    hint([tr('Источник · ','Source · ')+source,count].filter(Boolean).join(' · ')));
+  if(t.activity)body.append(hint(t.activity));
   function agent(m){
    const i=Math.max(0,m.role);
    const item=demo?demoWork(step).notes[i]?.find(n=>n.id===identity(m)):
@@ -303,8 +322,10 @@ const missions=(()=>{
    b.dataset.focus=origin;
    const text=el('span',t.title);
    const assignees=t.members.map(m=>nickname(m)).join(', ');
-   const meta=el('span',[status(t.status,card.live),assignees].filter(Boolean).join(' · '),'missionMeta '+t.status);
-   b.append(text,meta);row.append(b);
+   const meta=el('span',[stepStatus(card,t),assignees].filter(Boolean).join(' · '),'missionMeta '+t.status);
+   b.append(text,meta);
+   if(t.activity)b.append(el('span',t.activity,'missionMeta'));
+   row.append(b);
    item.append(row);
    if(children.length&&open)item.append(tree(s,card,children));
    list.append(item)
@@ -315,7 +336,13 @@ const missions=(()=>{
   const box=el('section',null,'missionCard');
   const head=toggle(s,card.id,title,isOpen,'missionTitle');
   head.append(el('span',title));
-  const meta=[status(card.status,card.live),time(card.stamp)];
+  const assignments=card.steps?.filter(t=>t.source==='assignment').length;
+  const replies=card.events?.filter(e=>e.kind==='reply').length;
+  const summary=assignments&&card.status==='unknown'?
+   tr('Поручений','Assignments')+' '+assignments+' · '+tr('Ответов','Replies')+' '+replies:
+   status(card.status,card.live);
+  const meta=[summary];
+  if(card.title||time(card.started||card.stamp)!==time(card.stamp))meta.push(time(card.stamp));
   if(!demo&&card.source!=='report')meta.push(card.session.slice(0,6));
   const steps=card.steps?.filter(t=>!t.parent)||[];
   const count=progress(steps);
@@ -330,7 +357,7 @@ const missions=(()=>{
   }
   if(!card.steps){box.append(hint(tr('Загружаем задачу…','Loading task…')));return box}
   if(card.partial)box.append(hint(tr('Часть ранних событий может отсутствовать.','Some earlier events may be missing.')));
-  if(!count)box.append(hint(card.events.length||steps.length?tr('План недоступен. Показаны подтверждённые события.','No plan available. Showing confirmed events.'):
+  if(!count&&!assignments)box.append(hint(card.events.length||steps.length?tr('План недоступен. Показаны подтверждённые события.','No plan available. Showing confirmed events.'):
    tr('Нет доступных этапов или событий.','No steps or events available.')));
   if(steps.length)box.append(tree(s,card,steps));
   const others=card.events.filter(e=>!e.step);
@@ -340,6 +367,7 @@ const missions=(()=>{
    const b=toggle(s,key,label,open,'missionOther');
    b.append(label+' · '+others.length);box.append(b);
    if(open)for(const e of others)box.append(hint(eventLine(e)))
+   else if(assignments)box.append(hint(eventLine(others[others.length-1],true)))
   }
   return box
  }
@@ -383,9 +411,11 @@ const missions=(()=>{
    const card={...(open&&saved||row)};
    card.live=demo||first&&items.some(e=>!e.actor&&e.session===row.session&&e.turn===row.turn&&
     ['runtime','api'].includes(e.source)&&['active','approval','input'].includes(e.status));
+   const main=!demo&&localAccess()&&items.find(e=>!e.actor&&e.session===row.session&&e.turn===row.turn);
+   if(!card.title&&main)card.title=main.step||main.progress||'';
    const title=card.title||tr('Задача · ','Task · ')+time(card.started||card.stamp);
-   if(card.steps)card.steps=card.steps.map((t,n)=>({...t,title:t.title||
-    (t.source==='assignment'?tr('Поручение','Assignment'):tr('Этап ','Step ')+(n+1))}));
+   if(card.steps)card.steps=card.steps.map((t,n)=>t.source==='assignment'?assignmentInfo(card,t,items,n):
+    {...t,title:t.title||tr('Этап ','Step ')+(n+1)});
    const signature=JSON.stringify([en,card,open,s.failed.has(card.id),
     open&&[...s.open].filter(([key])=>key.startsWith(row.id+':')||key==='other:'+row.id)]);
    if(s.cache.get(row.id)?.signature!==signature){

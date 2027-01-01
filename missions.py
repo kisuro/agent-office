@@ -122,7 +122,8 @@ def observe(state, payload, stamp, links, call, args, terminal, partial=False):
                 pending.pop(next(iter(pending)))
     if event in ('function_call_output','custom_tool_call_output') and call in bucket['pending']:
         requested, plan, title = bucket['pending'].pop(call)
-        if payload.get('output') != 'Plan updated' or payload.get('error'):
+        output = payload.get('output')
+        if not isinstance(output,str) or output.strip() != 'Plan updated' or payload.get('error'):
             return
         version = requested
     elif event in ('plan_update','turn_plan_updated'):
@@ -297,4 +298,20 @@ def messages(local_project, roots, ref, card):
                         if field in row:
                             target[field] = row[field]
                 seen.add(key)
+    # Labels belong only to this authorized detail response. Never copy
+    # message text into the collector's projection or the seven-day archive.
+    assignments = {e['step']:e for e in result['events'] if e['step'] and e['kind']=='delegate'}
+    result['steps'] = [dict(step) for step in card['steps']]
+    for step in result['steps']:
+        if step['source']!='assignment' or step['title']:
+            continue
+        event = assignments.get(step['id'], {})
+        if event.get('encrypted') or event.get('hidden') or not event.get('text'):
+            continue
+        text = event['text']
+        label = task_details.assignment(text)
+        if not label:
+            label = task_details.public_line(text.splitlines()[0])
+        if label and '[…]' not in label:
+            step['title'] = label
     return result

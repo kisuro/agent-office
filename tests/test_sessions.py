@@ -505,8 +505,23 @@ class Files(unittest.TestCase):
             out=missions.messages(local,self.roots,'Catalog',card)
             expected='Review panel' if card['turn']==sessions.observe.anon('root') else 'Review header'
             self.assertEqual([e['text'] for e in out['events'] if 'text' in e],[expected])
+            self.assertEqual(out['steps'][0]['title'],expected)
             self.assertNotIn('Review',str(card))
             self.assertNotIn('_task',str(out))
+
+    def test_mission_assignment_labels_respect_hidden_text(self):
+        import conversations, missions
+        from types import SimpleNamespace
+        p=self.write()
+        for name,prompt in [('A','Check form'),('B','password=secret'),('C','Goal: Test checkout')]:
+            self.write(name,'pipeline_developer')
+            self.append(p,'collab_agent_spawn_end',new_thread_id=name,prompt=prompt,call_id=name)
+        [card]=self.mission_scan()
+        local=SimpleNamespace(chat=conversations.index(self.watch,'Catalog'))
+        out=missions.messages(local,self.roots,'Catalog',card)
+        self.assertCountEqual([s['title'] for s in out['steps']],['Check form','','Test checkout'])
+        self.assertNotIn('secret',str(out))
+        self.assertNotRegex(str(card),'Check form|checkout|secret')
 
     def test_mission_unavailable_recipient_and_ambiguous_request(self):
         p=self.write()
@@ -541,6 +556,18 @@ class Files(unittest.TestCase):
         self.assertEqual(set(by_title),{'First','Second'})
         for title, expected in [('First','Build panel'),('Second','Review menu')]:
             self.assertEqual([e['text'] for e in by_title[title]['events'] if 'text' in e],[expected])
+
+    def test_mission_plan_before_large_output(self):
+        p=self.write()
+        self.response(p,'function_call',name='functions.update_plan',call_id='plan',
+                      arguments=json.dumps(dict(plan=[dict(step='Review changes',status='completed')])))
+        self.response(p,'function_call_output',call_id='plan',output='Plan updated')
+        for _ in range(32):
+            self.response(p,'function_call_output',output='private output'*5600)
+        [card]=self.mission_scan()
+        self.assertEqual([s['title'] for s in card['steps']],['Review changes'])
+        self.assertTrue(card['partial'])
+        self.assertNotIn('private output',str(card))
 
     def test_mission_tail_preserves_request(self):
         p=self.write()
@@ -1698,6 +1725,7 @@ class Files(unittest.TestCase):
             self.assertNotIn('events',card)
             detail=c.get(left+'/missions/'+card['id']).raise_for_status().json()
             self.assertEqual([s['source'] for s in detail['steps']],['assignment'])
+            self.assertEqual(detail['steps'][0]['title'],'Проверь меню товара')
             self.assertEqual([e['text'] for e in detail['events'] if 'text' in e],['Проверь меню товара.'])
             self.assertEqual(c.get(right+'/missions/'+card['id']).status_code,404)
             self.assertEqual(c.get(left+'/missions',headers={'X-Forwarded-For':'127.0.0.1'}).status_code,403)

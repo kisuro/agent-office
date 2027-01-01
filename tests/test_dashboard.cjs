@@ -112,6 +112,27 @@ const flush=()=>new Promise(r=>setImmediate(r));
   assert.doesNotMatch(text(nodes.contents),/Assignee unknown|No messages linked/);
   assert.match(text(nodes.contents),/Reviewer/);
   assert.equal(nodes.modalTitle.textContent,'Revised');
+  nodes.close.onclick();
+  // An unplanned request still has useful, request-scoped evidence.
+  Object.assign(task,{version:'delegated',title:'',status:'unknown'});
+  const root={session:'S',actor:'',role:-1,turn:'T',stamp:101,source:'runtime',status:'active',action:'command'};
+  const before=vm.runInContext('data.snapshot.items',ctx);
+  ctx.taskItems=[{...root,progress:'Checking checkout'}, {...root,...agent,progress:'Reviewing the panel'},
+   {...root,...peer,turn:'old',progress:'Wrong request'}];
+  vm.runInContext('data.snapshot.items=taskItems',ctx);
+  Object.assign(details,task,{partial:true,steps:[agent,peer].map((m,i)=>({
+   ...stage,id:String(i),title:i?'':'Verify checkout',status:'unknown',source:'assignment',members:[m]
+  })),events:[{kind:'reply',sender:agent,receiver:root,step:'',stamp:100}]});
+  vm.runInContext('missions.update(true)',ctx);await flush();await flush();
+  const map=text(nodes.missionList);
+  assert.match(map,/Checking checkout/);
+  assert.match(map,/Verify checkout/);
+  assert.match(map,/Reviewing the panel/);
+  assert.match(map,/Assignment 2/);
+  assert.match(map,/Reply received/);
+  assert.doesNotMatch(map,/Wrong request|Status unknown|Completed/);
+  ctx.taskItems=before;
+  vm.runInContext('data.snapshot.items=taskItems',ctx);
   requests.length=0;
   nodes.close.onclick();
   await find(nodes.missionList,'mission:history').onclick();
