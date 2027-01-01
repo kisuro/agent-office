@@ -37,6 +37,49 @@ const flush=()=>new Promise(r=>setImmediate(r));
  nodes.theme.onclick();
  assert.equal(nodes.theme.title,'Dark theme');
  nodes.theme.onclick();
+ // Independently restore both initially open sections and the closed help section.
+ {
+  const storage=ctx.localStorage,saved=new Map();
+  ctx.localStorage={getItem:key=>saved.get(key),setItem:(key,value)=>saved.set(key,value)};
+  assert.equal(nodes.logTab.ariaPressed,'true');
+  nodes.taskTab.onclick();
+  assert.equal(saved.get('ao:mission-tab'),'task');
+  nodes.taskPanel.hidden=true;
+  nodes.taskTab.ariaPressed='false';
+  vm.runInContext('missions.restoreTab()',ctx);
+  assert.equal(nodes.taskPanel.hidden,false);
+  assert.equal(nodes.taskTab.ariaPressed,'true');
+  nodes.logTab.onclick();
+  assert.equal(saved.get('ao:mission-tab'),'log');
+  saved.set('ao:mission-tab','invalid');
+  vm.runInContext('missions.restoreTab()',ctx);
+  assert.equal(nodes.logPanel.hidden,false);
+  assert.equal(nodes.logTab.ariaPressed,'true');
+  function fold(name,open=true){
+   const section={dataset:{fold:name},open};
+   ctx.rememberFold(section);
+   return section
+  }
+  const task=fold('task'),help=fold('help',false);
+  task.open=false;task.ontoggle();
+  help.open=true;help.ontoggle();
+  assert.equal(fold('log').open,true);
+  assert.equal(fold('help',false).open,true);
+  const restored=fold('task');
+  assert.equal(restored.open,false);
+  restored.open=true;listeners.pagehide();
+  assert.equal(fold('task').open,true);
+  ctx.localStorage={getItem(){throw Error('disabled')},setItem(){throw Error('disabled')}};
+  nodes.taskTab.onclick();
+  assert.equal(nodes.taskPanel.hidden,false);
+  vm.runInContext('missions.restoreTab()',ctx);
+  assert.equal(nodes.logPanel.hidden,false);
+  nodes.logTab.onclick();
+  const team=fold('team');
+  assert.equal(team.open,true);
+  team.open=false;team.ontoggle();
+  ctx.localStorage=storage
+ }
  // The map also fills the window when the native API is blocked.
  nodes.map.requestFullscreen=async()=>{throw Error('fullscreen disabled')};
  await nodes.zoom.onclick();
@@ -113,6 +156,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
   nodes.session.value='S';
   vm.runInContext("data.detailMode='local'",ctx);
   nodes.taskTab.onclick();await flush();await flush();
+  assert.equal(nodes.taskPanel.hidden,false);
   assert.equal(nodes.logPanel.hidden,true);
   assert.match(text(nodes.missionList),/Check search/);
   assert.doesNotMatch(text(nodes.missionList),/Menu|Unlinked/);
@@ -167,7 +211,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
   assert.doesNotMatch(text(nodes.missionList),/Private history|Check search/);
   assert.equal(requests.length,1);
   nodes.logTab.onclick();ctx.fetch=saved;nodes.session.value=selectedBefore;
-  assert.equal(nodes.missionList.hidden,true);
+  assert.equal(nodes.taskPanel.hidden,true);
   const stream={source:'stream',session:'cli',stamp:120,event:'turn.started',turn:''};
   const report={source:'report',session:'ref',ticket:'TEST-1',turn:'',role:5,stamp:120,event:'pass'};
   const remote=ctx.feedMissions([{...stream,seq:7},{...stream,event:'turn.completed',seq:6},{...stream,seq:5},

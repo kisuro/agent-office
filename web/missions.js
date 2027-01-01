@@ -100,6 +100,7 @@ function simulatedMission(){
 }
 
 const missions=(()=>{
+ const tabKey='ao:mission-tab';
  let visible=false,state=null;
  function reset(){
   state=null;
@@ -111,10 +112,19 @@ const missions=(()=>{
    $('modalTitle').textContent=''
   }
  }
- function select(active){
+ function showTab(active){
   visible=active;
-  $('missionList').hidden=!active;$('logPanel').hidden=active;
+  $('taskPanel').hidden=!active;$('logPanel').hidden=active;
   $('taskTab').ariaPressed=String(active);$('logTab').ariaPressed=String(!active);
+ }
+ function restoreTab(){
+  let task=false;
+  try{task=localStorage.getItem(tabKey)==='task'}catch{}
+  showTab(task)
+ }
+ function select(active){
+  showTab(active);
+  try{localStorage.setItem(tabKey,active?'task':'log')}catch{}
   if(active)update(true);else reset()
  }
  function update(poll){
@@ -443,7 +453,7 @@ const missions=(()=>{
   list.replaceChildren(...nodes);list.scrollTop=scroll;
   if(key?.startsWith('mission:')||key?.startsWith('stage:'))focusControl(key)
  }
- return {select,update,reset,origin:null}
+ return {restoreTab,select,update,reset,origin:null}
 })();
 document.getElementById('taskTab').onclick=()=>missions.select(true);
 document.getElementById('logTab').onclick=()=>missions.select(false);
