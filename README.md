@@ -82,6 +82,16 @@ When the task ends, the team leaves through the door at the bottom. The lights g
 
 In Simulation, step 4 shows four developers at work. Step 5 shows ten agents at desks and one in the kitchen. Steps 6 and 10 show waiting.
 
+## Mission Control
+
+Select **Task** beside **Activity log** to follow a request. On narrow screens the two controls appear below the office. Select a chat to see its current request and available history. In **All chats**, expand multiple tasks to compare them.
+
+The tree shows available plan steps and confirmed assignments. A flat plan stays flat unless the source identifies a parent. Look under **Other task events** for activity linked to the request without a confirmed step. A reply or a stopped agent alone cannot establish that a step succeeded. When a plan is missing, the office can still show confirmed events.
+
+Select a step with one known participant to see that agent’s history. Other steps open a card listing the available participants and evidence. Only messages linked to the step belong in its history. The full chat between two agents can include other requests and may have a shorter history than the map.
+
+Local maps depend on records the collector can read. Codex can supply plans. OpenCode V2 can supply confirmed exchanges. Hooks, CLI runs and reports have less context. Remote viewers see only a simplified view based on existing events and snapshots.
+
 ## Agent history
 
 Click a character, their label or their name in **Team**. You can also open history from the kitchen or the summary below the map. For a finished task, select its chat, then **Log → Sessions → History**. Clicking elsewhere on the session card filters the log.
@@ -180,7 +190,7 @@ To suggest folders, the office reads paths from the Codex state database, config
 
 Local details may include a filename without its path, PR number, plan step, assignment or short comment. Codex labels have a 120-character limit. An assignment can appear for up to 15 minutes in the subagent’s first turn. Recent comments and operation details can appear for up to two minutes in the current turn. History has separate limits.
 
-The collector keeps details in memory or reads them on demand. Message text, raw commands, tool output and paths stay out of the event queue and office database. Chat excludes user prompts and private reasoning. Filters may hide some or all text, but sensitive information can remain visible. Take care when sharing your screen.
+The collector keeps operation details in memory and reads conversations on demand. Mission Control saves filtered task maps locally for seven days. Message text, raw commands, tool output and paths stay out of the event queue and office database. Chat excludes user prompts and private reasoning. Filters may hide some or all text, but sensitive information can remain visible. Take care when sharing your screen.
 
 ### Limiting collection
 
@@ -188,7 +198,7 @@ Set environment variables before launch. Examples for macOS and Linux:
 
 | Command | Effect |
 | --- | --- |
-| `OFFICE_PLAN_TITLES=0 python3 start.py` | Hides local details, including project labels, conversations and detailed history. Session snapshots continue. |
+| `OFFICE_PLAN_TITLES=0 python3 start.py` | Disables reading and recording detailed task maps, project labels, conversations and detailed history. Session snapshots continue. |
 | `OFFICE_SESSIONS=0 python3 start.py` | Disables session discovery and local folder suggestions. Existing hooks keep working. |
 | `python3 start.py --server-only` | Starts the server without the built-in collector or local folder setup. |
 
@@ -198,9 +208,11 @@ In PowerShell, for example, run `$env:OFFICE_PLAN_TITLES='0'` followed by `py -3
 
 `~/.local/share/agent-office-bridge` holds folder connections with paths and keys, Codex configuration backups and the queue. The server database defaults to `~/.local/share/agent-office-server`. Override this with `OFFICE_DATA`. The application does not encrypt files on disk. Restrict access to the files and backups.
 
+The local collector keeps filtered task and step labels, status, timestamps and participant links in `missions.sqlite3` in the bridge directory. It does not archive chat text. Each record expires seven days after the original event, even when you reopen the map. The running collector removes expired records. Older parts of long tasks may disappear. Deleting a project through the local office clears its saved maps. Revoking a connection blocks access to its maps.
+
 The server keeps events for seven days and removes older records during database cleanup. The client prunes its queue when adding events. The live view retrieves up to 1,000 events and shows up to 100 after filtering. Replay loads up to 1,000 events per page. During normal operation, the browser polls every 2.3 seconds and the collector checks its queue every 1.5 seconds. An unreachable destination may delay other deliveries. Any client with a valid key can submit events for its project.
 
-- To stop incoming events for a project, choose **Connection → Revoke key**. History remains available. Deleting the project removes its server log and leaves project files intact.
+- To stop incoming events for a project, choose **Connection → Revoke key**. The server event log remains available. Deleting the project removes its server log and leaves project files intact.
 - To remove a local connection and its queue, run `python3 bridge.py forget Catalog`. For duplicate names, use the ID from `python3 bridge.py list`. The listing contains local paths and server addresses.
 - To stop collection entirely, revoke project keys, disconnect the computer in your profile and stop the collector. Run `python3 bridge.py remove` and confirm removal of all local connections, queued events and office hooks. Restart local Codex sessions. Server history and backups remain.
 

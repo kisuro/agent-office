@@ -154,6 +154,17 @@ Indices 0 through 7 map in order to `orchestrator`, `analysis_plan`, `writer`, `
 
 Treat a send request as pending until you verify the matching call ID or completion of the interaction. Show an incoming entry only after confirmation.
 
+### Local task maps
+
+The built-in collector saves a separate owner-only map per observed root request. Scope includes the project, connected folder and device. The map uses the original session and member for history. Join by explicit source identities within the request. Never assign a step by time, role, shared label or ticket alone. Keep events with no known request in the activity log.
+
+- `GET /api/projects/{pid}/missions?offset=0` returns up to 50 summaries ordered by descending request start time. Advance the offset by the number of `rows` while `more` is true. Each row has an opaque `id`, root `session`, `turn`, filtered `title`, `started`, latest `stamp`, `status`, `partial` and `version`. Times use Unix seconds.
+- `GET /api/projects/{pid}/missions/{id}` adds flat `steps` and `events` arrays. A step has an optional parent link and members. An empty event `step` means the request is known but a specific step is unconfirmed. Linked messages are read on demand under the same access and filtering rules as conversations.
+- Pass the last response’s `version` to the same URL on a subsequent request to allow `unchanged=true`. A detail version accounts for available message text. A list row’s version covers only the saved projection. Treat `partial` as incomplete information.
+- Both routes require local owner access, an active binding and enabled details. A missing map returns 404. If local history is unavailable, the client can use the existing event feed. Remote clients use only that feed. Keep map data out of `/ingest`, the shared database, Replay and the outgoing queue.
+
+The bridge archive expires records by source timestamp after seven days. Reading a map never extends its lifetime. A restart can restore saved steps even when the underlying chat files have disappeared. It cannot reconstruct missing events from stale agent state.
+
 ### Operation history
 
 `GET /api/projects/{pid}/operations/{session}/{member}` accepts a session alias and participant key. Call IDs stay inside the collector. Each entry in `rows` has `stamp`, `label` and `kind` (`event`, `call`, `result`, `commentary`). Optional fields include `end`, `reply`, `code`, `outcome`, `added` and `removed`.
