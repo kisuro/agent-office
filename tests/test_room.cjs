@@ -53,18 +53,50 @@ const kitchen=env.paint(c,{}, {},new Set(),'alone',1,false,false,[],{away:largeT
 assert.equal(kitchen.hits.length,largeTeam.length);
 assert.ok(kitchen.hits.every(h=>h.cap&&h.cap[0]>1536&&h.cap[0]<env.roomWidth(largeTeam)));
 console.log('Office canvas, two-way motion, group positions and additional kitchen tables passed');
-for(const darkness of [0,.5,1]){
- calls.length=0;
- env.paint(c,{}, {},new Set(),'alone',1,false,false,[],{away,darkness},3);
- const dims=calls.filter(([k,x,y,w,h])=>k==='fillRect'&&x===0&&y===0&&w===1536&&h===1024);
- assert.equal(!!dims.length,darkness>0);
- if(darkness){
-  assert.ok(calls.some(([k,x,y,w,h])=>k==='rect'&&x===0&&y===0&&w===1536&&h===1024));
-  assert.ok(calls.slice(calls.indexOf(dims[0])).some(([k,text])=>k==='fillText'&&text==='QA'));
+{
+ // Exercise the real shadow pass with a mock canvas, including overflow rooms.
+ const shadows=[],gradients=[];
+ const layer={getContext:()=>Object.create(c,{translate:{value:(x,y)=>shadows.push([x,y])}})};
+ const context=Object.create(c,{
+  canvas:{value:{ownerDocument:{createElement:()=>layer}}},
+  createRadialGradient:{value:(...args)=>{gradients.push(args);return gradient}}
+ });
+ const group=notes.map(list=>list.slice());
+ group[4].push({id:'D5',text:'Testing'});
+ const rooms=[[-960,-480],[-480,0],[0,1536],[1536,2020],[2020,2504],[2504,2988]];
+ function lighting(t,darkness){
+  calls.length=gradients.length=shadows.length=0;
+  env.paint(context,{}, {},visible,'alone',1,false,false,[],{notes:group,away:largeTeam,darkness,sceneryTime:t},0);
+  const covers=(y,h)=>calls.findIndex(([op,x,top,width,height])=>
+   op==='fillRect'&&x===-960&&top===y&&width===3948&&height===h);
+  assert.equal(covers(39,985)>=0,darkness<1);
+  const dim=covers(0,1024);
+  assert.equal(dim>=0,darkness>0);
+  if(darkness)for(const label of ['QA','5'])assert.ok(calls.slice(dim).some(([op,text])=>op==='fillText'&&text===label));
+  assert.equal(calls.filter(v=>v[0]==='save').length,calls.filter(v=>v[0]==='restore').length);
+  assert.ok(calls.some(([op,img,x,y,w,h])=>op==='drawImage'&&img===layer&&x===-960&&y===0&&w===3948&&h===1024));
+  assert.equal(layer.width,3948/4);
+  return rooms.map(([left,right])=>{
+   const inside=([x])=>x>=left&&x<right;
+   const lights=gradients.filter(inside);
+   assert.ok(lights.some(g=>g[5]===345),'window at '+left);
+   assert.equal(lights.some(g=>g[5]===114),darkness<1,'lamp at '+left);
+   assert.equal(lights.some(g=>g[5]===49),darkness>0,'unlit bulb at '+left);
+   return shadows.slice(1).filter(inside) // Skip the shadow map origin.
+  })
  }
- assert.equal(calls.filter(v=>v[0]==='save').length,calls.filter(v=>v[0]==='restore').length)
+ const start=lighting(0,0),later=lighting(80,0);
+ assert.deepEqual(lighting(0,0),start);
+ for(let i=0;i<rooms.length;i++)assert.notDeepEqual(start[i],later[i]);
+ // The last kitchen has just one person. Empty chairs must cast shadows too.
+ assert.ok(start.at(-1).length>=12);
+ lighting(0,.5);lighting(330,1);
+ calls.length=gradients.length=0;
+ env.paint(context,{}, {},new Set(),'alone',1,false,false,[],{darkness:1},0);
+ assert.equal(layer.width,1536/4);
+ assert.ok(gradients.every(([x])=>x>=0&&x<1536))
 }
-console.log('Light switch, office-only shade and labels passed');
+console.log('Shared daylight, night, moving shadows and labels across temporary rooms passed');
 const goal='Проверяю, что гость не может менять данные без разрешения владельца';
 const team=Array.from({length:8},()=>[]);
 team[6]=[{id:'Q',text:goal,origin:'Поручение'}];

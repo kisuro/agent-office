@@ -481,46 +481,57 @@ function cup(c,x,y){
  rect(c,x+8,y-5,12,10,5,'#ece2c9');orb(c,x,y,15,'#fff2d6');c.shadowColor='transparent';
  orb(c,x,y,12,'#974d21');orb(c,x,y,10,'#482718');orb(c,x-6,y-5,2,'#d7b378');c.restore()
 }
+// Both extensions use the same floorboards, three window panes and baseboard.
+function sideRoom(c,bg,x,width){
+ for(let row=0;row<23;row++)c.drawImage(bg,147,297+row%2,260,43,x,31+row*42,width,42);
+ c.drawImage(bg,601,0,324,65,x,0,width,65);
+ c.drawImage(bg,481,978,184,46,x,978,width,46)
+}
+const kitchenChairs=[115,367];
+function kitchenChair(c,bg,x,y){
+ // Turn the meeting chair towards the table, keeping the cushion at the back.
+ c.save();c.translate(x,y);c.scale(x<241 ? .79 : -.79,.79);c.rotate(-Math.PI/4);
+ c.beginPath();c.moveTo(-50,-20);
+ c.quadraticCurveTo(-31,-49,2,-64);c.quadraticCurveTo(19,-71,34,-53);
+ c.quadraticCurveTo(61,-27,57,12);c.quadraticCurveTo(56,24,7,60);
+ c.quadraticCurveTo(-5,70,-42,33);c.quadraticCurveTo(-58,5,-50,-20);c.clip();
+ c.drawImage(bg,604,330,120,140,-58,-70,120,140);c.restore()
+}
+const kitchenLamps=[[394,122],[241,820]];
 function kitchen(c,bg,t,offset,width){
  const w=kitchenWidth;
  c.save();c.translate(offset,0);
- c.fillStyle='#282522';c.fillRect(0,0,w,1024);
- for(let k=0;k<24;k++){
-  c.drawImage(bg,136,296+(k%2)*2,264,44,0,40+k*40,w,40);
-  c.fillStyle='#371e101a';c.fillRect(0,40+k*40,w-21,2)
- }
- c.drawImage(bg,520,0,298,68,0,0,w-20,68);
- if(offset+w===width)c.drawImage(bg,1495,50,41,910,w-27,50,27,910);
- c.drawImage(bg,480,978,179,46,0,979,w-20,45);
- const dark=c.createLinearGradient(0,0,w,0);
- dark.addColorStop(0,'#22171487');dark.addColorStop(.18,'#22171414');dark.addColorStop(.76,'#ffc07911');dark.addColorStop(1,'#130f0a99');
- c.fillStyle=dark;c.fillRect(0,43,w-20,935);
+ sideRoom(c,bg,0,w);
+ if(offset+w===width)c.drawImage(bg,1495,150,41,678,w-27,50,27,928);
  c.save();c.shadowBlur=14;c.shadowOffsetY=9;c.shadowColor='#1b1209ac';
  rect(c,56,258,365,651,58,'#41494a','#cda271');
- rect(c,67,269,343,629,49,'#383d40','#a18865');
+ c.save();c.beginPath();c.roundRect(58,260,361,647,56);c.clip();c.shadowColor='transparent';
+ c.globalAlpha=.68;
+ for(let y=260;y<907;y+=36)c.drawImage(bg,730,624,76,28,58,y,361,36);
+ c.restore();
  rect(c,55,90,374,130,16,'#5d402c','#c09065');
- rect(c,55,77,374,122,16,'#dcc4a1','#fff1d2');
+ rect(c,55,77,374,122,16,'#b68964','#ebc489');
  rect(c,144,295,194,587,55,'#5d402c','#d4a675');
- rect(c,144,284,194,587,55,'#e1cdb1','#fff2d9');
+ rect(c,144,284,194,587,55,'#d7c3ab','#fff2d9');
  c.restore();
- c.save();c.beginPath();c.roundRect(145,285,192,585,54);c.clip();c.globalAlpha=.44;
- for(let j=0;j<20;j++)c.drawImage(bg,151,304,230,31,145,285+j*31,192,31);
+ c.save();c.beginPath();c.roundRect(145,285,192,585,54);c.roundRect(56,78,372,120,15);c.clip();c.globalAlpha=.55;
+ for(let y=78;y<870;y+=37)c.drawImage(bg,151,304,230,31,55,y,374,37);
  c.restore();
- for(const y of restY){
-  for(const x of [115,367]){
-   rect(c,x-42,y-39,84,86,28,'#624026','#241b16');
-   rect(c,x-41,y-42,82,82,27,'#bd946e','#f6dcb1');
-   rect(c,x-34,y-35,68,68,22,'#ac825e','#996d50')
-  }
+ for(const y of restY)for(const x of kitchenChairs)kitchenChair(c,bg,x,y);
+ for(const [x,y] of kitchenLamps){
+  c.save();c.beginPath();c.arc(x,y,18,0,2*Math.PI);c.roundRect(x-9,y+13,25,23,11);c.clip();
+  c.drawImage(bg,310,667,40,58,x-20,y-20,40,58);c.restore()
  }
- for(const x of [303,350,397])cup(c,x,145);
+ for(const x of [268,310,352])cup(c,x,145);
  // Warm copper kettle, lid, spout and steam.
  c.save();c.translate(178,140);c.shadowBlur=8;c.shadowOffsetY=6;c.shadowColor='#35180890';
  rect(c,-58,-47,122,95,16,'#302d2c','#77614f');c.shadowColor='transparent';
  orb(c,0,0,42,'#171614');orb(c,49,32,4,'#ffb352');
- const copper=gradient(c,'#e3a358',-46,-28,43,22);
+ const copper=c.createRadialGradient(-15,-21,1,-7,-6,48);
+ copper.addColorStop(0,'#fff6ca');copper.addColorStop(.24,'#edb974');copper.addColorStop(.64,'#ac6335');
+ copper.addColorStop(.88,'#582e20');copper.addColorStop(1,'#da9a56');
  c.beginPath();c.moveTo(20,1);c.lineTo(65,-40);c.lineTo(70,-33);c.lineTo(40,18);c.fillStyle=copper;c.fill();
- orb(c,0,0,38,copper);orb(c,0,0,25,'#4c2b21');orb(c,0,0,23,copper);orb(c,0,0,9,'#362322');
+ orb(c,0,0,38,copper);orb(c,0,0,25,'#4c2b21');orb(c,0,0,23,copper);orb(c,0,0,9,gradient(c,'#624c40',-6,-6,6,6));
  c.beginPath();c.arc(-27,0,25,Math.PI*.52,Math.PI*1.48);c.lineWidth=10;c.strokeStyle='#211c1b';c.stroke();
  for(let j=0;j<3;j++){
   const u=(t*.46+j/3)%1;
@@ -529,10 +540,9 @@ function kitchen(c,bg,t,offset,width){
   c.lineCap='round';c.lineWidth=4+u*5;c.strokeStyle='rgba(255,255,255,'+.78*Math.sin(u*Math.PI)+')';c.stroke()
  }
  c.restore();
- for(const [x,y,r] of [[85,133,42],[241,578,36]]){
-  c.save();c.translate(x,y);c.rotate(.06*Math.sin(t*1.4+x));c.beginPath();c.arc(0,0,r,0,2*Math.PI);c.clip();
-  c.drawImage(bg,40,18,85,87,-r,-r,r*2,r*2);c.restore()
- }
+ // Tray and pot from the meeting table. The crowns move in swayPlants.
+ c.drawImage(bg,736,494,88,53,201,583,76,46);
+ c.drawImage(bg,746,511,28,24,80,147,24,21);
  c.restore();
  if(offset!==officeWidth)return;
  c.drawImage(bg,450,416,71,77,1454,579,121,78);
@@ -728,19 +738,13 @@ function balloon(c,i,p,list,small,role,count,t,placed,number=0){
 
 function workroom(c,bg,west,layout){
  c.save();
- c.fillStyle='#382d27';c.fillRect(-west,0,west,1024);
- for(let x=-west;x<0;x+=wingColumn){
-  for(let row=0;row<23;row++)c.drawImage(bg,147,297+row%2,260,43,x,31+row*42,wingColumn,42);
-  c.drawImage(bg,520,0,298,65,x,0,wingColumn,65);
-  c.drawImage(bg,481,978,184,46,x,978,wingColumn,46);
-  for(const y of [82,553])rect(c,x+42,y,396,416,40,'#51392362','#ebc48969')
- }
- c.drawImage(bg,0,52,56,918,-west,52,28,918);
+ for(let x=-west;x<0;x+=wingColumn)sideRoom(c,bg,x,wingColumn);
+ c.drawImage(bg,0,150,56,678,-west,50,28,928);
  c.drawImage(bg,450,416,71,77,-63,573,143,78);
  for(const y of [568,650])rect(c,-63,y,143,9,3,'#563c24','#dfb974');
  for(const {x,y,i} of layout.values()){
   c.save();c.translate(x,y);
-  c.beginPath();c.roundRect(-158,-120,316,194,28);c.clip();
+  c.beginPath();c.roundRect(-153,-96,310,168,[30,30,30,72]);c.roundRect(-148,-116,274,88,21);c.clip();
   c.drawImage(bg,96,652,292,222,-158,-120,316,194);
   rect(c,-47,8,94,63,23,'#352a24','#b58754');
   rect(c,-40,34,80,32,15,people[i][2],'#b58754');
@@ -832,7 +836,7 @@ function namePlate(c,i,p,total,scale,role,obstacles){
 // Project soft silhouettes into a reusable quarter-resolution shadow map.
 // Composite once, below people and labels, so overlapping shadows stay soft.
 let shadowLayer;
-function castShadows(c,t,sky,dark,west,east,wing,groups,trips){
+function castShadows(c,t,sky,dark,{west,east,plants,lights},wing,groups,trips){
  if(!c.canvas?.ownerDocument)return;
  shadowLayer??=c.canvas.ownerDocument.createElement('canvas');
  const width=(west+east)/4;
@@ -852,7 +856,14 @@ function castShadows(c,t,sky,dark,west,east,wing,groups,trips){
  }
  for(const [x,y] of people)shade(x,y+37,164,55,43);
  for(const {x,y} of wing.values())shade(x,y+37,168,50,42);
- for(const [x,y,r] of foliage)shade(x,y+r*.64,r*1.2,r*.72,r*(1+.08*Math.sin(t*2+x)));
+ for(const [x,y,r] of plants)shade(x,y+r*.64,r*1.2,r*.72,r*(1+.08*Math.sin(t*2+x)));
+ for(const [x,y] of lights)shade(x,y+21,21,10,26);
+ for(let x=officeWidth;x<east;x+=kitchenWidth){
+  shade(x+242,202,208,46,42);
+  shade(x+241,576,124,319,45);
+  shade(x+178,150,55,36,32);
+  for(const y of restY)for(const seat of kitchenChairs)shade(x+seat,y+14,51,39,30)
+ }
  shade(768,525,112,85,48);
  for(const group of groups)for(const p of group)shade(p.x,p.y,53,33,44);
  for(const {p} of trips)shade(p.x,p.y,53,33,44);
@@ -868,6 +879,23 @@ const lamps=[[389,134],[946,139],[1384,133],[324,400],[1392,402],[330,690],[1379
 const foliage=[[78,66,49],[499,77,64],[1052,78,60],[1472,69,48],[82,889,64],[1449,900,64],[765,480,44],
  [168,137,32],[604,143,30],[1340,110,34],[140,399,40],[1208,398,32],[141,691,40],[1206,702,33],[508,778,31]];
 
+// Keep fixtures in world coordinates, even while a walker holds an empty room open.
+function roomScenery(west,east,wing){
+ const lights=lamps.slice(),plants=foliage.slice(),windows=[302,768,1234];
+ for(let x=-west;x<0;x+=wingColumn)windows.push(x+wingColumn/2);
+ for(const {x,y} of wing.values()){
+  // The west desks reuse the writer's desk, including its lamp and plant.
+  lights.push([x+95,y-89]);
+  plants.push([x-110,y-86,36,141,691,40])
+ }
+ for(let x=officeWidth;x<east;x+=kitchenWidth){
+  windows.push(x+kitchenWidth/2);
+  for(const [lx,ly] of kitchenLamps)lights.push([x+lx,ly]);
+  plants.push([x+97,125,36,765,480,44],[x+226,571,38,765,480,44])
+ }
+ return {west,east,lights,plants,windows}
+}
+
 // Five minutes per weather type, including a 30-second crossfade.
 function weather(t){
  const duration=300,transition=30,phase=Math.floor(t/duration)%3;
@@ -880,15 +908,15 @@ function windowWeather(c,t,{rain,snow},west,east){
  if(!rain&&!snow)return;
  c.save();c.beginPath();
  for(const [x,w] of panes)c.rect(x,0,w,39);
- // Both side rooms stretch the same three panes of the original illustration.
+ // Match the source rectangle used by sideRoom.
  function sideWindows(offset,width){
-  const scale=width/298;
-  c.rect(offset,0,70*scale,39);
-  c.rect(offset+81*scale,0,107*scale,39);
-  c.rect(offset+201*scale,0,93*scale,39)
+  const scale=width/324;
+  c.rect(offset,0,107*scale,39);
+  c.rect(offset+120*scale,0,94*scale,39);
+  c.rect(offset+226*scale,0,98*scale,39)
  }
  for(let x=-west;x<0;x+=wingColumn)sideWindows(x,wingColumn);
- for(let x=officeWidth;x<east;x+=kitchenWidth)sideWindows(x,kitchenWidth-20);
+ for(let x=officeWidth;x<east;x+=kitchenWidth)sideWindows(x,kitchenWidth);
  c.clip();
  c.fillStyle=`rgba(44,73,101,${rain*.76})`;c.fillRect(-west,0,west+east,40);
  c.fillStyle=`rgba(153,191,214,${snow*.74})`;c.fillRect(-west,0,west+east,40);
@@ -911,35 +939,41 @@ function windowWeather(c,t,{rain,snow},west,east){
  }
  c.restore();
 }
-function swayPlants(c,bg,t,{wind}){
+// Outline of the meeting table plant, excluding the pale stone behind it.
+const tableLeaves=[[-41,13],[-32,0],[-36,-11],[-20,-12],[-20,-22],[-7,-23],[-3,-37],[6,-30],[20,-35],[19,-22],
+ [34,-20],[28,-11],[40,-5],[30,3],[32,19],[15,15],[9,27],[0,26],[-8,40],[-16,32],[-28,35],[-26,18]];
+function swayPlants(c,bg,t,{wind},plants){
  // Move the illustrated crowns around the stems, leaving the pots anchored.
- for(const [x,y,r] of foliage){
+ for(const [x,y,r,sx=x,sy=y,sr=r] of plants){
   const sway=wind*(.062*Math.sin(t*2+x*.012)+.026*Math.sin(t*3.3+y));
   c.save();c.translate(x,y+r*.72);c.rotate(sway);
-  c.beginPath();c.ellipse(0,-r*.72,r,r*.94,0,0,Math.PI*2);c.clip();
-  c.drawImage(bg,x-r,y-r,2*r,2*r,-r,-1.72*r,2*r,2*r);c.restore()
+  c.scale(r/sr,r/sr);c.translate(0,-sr*.72);c.beginPath();
+  if(x>=officeWidth){
+   tableLeaves.forEach(([a,b],j)=>j?c.lineTo(a,b):c.moveTo(a,b))
+  }else c.ellipse(0,0,sr,sr*.94,0,0,Math.PI*2);
+  c.clip();c.drawImage(bg,sx-sr,sy-sr,2*sr,2*sr,-sr,-sr,2*sr,2*sr);c.restore()
  }
 }
 // The illustration already has window light. Add only a soft tint near the sill.
-function windowLight(c,color,strength){
+function windowLight(c,windows,color,strength){
  c.save();c.globalAlpha=strength;
- for(const x of [302,768,1234]){
+ for(const x of windows){
   const light=c.createRadialGradient(x,0,0,x,0,345);
   light.addColorStop(0,color+'ff');light.addColorStop(.5,color+'42');light.addColorStop(1,color+'00');
   c.fillStyle=light;c.fillRect(x-345,0,690,345)
  }
  c.restore()
 }
-function daylight(c,t,{sun,rain,snow},dark){
- c.save();c.beginPath();c.rect(0,0,officeWidth,1024);c.clip();
+function daylight(c,t,{sun,rain,snow},dark,{west,east,lights,windows}){
+ c.save();
  const cloud=(1+Math.sin(t*.12))/2;
  c.globalAlpha=1-dark;
  c.fillStyle=`rgba(28,51,91,${.04+rain*.28+snow*.16+sun*.03*cloud})`;
- c.fillRect(0,39,officeWidth,985);
+ c.fillRect(-west,39,west+east,985);
  c.globalCompositeOperation='screen';
- if(sun)windowLight(c,'#ffeac3',(1-dark)*sun*(.11-.04*cloud));
+ if(sun)windowLight(c,windows,'#ffeac3',(1-dark)*sun*(.11-.04*cloud));
  c.globalAlpha=(1-dark)*(.28+rain*.39+snow*.26+sun*.06*cloud);
- for(const [x,y] of lamps){
+ for(const [x,y] of lights){
   const glow=c.createRadialGradient(x,y,9,x,y,114);
   glow.addColorStop(0,'#ffdf97');glow.addColorStop(.4,'#ffac4766');glow.addColorStop(1,'#ff9a3500');
   c.fillStyle=glow;c.fillRect(x-114,y-114,228,228)
@@ -947,33 +981,26 @@ function daylight(c,t,{sun,rain,snow},dark){
  c.restore()
 }
 
-// Light from the windows fades across the floor. Keep the adjoining kitchen
-// and all interactive labels independent of the office light switch.
-function night(c,level,breakRoom,weather){
+// One light switch for the whole floor. Labels are drawn after this pass.
+function night(c,level,weather,{west,east,lights,windows}){
  c.save();c.globalAlpha=level;
- c.beginPath();c.rect(0,0,officeWidth,1024);c.clip();
  c.globalCompositeOperation='multiply';
  const shade=c.createLinearGradient(0,0,0,1024);
  shade.addColorStop(0,'#5279be');shade.addColorStop(.10,'#304b87');
  shade.addColorStop(.47,'#283e70');shade.addColorStop(1,'#172443');
- c.fillStyle=shade;c.fillRect(0,0,officeWidth,1024);
+ c.fillStyle=shade;c.fillRect(-west,0,west+east,1024);
  // The lamp bulbs are baked into the original illustration.
- for(const [x,y] of lamps){
+ for(const [x,y] of lights){
   const bulb=c.createRadialGradient(x,y,10,x,y,49);
   bulb.addColorStop(0,'#393742');bulb.addColorStop(.53,'#797985');bulb.addColorStop(1,'#fff');
   c.fillStyle=bulb;c.fillRect(x-50,y-50,100,100)
  }
+ c.save();c.translate(-west,0);c.scale((west+east)/officeWidth,1);
  const edge=c.createRadialGradient(765,412,284,765,412,870);
  edge.addColorStop(0,'#fff');edge.addColorStop(1,'#63607c');
- c.fillStyle=edge;c.fillRect(0,0,officeWidth,1024);
+ c.fillStyle=edge;c.fillRect(0,0,officeWidth,1024);c.restore();
  c.globalCompositeOperation='screen';
- windowLight(c,'#a7c4ea',level*(.09-.05*weather.rain-.02*weather.snow));
- if(breakRoom){
-  const spill=c.createRadialGradient(1536,618,15,1536,618,225);
-  spill.addColorStop(0,'#ffb85eba');spill.addColorStop(1,'#ffb85e00');
-  c.fillStyle=spill;c.beginPath();c.moveTo(1536,571);c.lineTo(1290,526);
-  c.lineTo(1290,710);c.lineTo(1536,665);c.fill()
- }
+ windowLight(c,windows,'#a7c4ea',level*(.09-.05*weather.rain-.02*weather.snow));
  c.restore()
 }
 
@@ -1048,10 +1075,11 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  const trips=away.map((a,j)=>a.p?a:{...a,p:leavePose(a.i,a.elapsed??Infinity,a.slot??j,a.returning,a.route)});
  for(const a of overlay.departures||[])trips.push({...a,exiting:true,p:a.p||exitPose(a.route,a.elapsed)});
  const fullWidth=roomWidth(trips);
+ const scenery=roomScenery(west,fullWidth,wing);
  const mini=overlay.scale>0&&overlay.scale<.33;
  for(let offset=officeWidth;offset<fullWidth;offset+=kitchenWidth)kitchen(c,bg,time,offset,fullWidth);
  windowWeather(c,sceneryTime,sky,west,fullWidth);
- swayPlants(c,bg,sceneryTime,sky);
+ swayPlants(c,bg,sceneryTime,sky,scenery.plants);
  if(overlay.door>0)slidingDoors(c,bg,overlay.door);
  for(const {i,p,exiting} of trips)if(!actors.has(i)&&(!exiting||p.w<1)){poses[i]=p;actors.add(i)}
  const groups=poses.map((p,i)=>(visible.has(i)?notes[i]||[]:[]).map((n,j)=>{
@@ -1076,7 +1104,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
   Object.assign(p,pose(i,which,t,place,origin),{guest:true});
   guests.push({i,p})
  }
- castShadows(c,sceneryTime,sky,overlay.darkness||0,west,fullWidth,wing,groups,trips);
+ castShadows(c,sceneryTime,sky,overlay.darkness||0,scenery,wing,groups,trips);
  const badges=[],placed=[],peers=new Map(),hits=[],routes=[];
  for(const i of actors){
   if(i<0)continue;
@@ -1104,11 +1132,6 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
    p.hit={x:p.x,y:p.y,posture:{s:p.s,angle:p.angle,j:p.j},r:52*p.size,i,index:p.j,label:name+(group.length>1?' №'+(p.j+1):'')+(p.n.nickname?' · '+p.n.nickname:''),note:p.n};
    hits.push(p.hit)
   }
-  if(group.length>1){
-   c.save();
-   for(const p of group)marker(c,p.x+(p.x<poses[i].x?-29:29)*p.size,p.y+23*p.size,i,p.j+1,(mini?26:compact?20:16)*p.size);
-   c.restore()
-  }
  }
  for(const trip of trips){
   const {i,id,p:v}=trip;
@@ -1120,8 +1143,13 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
   }else upper(c,photo,i,v,time,modelFor(trip,i));
   c.restore()
  }
- if(overlay.darkness!==1)daylight(c,sceneryTime,sky,overlay.darkness||0);
- if(overlay.darkness>0)night(c,overlay.darkness,fullWidth>officeWidth,sky);
+ if(overlay.darkness!==1)daylight(c,sceneryTime,sky,overlay.darkness||0,scenery);
+ if(overlay.darkness>0)night(c,overlay.darkness,sky,scenery);
+ for(const i of visible)if(groups[i].length>1){
+  c.save();
+  for(const p of groups[i])marker(c,p.x+(p.x<poses[i].x?-29:29)*p.size,p.y+23*p.size,i,p.j+1,(mini?26:compact?20:16)*p.size);
+  c.restore()
+ }
  // Anchor edge desks first. The central desks have room to move their
  // captions inward when the QA and Reviewer goals both need several lines.
  const occupied=hits.map(({x,y,r})=>[x,y,Math.round(r*1.4),Math.round(r*1.4)]);
