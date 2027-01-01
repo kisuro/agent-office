@@ -148,7 +148,7 @@ def public_comment(state, source, p, stamp):
         return clean(entry['label'])[0]
 
 
-def messages(fp, size, meta, actor, peer, aliases, files):
+def messages(fp, size, meta, actor, peer, aliases, files, mission=None):
     pending, rows = {}, {}
     state = dict(meta)
     turn, task, comments = '', None, {}
@@ -167,6 +167,12 @@ def messages(fp, size, meta, actor, peer, aliases, files):
             if not p.get('turn_id') or observe.anon(p['turn_id']) == turn:
                 task = None
             continue
+        if mission:
+            # A delayed record can name an older turn even inside a newer one.
+            explicit = observe.anon(p.get('turn_id') or p.get('turnId'))
+            root = observe.anon(p.get('root_turn_id'))
+            if task != mission or (explicit and explicit not in (turn,mission[1])) or (root and root!=mission[1]):
+                continue
         if task and (text := public_comment(comments, source, p, stamp)):
             rows[('commentary', len(rows))] = dict(sender=actor, stamp=stamp, kind='commentary', text=text, _task=task)
             continue
@@ -214,6 +220,9 @@ def messages(fp, size, meta, actor, peer, aliases, files):
             row.update(body)
         if dispatch['status'] != 'pending' or 'status' not in row:
             row['status'] = dispatch['status']
+    if mission:
+        return [dict(row, _call=key[1] if len(key)==2 else '')
+                for key,row in rows.items() if row['_task']==mission and row.get('status')=='sent']
     return rows.values()
 
 
@@ -270,7 +279,7 @@ def read_opencode(parent, child, roots, project, version):
     return dict(rows=rows, partial=False, version=mark)
 
 
-def read(source, roots, project, a, b, version=''):
+def read(source, roots, project, a, b, version='', mission=None):
     root, files, aliases, chats = source
     for key in (a, b):
         if key in chats:
@@ -303,7 +312,8 @@ def read(source, roots, project, a, b, version=''):
                 meta = sessions.header(fp)
                 if (meta.get('actor') or meta.get('session')) != actor or sessions.project_for(meta['cwd'], roots) != project:
                     raise ValueError()
-                result.extend(messages(fp, size, meta, actor, peer, aliases, files))
+                result.extend(messages(fp, size, meta, actor, peer, aliases, files, mission))
         except (OSError, ValueError, TypeError, RecursionError, KeyError, OverflowError):
             partial = True
+    if mission:return dict(rows=result, partial=partial)
     return dict(rows=list(with_context(result)), partial=partial, version='' if partial else mark)

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import observe
+import missions
 import task_details
 from session_policy import HISTORY, RECENT, project_for
 
@@ -155,14 +156,14 @@ def _comment(raw,before_tool,include_text):
     # An empty filtered comment supersedes the previous caption.
     return task_details.excerpt(part.get('text')) if include_text else ''
 
-def scan(roots,local,now,chats=None):
+def scan(roots,local,now,chats=None,records=None):
     """OpenCode V2. Public excerpts are restricted to the local detail scan."""
     try:
         with closing(_connect()) as db:
-            return _read(db,roots,local,now,chats)
+            return _read(db,roots,local,now,chats,records)
     except (OSError,ValueError,sqlite3.Error):return []
 
-def _read(db,roots,local,now,chats):
+def _read(db,roots,local,now,chats,records=None):
     found=[]
     comments=chats is not None and os.getenv('OFFICE_PLAN_TITLES')!='0'
     with db:
@@ -237,6 +238,8 @@ def _read(db,roots,local,now,chats):
             item=dict(session=session,actor=key if child else '',role=observe.role_index(agent),
                       turn=observe.anon(f'opencode:{sid}:{busy}'),ticket='',pipeline=False,
                       action=action,stamp=stamp,status=status,source='log')
+            if not parent and records is not None and pid in records:
+                records[pid][key]=missions.opencode_turn(item['turn'],key,busy/1000,idle/1000 if idle else None)
             if chats is not None:
                 _work(db,sid,busy,idle,now,item)
                 if child:families.setdefault((pid,parent),set()).add(sid)
@@ -250,11 +253,17 @@ def _read(db,roots,local,now,chats):
             found.append(Activity(pid,key,item,observe.anon(agent),history,detail))
         pairs={}
         for (pid,parent),children in families.items():
+            owner=observe.anon('opencode:'+parent)
+            bucket=records[pid].get(owner) if records and pid in records else None
+            delegated=set()
             for at,sender,receiver,kind,_ in _exchanges(db,parent,children,now):
                 child=sender if kind=='reply' else receiver
                 key=observe.anon('opencode:'+child)
                 edge=dict(stamp=at,sender=observe.anon('opencode:'+sender),
                           receiver=observe.anon('opencode:'+receiver),kind=kind)
+                if bucket and bucket['started']<=at and (not members[parent][4] or at<=members[parent][4]/1000):
+                    if kind=='delegate':delegated.add(child)
+                    if kind!='reply' or child in delegated:missions.opencode_event(bucket,edge)
                 if (pid,key) not in pairs or pairs[pid,key].edge['stamp']<=at:
                     pairs[pid,key]=OpenCodePair(parent,child,edge)
     for (pid,key),pair in pairs.items():chats[pid][key]=pair
