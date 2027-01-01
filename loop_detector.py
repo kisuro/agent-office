@@ -115,19 +115,27 @@ _DIAGNOSTIC = re.compile(r'^(?:FAILED \S+::\S+ - )?'
 _CAUSE = re.compile(r'^(?:error: *)?(?:bad input|invalid (?:argument|input|parameter)|'
                     r'permission denied|no such file or directory|connection refused|'
                     r'file not found|module not found|syntax error)\b', re.I | re.M)
-_STATUS_WORDS = frozenset('command process tool exit exited status code failed error failure '
-                          'returned with non zero nonzero execution'.split())
+# Ignore the entire status line, including quoted command arguments and
+# exception names. A separate diagnostic line can still confirm the cause.
+_STATUS = re.compile(r'\b(?:exit(?:ed|ing)?|return(?:ed)?|status|rc|non[- ]?zero|'
+                     r'failed|code)(?![a-z])|(?:exit|return)[_-]?(?:code|status)|'
+                     r'calledprocesserror', re.I)
 
 
 def _diagnostic(text):
     if not isinstance(text, str) or len(text) > MAX_SIZE or 'tokens truncated' in text:
         return False
-    if _CAUSE.search(text):
-        return True
-    for match in _DIAGNOSTIC.finditer(text):
-        words = re.findall(r'[^\W\d_]+', match[1].lower())
-        if any(word not in _STATUS_WORDS for word in words) or '!=' in match[1]:
+    for line in text.splitlines():
+        if _STATUS.search(line.removeprefix('FAILED ')):
+            continue
+        if _CAUSE.match(line):
             return True
+        match = _DIAGNOSTIC.match(line)
+        if match:
+            words = re.findall(r'[^\W\d_]+', match[1].lower())
+            generic = {'command', 'process', 'tool', 'error', 'failure', 'execution'}
+            if any(word not in generic for word in words) or '!=' in match[1]:
+                return True
     return False
 
 

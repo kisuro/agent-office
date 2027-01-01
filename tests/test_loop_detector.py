@@ -154,6 +154,14 @@ class DetectorTests(unittest.TestCase):
     def test_generic_status_never_confirms_error(self):
         for message in ('Command failed with exit code 1', 'Process exited with code 1.',
                         'Command failed', 'Error: exit code 1', 'Error: Command failed',
+                        'RuntimeError: subprocess exited with code 1',
+                        'RuntimeError: command exited with return code 1',
+                        "subprocess.CalledProcessError: Command 'pytest' returned non-zero exit status 1.",
+                        'RuntimeError: pytest (returncode=1)',
+                        'ExecutionError: pytest returned 1',
+                        'RuntimeError: runner exit_code=1',
+                        'ExecutionError: pytest FAILED (rc=1)',
+                        'ProcessError: pytest status: 1',
                         'ProcessError: exited with code 1.', 'FAILED a::b - Error: exit status 1'):
             for result, error in [(None, message), (None, {'message': message}), (message, None)]:
                 with self.subTest(message=message, error=error):
@@ -182,3 +190,15 @@ class DetectorTests(unittest.TestCase):
                 else:
                     self.assertEqual((warning['level'], warning['attempts'], warning['lastAt']),
                                      ('red', 5, 14))
+
+    def test_status_wrapper_does_not_hide_separate_diagnostic(self):
+        wrapper = "subprocess.CalledProcessError: Command 'pytest' returned non-zero exit status 1."
+        diagnostic = 'AssertionError: expected 3'
+        for result, error in [(wrapper + '\n' + diagnostic, None),
+                              (None, {'message': diagnostic + '\n' + wrapper}),
+                              (diagnostic, {'message': wrapper})]:
+            with self.subTest(result=result, error=error):
+                self.detector = Detector()
+                for i in range(5):
+                    self.attempt(i, result=result, error=error)
+                self.assertEqual(self.detector.warning(5)['level'], 'red')
