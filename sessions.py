@@ -24,6 +24,7 @@ END = {'task_complete', 'turn_complete', 'turn_completed', 'turn_aborted',
 TIME_MARKERS = tuple(name.encode() for name in (*END,'task_started','turn_started','token_count',
                      'wait','Wait','approval','request_user_input','requestUserInput'))
 WAIT_ACTIONS = ('agents','approval','input')
+PLAN_MARKERS = (b'plan_update', b'turn_plan_updated', b'update_plan', b'Plan updated')
 ACTIONS = {'exec_command_begin': 'command', 'exec_command_end': 'result',
            'patch_apply_begin': 'edit', 'patch_apply_end': 'result',
            'mcp_tool_call_begin': 'tool', 'mcp_tool_call_end': 'result',
@@ -581,34 +582,38 @@ def read_log(p,roots,cache,now,local=()):
             offset=f.tell()
             if prefix and earlier['action'] not in WAIT_ACTIONS:
                 head=raw[:1024]
-                if not any(marker in head for marker in TIME_MARKERS):continue
+                if not any(marker in head for marker in TIME_MARKERS):
+                    if '_missions' not in s or not any(marker in head for marker in PLAN_MARKERS):continue
             try:
                 rec=obj(json.loads(raw))
                 if prefix:
                     update(earlier,rec,timing_only=True)
                     for key in carry:
                         if key in earlier:s[key]=earlier[key]
-                    if '_missions' in s and rec.get('type')=='event_msg':
-                        data=obj(rec.get('payload'))
-                        event=data.get('type')
-                        stamp=when(rec.get('timestamp'))
-                        if 0<stamp<=now+30 and (event in ('task_started','turn_started') or event in END):
-                            missions.observe(s,data,stamp,[],'',{},event in END,partial=True)
-                elif '_missions' in s:
+                if '_missions' in s:
                     links=s.get('links',[])
-                    update(s,rec)
+                    if not prefix:update(s,rec)
                     if rec.get('type') not in ('event_msg','response_item'):continue
                     data=obj(rec.get('payload'))
                     stamp=when(rec.get('timestamp'))
                     event=data.get('type')
                     if not isinstance(event,str) or not 0<stamp<=now+30:continue
+                    # Preserve explicit plan records across the tail boundary.
+                    # Older operations, messages and tool output stay excluded.
+                    if prefix:
+                        if rec['type']=='event_msg':
+                            if event not in ('task_started','turn_started','plan_update','turn_plan_updated') and event not in END:continue
+                        elif event not in ('function_call','custom_tool_call','function_call_output','custom_tool_call_output'):
+                            continue
                     fresh=[]
                     for edge in reversed(s.get('links',[])):
                         if links and edge is links[-1]:break
                         fresh.append(edge)
-                    args=parse_object(data.get('arguments')) if event=='function_call' else {}
-                    missions.observe(s,data,stamp,fresh,call_id(data),args,event in END)
-                else:update(s,rec)
+                    args={}
+                    if event in ('function_call','custom_tool_call') and task_details.tool_name(data.get('name'))=='update_plan':
+                        args=parse_object(data.get('arguments') or data.get('input'))
+                    missions.observe(s,data,stamp,fresh,call_id(data),args,event in END,partial=prefix)
+                elif not prefix:update(s,rec)
             except (ValueError,TypeError,RecursionError):continue
         cache[p]=(signature,offset,s)
         return s
