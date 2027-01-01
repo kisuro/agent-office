@@ -15,7 +15,10 @@ import task_details
 
 def indexes(scanner, projects):
     """Group allowed files in one pass, keeping aliases local to each project."""
-    sources = {pid: (scanner.home / 'sessions', {}, {}, scanner.oc_chats.get(pid, {})) for pid in projects}
+    sources = {pid: (scanner.home / 'sessions', {}, {}, dict(scanner.oc_chats.get(pid, {}))) for pid in projects}
+    for pid,(_,_,_,chats) in sources.items():
+        for key,(edge,rows) in getattr(scanner,'claude_chats',{}).get(pid,{}).items():
+            chats[key]=(None,rows,edge)
     for path, (_, _, state) in scanner.cache.items():
         if not state or state['pid'] not in sources:
             continue
@@ -297,6 +300,12 @@ def read(source, roots, project, a, b, version='', mission=None):
         if key in chats:
             parent, child, edge = chats[key]
             if {a, b} == {edge['sender'], edge['receiver']}:
+                if parent is None:
+                    # Claude rows contain only locally filtered assignments, never tool output.
+                    rows=[r for r in child if time.time()-r['stamp']<sessions.HISTORY]
+                    mark=hashlib.sha256(json.dumps(rows,sort_keys=True).encode()).hexdigest()
+                    if version==mark:return dict(unchanged=True)
+                    return dict(rows=rows,partial=True,version=mark)
                 return read_opencode(parent, child, roots, project, version)
     if a == b or a not in files or b not in files or root.is_symlink():
         return dict(rows=[], partial=True)
