@@ -1,17 +1,19 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#242529"><title>Agent Office</title>
+<meta name="theme-color" id="themeColor" content="#0f1d21"><title>Agent Office</title>
 <link rel="stylesheet" href="/assets/style.css">
 <script defer src="/assets/room.js"></script><script defer src="/assets/chat.js"></script><script defer src="/assets/missions.js"></script><script defer src="/assets/cost_math.js"></script><script defer src="/assets/costs.js"></script><script defer src="/assets/sources.js"></script><script defer src="/assets/app.js"></script></head>
 <body>
 <header><div class="wrap bar">
-<div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" fill="#eac487" aria-hidden="true"><rect x="1" y="1" width="13" height="13" rx="4"/><rect x="17" y="1" width="13" height="13" rx="4"/><rect x="1" y="17" width="13" height="13" rx="4"/><circle cx="23.5" cy="23.5" r="6.5" fill="#c6c7ce"/></svg>Agent Office</div>
+<div class="brand"><svg aria-hidden="true" viewBox="0 0 32 32" width="27" height="27" fill="currentColor">
+<path d="M1 1h8v6H7v2H1zm11 0h8v6h-8zm11 0h8v8h-6V7h-2zM1 12h6v8H1zm24 0h6v8h-6zM1 23h6v2h2v6H1zm11 2h8v6h-8zm13-2h6v8h-8v-6h2z"/>
+<circle cx="16" cy="16" r="5"/></svg>Agent Office</div>
 <nav id="tabs"></nav>
 <button id="theme" type="button" aria-label="Light theme" title="Light theme">
 <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
 <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
-<path class="moon" d="M21 13A9 9 0 0 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+<path class="moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
 </svg></button><button id="signinLanguage" type="button">Русский</button><button hidden id="profile"></button>
 </div></header>
 <noscript>Open the URL printed by Agent Office in a JavaScript-enabled browser. / Для подключения откройте адрес запущенного офиса в браузере с JavaScript.</noscript>
@@ -38,7 +40,7 @@
 <div id="map"><canvas width="1536" height="1024" id="room" aria-label="Agent desks by role" data-ru-aria-label="Расположение агентов по ролям" data-en-aria-label="Agent desks by role"></canvas>
 <button id="exitZoom" type="button" data-ru="Выйти ↙">Exit ↙</button></div>
 <div id="overview" hidden></div>
-<div class="row foot" id="liveFoot"><span id="summary"></span><div class="buttons"><button id="replayOpen" data-ru="Повтор событий" hidden>Agent Replay</button><button id="demo">Simulation</button></div></div>
+<div class="row foot" id="liveFoot"><span id="summary"></span><div class="buttons"><button id="replayOpen" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2"/></svg><span data-ru="Повтор событий">Agent Replay</span></button><button id="demo">Simulation</button></div></div>
 <section id="replayConsole" hidden>
 <div class="row"><label><span data-ru="Дата по местному времени">Date (local time)</span> <select id="replayDate"></select></label>
 <button id="replayExit" data-ru="К текущим событиям">Back to live</button></div>
@@ -60,21 +62,24 @@
 <section class="panel team">
 <details class="fold" open>
 <summary class="row" aria-labelledby="teamHeading"><h2 id="teamHeading"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a7 5 0 0 1 14 0v1M16 5a3 3 0 0 1 0 6m2 3q4 1 4 5v1"/></svg><span data-ru="Команда">Team</span></h2><span id="active"></span></summary>
-<p id="teamHint" class="hint" data-ru="Имя открывает историю агента. Роль фильтрует журнал событий.">Select a name for history or a role to filter the log.</p><div id="roster"></div>
+<p id="teamHint" class="hint" data-ru="Выберите имя, чтобы открыть историю агента, или роль, чтобы отфильтровать журнал.">Select a name to see agent history or a role to filter the log.</p><div id="roster"></div>
 </details>
 </section>
 </div>
 <div class="rail">
 <aside class="panel" id="replayRail" hidden>
 <h2 id="replayHeading"></h2><div id="replayTotals"></div>
-<h2 data-ru="События по порядку">Events in order</h2><div id="replayEvents"></div>
+<h2 data-ru="Хронология событий">Event timeline</h2><div id="replayEvents"></div>
 </aside>
 <section class="panel" id="chatPanel" aria-labelledby="chatHeading" hidden>
 <div class="row"><h2 id="chatHeading"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path d="M7 18l-4 3V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7ZM8 9h8m-8 4h5"/></svg><span data-ru="Чат агентов">Agent chat</span></h2><button id="closeChat" aria-label="Close chat" data-en-aria-label="Close chat" data-ru-aria-label="Закрыть чат">✕</button></div>
 <div id="chatTitle"></div><div id="chatBody"></div>
 </section>
 <aside class="panel" id="liveRail">
-<div class="missionTabs"><button id="taskTab" aria-pressed="false" aria-controls="missionList" data-ru="Задача">Task</button><button id="logTab" aria-pressed="true" aria-controls="logPanel" data-ru="Журнал">Activity log</button></div>
+<div class="missionTabs">
+<button id="taskTab" aria-pressed="false" aria-controls="missionList"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17"><path d="M5 8v11h6M5 12h6M3 4h16v4H3zm11 8h7m-7 7h7"/></svg><span data-ru="Задача">Task</span></button>
+<button id="logTab" aria-pressed="true" aria-controls="logPanel"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg><span data-ru="Журнал">Activity log</span></button>
+</div>
 <section id="missionList" aria-labelledby="taskTab" hidden></section>
 <div id="logPanel">
 <details class="fold" open>

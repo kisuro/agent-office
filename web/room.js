@@ -1,6 +1,18 @@
 const tags=['ORCHESTRATOR','ANALYSIS / PLAN','WRITER','DESIGNER','DEVELOPER','REVIEWER','QA','RELEASE'];
-const graphite='#242529';
-const palette=['#ffc338','#438bff','#bfc4cf','#ff79a1','#54c6f5','#ff8b21','#ab70ec','#fb604c'];
+const graphite='#0f1d21';
+const palette=['#f5c976','#77abf8','#c5ceda','#f797ad','#62d5c1','#ff9e59','#c1a2fc','#ff7969'];
+const inkPlate={paper:'#10262a',ink:'#fffdf5',body:'#d3e2e0',edge:'#e5f2e867',wait:'#e0c8ff'};
+const ivoryPlate={paper:'#fffdf4',ink:'#102c2e',body:'#375153',edge:'#30231c66',wait:'#633c81'};
+// All labels share a cut edge of the agent's role colour. Keep the centre
+// opaque so text stays readable on dark timber and sunlit stone alike.
+function plate(c,style,i,x,y,w,h,small=false){
+ c.save();c.shadowColor='#080c11a0';c.shadowBlur=small?12:9;c.shadowOffsetY=small?6:4;
+ const r=small?14:10;
+ rect(c,x,y,w,h,r,style.paper,style.edge);
+ c.shadowColor='transparent';c.clip();
+ c.fillStyle=palette[i];c.fillRect(x,y,small?11:7,h);
+ c.restore()
+}
 // Head pivot, coat colours, individual workstation clipping bounds and hair silhouettes.
 const people=[
  [771,171,'#303750',[556,68,413,239],[[0,-31],[14,-28],[22,-19],[22,-6],[18,10],[12,21],[0,26],[-16,19],[-21,9],[-21,-13],[-15,-24]],49],
@@ -88,7 +100,10 @@ function gradient(c,color,x,y,a,b){let g=c.createLinearGradient(x,y,a,b);g.addCo
 function upper(c,photo,i,p,t=0,face=i){
  const shade=people[i][2],{leg,s}=p;
  const rhythm=t*1.36+i*2.1+face*.73+(p.j||0)*1.7;
+ // A seated speaker turns before the reaching arm. Let the wrist settle
+ // a little later than the shoulder, without moving the hit target.
  const gesture=t?s*Math.max(0,Math.sin(rhythm))**3:0;
+ const turn=t?s*Math.max(0,Math.sin(rhythm+.24))**3:0;
  const nod=s*Math.max(0,Math.sin(rhythm*.68-1))**4;
  c.save();c.translate(p.x,p.y);c.rotate(p.angle*Math.PI/180);
  const alpha=.86+.14*s;c.scale(alpha,alpha);
@@ -100,16 +115,16 @@ function upper(c,photo,i,p,t=0,face=i){
   rect(c,-10,dy-22,20,36,9,'#292425');rect(c,-9,dy-24,18,13,6,'#392c25');
   rect(c,-12,dy-8,24,31,9,'#333339');c.restore()
  }
- c.translate(leg*2+fidget(p.n,t),-3*leg*leg-gesture*3);c.rotate(-leg*.085);
+ c.translate(leg*2+fidget(p.n,t)+turn*3,-3*leg*leg-turn*4);c.rotate(-leg*.085+turn*.09);
  jacket(c,i,0);
  for(let sign of [-1,1]){
-  const reach=gesture*(sign===1?22:6);
+  const reach=gesture*(sign===1?24:6);
   let armY=-leg*sign*20-s*29-reach;
-  const hx=sign*(46-s*12+gesture*8);
+  const hx=sign*(46-s*12+gesture*8)-reach*.25;
   sleeve(c,shade,sign,10,sign*(46+4*gesture),3+armY*.38,hx,armY-17);
   hand(c,hx,armY-17,-s*sign*.4+gesture*.42,sign,rhythm,false,gesture)
  }
- hair(c,photo,face,leg*1.5,-10-5*nod-3*gesture,.13*leg+.24*s*Math.sin(rhythm*.74));
+ hair(c,photo,face,leg*1.5,-10-5*nod-3*gesture,.13*leg+.21*s*Math.sin(rhythm*.74)+turn*.15);
  c.restore()
 }
 function fitRole(c,name,limit){
@@ -119,7 +134,7 @@ function fitRole(c,name,limit){
  return name.slice(0,end).trimEnd()+'…'
 }
 function badge(c,i,p,small,placed,role,count=0){
- const col=palette[i],a=people[i];
+ const a=people[i];
  let by=a[5]+(p.y-a[1])+((p.y-a[5]-(p.y-a[1]))-86)*p.w;
  let dx=p.x,dy=by;
  if(p.s>0){
@@ -128,22 +143,23 @@ function badge(c,i,p,small,placed,role,count=0){
  if(lower)dx+=Math.sin(Math.PI*p.s)*(p.x>770?140:-140);
  dx+=(p.x<770?-24:24)*p.s
  }
- let size=small?34:21;
+ const size=small?36:22;
  if(small&&i===0&&p.w===0)dy+=3;
 
  setFont(c,size);
  const suffix=count>1&&role!=='Product owner'?' ×'+count:'';
  const name=fitRole(c,role,400-c.measureText(suffix).width)+suffix;
- const tw=c.measureText(name).width+57,h=small?50:34;
+ const tw=c.measureText(name).width+46,h=small?48:32;
  for(const [x,y,width,height] of placed){
    let gap=(width+tw)/2+7;
    if(Math.abs(y-dy)<(height+h)/2+4 && Math.abs(dx-x)<gap)dx=x+(dx>x?gap:-gap)
  }
  dx=Math.min(1530-tw/2,Math.max(6+tw/2,dx));
- c.save();c.translate(dx,dy);c.shadowBlur=7;c.shadowOffsetY=3;c.shadowColor='#29170966';
- rect(c,-tw/2,-h/2,tw,h,11,graphite+'f5','#ffffffaa');c.shadowColor='transparent';
- orb(c,-tw/2+21,0,small?8:6.5,col);
- c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';c.fillText(name,10,1);c.restore();
+ c.save();c.translate(dx,dy);
+ // Unoccupied desks use quiet, recessed metal signs in both themes.
+ rect(c,-tw/2,-h/2,tw,h,5,'#132125f5','#d8be8f9c');
+ orb(c,-tw/2+17,0,small?7:5,palette[i]);
+ c.fillStyle='#efe5cf';c.textAlign='center';c.textBaseline='middle';c.fillText(name,8,1);c.restore();
  return [dx,dy,tw,h]
 }
 // Joint positions in office pixels, relative to the head at each workstation.
@@ -162,8 +178,8 @@ function jacket(c,i,lean){
  c.quadraticCurveTo(0,back+16,-40,back-12);
  c.fillStyle=cloth;c.fill();c.shadowColor='transparent';
  c.clip();
- const light=c.createLinearGradient(0,top,0,back);
- light.addColorStop(0,'#fff1d75c');light.addColorStop(.26,'#fff1d700');light.addColorStop(1,'#130e184f');
+ const light=c.createLinearGradient(-14,top,8,back);
+ light.addColorStop(0,'#c9fffa99');light.addColorStop(.33,'#fff1d700');light.addColorStop(1,'#130e184f');
  c.fillStyle=light;c.fillRect(-50,top,100,back-top+8);
  if([2,3,6].includes(i)){
   for(let x=-32;x<=32;x+=4){
@@ -176,6 +192,9 @@ function jacket(c,i,lean){
   c.strokeStyle='#1b101438';c.lineWidth=2;c.stroke();
   c.translate(side*1.5,0);c.strokeStyle='#fff2d52b';c.lineWidth=1;c.stroke();c.translate(-side*1.5,0)
  }
+ // Contrast piping follows the shoulder seam even on a forward lean.
+ c.beginPath();c.moveTo(-44,top+14);c.quadraticCurveTo(0,top-6,44,top+14);
+ c.strokeStyle=palette[i];c.lineWidth=3.5;c.stroke();
  c.translate(0,top+9);
  if(i===4){
   c.beginPath();c.moveTo(-26,4);c.quadraticCurveTo(0,62,26,4);
@@ -228,6 +247,10 @@ function hair(c,photo,i,x,y,angle){
  c.beginPath();mask.forEach(([a,b],k)=>k?c.lineTo(a,b):c.moveTo(a,b));c.closePath();
  c.fillStyle='#332322';c.fill();c.shadowColor='transparent';c.clip();
  c.drawImage(photo,sx-42,sy-40,84,92,-42,-40,84,92);
+ // Rim light catches the hair at the crown as the head turns.
+ const rim=c.createLinearGradient(-18,-29,12,24);
+ rim.addColorStop(0,'#b7fff694');rim.addColorStop(.28,'#acf1ef00');rim.addColorStop(1,'#36141755');
+ c.fillStyle=rim;c.fillRect(-42,-40,84,92);
  if(i===6)rect(c,-12,19,24,4,2,'#cd9952');
  c.restore()
 }
@@ -240,7 +263,11 @@ const monitors=[
 ];
 function monitorMotion(c,[x,y,w,h,slope],t){
  c.save();c.translate(x,y);c.transform(1,slope,0,1,0,0);
- c.fillStyle='#10263cf5';c.fillRect(0,0,w,h);
+ // Cool spill on the desk beneath the glass.
+ const spill=c.createRadialGradient(w/2,h-4,0,w/2,h,w*.72);
+ spill.addColorStop(0,'#65ead373');spill.addColorStop(1,'#43dad000');
+ c.fillStyle=spill;c.fillRect(-w*.24,0,w*1.48,h+60);
+ rect(c,-1,-1,w+2,h+2,4,'#0b292e','#6dbbb3');
  // A new line grows at the bottom, then the completed lines scroll up.
  const tick=t*1.35,line=Math.floor(tick),progress=tick-line;
  const scroll=ease(clamp((progress-.8)*5)),step=h/5;
@@ -249,10 +276,10 @@ function monitorMotion(c,[x,y,w,h,slope],t){
   if(top<0)continue;
   const width=(w-26)*(.45+(k*3%7)*.085);
   const typed=row===4?Math.floor(clamp(progress/.72)*12)/12:1;
-  c.fillStyle=k%2?'#71d4ff':'#75ebc4';
+  c.fillStyle=k%2?'#f7cf8b':'#75ebc4';
   c.fillRect(left,top,Math.min(width*typed,13),3);
   if(width*typed>17){
-   c.fillStyle='#b4d2f4';c.fillRect(left+17,top,width*typed-17,3)
+   c.fillStyle='#c2dfd9';c.fillRect(left+17,top,width*typed-17,3)
   }
   if(row===4&&progress<.8){
    c.fillStyle='#fff1b3';c.fillRect(left+width*typed+2,top-1,3,5)
@@ -266,21 +293,35 @@ function fidget(note,t){
  const u=(t-note.loopSince/1000)/.85;
  return u>0&&u<1?3*Math.sin(4*Math.PI*u)*Math.sin(Math.PI*u):0
 }
+// A leather shell and brass swivel base fit both the full and shallow desks.
+// Draw the silhouette directly so no rectangular atlas crop covers the floor.
+function deskChair(c,back){
+ c.save();c.shadowColor='#180d09bc';c.shadowBlur=8;c.shadowOffsetY=6;
+ const low=back+26;
+ for(const side of [-1,1]){
+  const x=side*20;
+  segment(c,0,low-8,x,low+12,5,'#e1af5f');
+  orb(c,x,low+12,4,'#1b1715')
+ }
+ rect(c,-40,14,80,back-6,23,gradient(c,'#986543',-42,0,42,0),'#e1bc84');
+ c.shadowColor='transparent';
+ const leather=c.createLinearGradient(0,back,0,low+8);
+ leather.addColorStop(0,'#dfa879');leather.addColorStop(.4,'#a36b40');leather.addColorStop(1,'#563527');
+ c.beginPath();c.moveTo(-36,back-3);c.quadraticCurveTo(0,back+12,36,back-3);
+ c.quadraticCurveTo(37,low,16,low+2);c.quadraticCurveTo(-36,low+10,-36,back-3);
+ c.fillStyle=leather;c.fill();c.strokeStyle='#efc893';c.lineWidth=1.6;c.stroke();
+ c.beginPath();c.moveTo(-31,back+4);c.quadraticCurveTo(0,back+16,31,back+4);
+ c.strokeStyle='#7a452a';c.lineWidth=2;c.stroke();c.restore()
+}
 function deskMotion(c,photo,i,t,sleep,face,note){
  const [x,y,color]=people[i],phase=t+i*1.73+face*.53,breath=Math.sin(phase*2.15);
  // Pause between bursts of typing to lean back and glance across the desk.
  const glance=t?(1-sleep)*ease(clamp((Math.sin(phase*.81)-.65)*3)):0;
  c.save();c.translate(x,y);
- // Take just the chair back from the occupied desk, leaving the empty
- // desktop intact even when the arms move away from the keyboard.
- const rim=[68,63,59,64,67,66,58,70][i];
- rect(c,-38,20,76,rim-12,17,gradient(c,'#51392b',-42,0,42,0));
- c.save();c.beginPath();c.moveTo(-50,rim-3);
- c.quadraticCurveTo(0,rim+12,50,rim-3);c.lineTo(50,105);c.lineTo(-50,105);c.clip();
- c.drawImage(photo,x-50,y+rim-3,100,48,-50,rim-3,100,48);
- c.restore();
- const lean=sleep*(33+breath*1.8)-glance*7+breath*1.2;
- c.translate(fidget(note,t),0);
+ deskChair(c,[68,63,59,64,67,66,58,70][i]);
+ // The neck follows the shoulders during a glance.
+ const lean=sleep*(33+breath*1.8)-glance*8+breath*1.2;
+ c.translate(fidget(note,t)+glance*(i%2?3:-3),0);
  c.save();c.translate(0,17);jacket(c,i,lean);c.restore();
  for(let side of [-1,1]){
   const [a,b]=wrists[i][side===1?1:0];
@@ -494,8 +535,41 @@ function cup(c,x,y){
 // Both extensions use the same floorboards, three window panes and baseboard.
 function sideRoom(c,bg,x,width){
  for(let row=0;row<23;row++)c.drawImage(bg,147,297+row%2,260,43,x,31+row*42,width,42);
+ // Brass and oak skirting brings the same finish into the annexes.
+ for(const left of [x+22,x+width-29]){
+  rect(c,left,45,7,945,2,'#432f23aa');rect(c,left+2,45,2,945,1,'#e6b987a8')
+ }
  c.drawImage(bg,601,0,324,65,x,0,width,65);
  c.drawImage(bg,481,978,184,46,x,978,width,46)
+}
+function threshold(c,bg,x,y,w){
+ c.save();c.shadowColor='#210f0e78';c.shadowBlur=9;c.shadowOffsetY=6;
+ c.drawImage(bg,450,416,71,77,x,y,w,78);c.shadowColor='transparent';
+ for(const top of [y-4,y+73]){
+  rect(c,x,top,w,9,3,'#493122','#dfb974');
+  rect(c,x+w/2-20,top-3,40,12,3,gradient(c,'#d7b379',x+w/2-28,0,x+w/2+28,0),'#f4d395')
+ }
+ c.restore()
+}
+// Inlaid brass and peacock-blue wool around the round table. Stay outside
+// the four chairs and inside the perspective ellipse in the illustration.
+function carpet(c){
+ c.save();c.translate(767,518);c.scale(1,.92);
+ c.beginPath();c.arc(0,0,212,0,Math.PI*2);c.strokeStyle='#0c393dec';c.lineWidth=19;c.stroke();
+ for(const r of [202,219]){
+  c.beginPath();c.arc(0,0,r,0,Math.PI*2);c.strokeStyle='#e7bb78';c.lineWidth=2;c.stroke()
+ }
+ c.beginPath();
+ for(let i=0;i<64;i++){
+  const a=i*Math.PI/32,x=Math.cos(a),y=Math.sin(a);
+  const end=i%4?211:216;
+  c.moveTo(x*205,y*205);c.lineTo(x*end,y*end)
+ }
+ c.strokeStyle='#e6c59199';c.lineWidth=2.3;c.stroke();
+ for(const side of [-1,1]){
+  orb(c,side*211,0,6,'#ebc281');orb(c,0,side*211,6,'#ebc281')
+ }
+ c.restore()
 }
 const kitchenChairs=[115,367];
 function kitchenChair(c,bg,x,y){
@@ -514,19 +588,25 @@ function kitchen(c,bg,t,offset,width){
  sideRoom(c,bg,0,w);
  if(offset+w===width)c.drawImage(bg,1495,150,41,678,w-27,50,27,928);
  c.save();c.shadowBlur=14;c.shadowOffsetY=9;c.shadowColor='#1b1209ac';
- rect(c,56,258,365,651,58,'#41494a','#cda271');
+ rect(c,56,258,365,651,58,'#234649','#cda271');
  c.save();c.beginPath();c.roundRect(58,260,361,647,56);c.clip();c.shadowColor='transparent';
- c.globalAlpha=.68;
+ c.globalAlpha=.44;
  for(let y=260;y<907;y+=36)c.drawImage(bg,730,624,76,28,58,y,361,36);
  c.restore();
  rect(c,55,90,374,130,16,'#5d402c','#c09065');
  rect(c,55,77,374,122,16,'#b68964','#ebc489');
- rect(c,144,295,194,587,55,'#5d402c','#d4a675');
+ rect(c,144,295,194,587,55,'#432d21','#d4a675');
  rect(c,144,284,194,587,55,'#d7c3ab','#fff2d9');
  c.restore();
  c.save();c.beginPath();c.roundRect(145,285,192,585,54);c.roundRect(56,78,372,120,15);c.clip();c.globalAlpha=.55;
  for(let y=78;y<870;y+=37)c.drawImage(bg,151,304,230,31,55,y,374,37);
  c.restore();
+ // Linen runner, brass coasters and the same porcelain as the kettle bar.
+ rect(c,206,287,70,583,23,'#193b3cc4','#daa96b');
+ for(const y of [337,433,714]){
+  orb(c,242,y,22,'#1c201fa0');orb(c,241,y-2,21,'#b89563');orb(c,241,y-2,19,'#664328');
+  cup(c,241,y-3)
+ }
  for(const y of restY)for(const x of kitchenChairs)kitchenChair(c,bg,x,y);
  for(const [x,y] of kitchenLamps){
   c.save();c.beginPath();c.arc(x,y,18,0,2*Math.PI);c.roundRect(x-9,y+13,25,23,11);c.clip();
@@ -555,11 +635,7 @@ function kitchen(c,bg,t,offset,width){
  c.drawImage(bg,746,511,28,24,80,147,24,21);
  c.restore();
  if(offset!==officeWidth)return;
- c.drawImage(bg,450,416,71,77,1454,579,121,78);
- for(const y of [573,655]){
-  rect(c,1453,y,123,9,3,'#493122','#dfb974');
-  rect(c,1497,y-3,36,12,3,'#d69d4c','#ffe392')
- }
+ threshold(c,bg,1454,579,121)
 }
 function phoneUser(c,photo,i,p,t,face){
  const color=people[i][2],f=t+i*1.15+p.y*.017;
@@ -632,12 +708,12 @@ function transfer(c,p,q,edge,t,small,blocks,west=0,east=officeWidth){
   const v=curve(u),prev=curve(u-.01);
   c.save();c.translate(v.x,v.y);c.rotate(Math.atan2(v.y-prev.y,v.x-prev.x));
   c.beginPath();c.moveTo(size*.5,0);c.lineTo(-size*.62,-size*.57);c.lineTo(-size*.36,0);c.lineTo(-size*.62,size*.57);c.closePath();
-  c.lineWidth=small?5:3.5;c.strokeStyle='#18191d';c.stroke();c.fillStyle=color;c.fill();c.restore()
+  c.lineWidth=small?5:3.5;c.strokeStyle=graphite;c.stroke();c.fillStyle=color;c.fill();c.restore()
  }
- const phase=(t*.49+edge.a*.23+edge.b*.13)%1,w=small?9:5;
- stroke(0,1,w+4,'#18191de6');stroke(0,1,w,col);
+ const phase=(t*.49+edge.a*.23+edge.b*.13)%1,w=small?10:5;
+ stroke(0,1,w+5,'#0c191fe6');stroke(0,1,w,col);
  const from=curve(0);
- orb(c,from.x,from.y,w+4,'#18191d');orb(c,from.x,from.y,w+1,col);
+ orb(c,from.x,from.y,w+5,graphite);orb(c,from.x,from.y,w+2,col);orb(c,from.x,from.y,w*.58,graphite);
  if(t&&phase<.83){
   const u=phase/.83,dot=curve(u),prev=curve(u-.01);
   const size=Math.min(small?26:19,d*.09)*clamp(Math.min(u,1-u)*7);
@@ -649,7 +725,7 @@ function transfer(c,p,q,edge,t,small,blocks,west=0,east=officeWidth){
   }
   c.save();c.translate(dot.x,dot.y);c.rotate(Math.atan2(dot.y-prev.y,dot.x-prev.x));
   c.beginPath();c.moveTo(size,0);c.lineTo(-size,-size*.8);c.lineTo(-size*.55,0);c.lineTo(-size,size*.8);c.closePath();
-  c.lineWidth=3;c.strokeStyle='#18191d';c.stroke();c.fillStyle='#fffefa';c.fill();
+  c.lineWidth=3;c.strokeStyle=graphite;c.stroke();c.fillStyle='#fffefa';c.fill();
   c.beginPath();c.moveTo(size,0);c.lineTo(-size*.55,0);c.lineTo(-size,size*.8);
   c.fillStyle=col;c.fill();c.restore()
  }else if(t){
@@ -657,18 +733,18 @@ function transfer(c,p,q,edge,t,small,blocks,west=0,east=officeWidth){
   c.save();c.globalAlpha=1-u;c.strokeStyle='#fffefa';c.lineWidth=w*.7;
   c.beginPath();c.arc(end.x,end.y,(w+4)*(1+2*u),0,Math.PI*2);c.stroke();c.restore()
  }
- pointer(1,small?33:23,col);c.restore()
+ pointer(1,small?37:25,col);c.restore()
  return Array.from({length:33},(_,i)=>curve(i/32))
 }
 
-function balloon(c,i,p,list,small,role,count,t,placed,number=0){
- const n=list[0],z=n.waiting;
+function balloon(c,i,p,style,small,role,count,t,placed,number){
+ const n=p.n,z=n.waiting;
  const origin=n.previous?(n.en?'latest':'последнее'):n.origin?.toLowerCase();
  const suffix=number?' №'+number+' / '+count:count>1?' ×'+count:'';
  const detail=suffix+(n.nickname?' · '+n.nickname:'')+(origin?' · '+origin:'');
  const bottom=p.y-(p.w?41:46)-(z?28:0);
  const high=i===0&&bottom<145&&!z;
- const head=small?(high?26:29):22,margin=small?17:15,top=small?(high?37:42):34;
+ const head=small?(high?27:30):25,margin=small?14:12,top=small?(high?37:42):34;
  // Use the gap between the two neighbouring desks for a third line of
  // context above the owner. Never expand into an occupied caption.
  let limit=small?422:374;
@@ -709,7 +785,7 @@ function balloon(c,i,p,list,small,role,count,t,placed,number=0){
  setFont(c,head);
  const zz=small?96:74;
  const title=(role===tags[i]?role:fitRole(c,role,Math.max(160,limit-26-(z?zz:0)-width(detail))))+detail;
- const w=Math.ceil(Math.max(bodyWidth,Math.min(limit,width(title)+26+(z?zz:0)))+2*margin);
+ const w=Math.ceil(Math.max(bodyWidth,Math.min(limit,width(title)+(z?zz:0)))+2*margin+6);
  const h=top+line*lines.length+(high?10:small?13:12);
  // Bottom-row captions would otherwise cover the people in the top chairs.
  const screenTop=p.annex?p.y-108:monitors[i][0][1];
@@ -719,30 +795,23 @@ function balloon(c,i,p,list,small,role,count,t,placed,number=0){
  const below=p.s>.5&&p.y>510||atDesk&&!p.annex&&i!==0&&h>screenTop+10;
  // Leave a clear band between headers at the table and those at side desks.
  const center=p.x+(p.x<770?-1:1)*p.s*w*.25;
- const desired=below?p.y+54:Math.max(7,p.annex?p.y-184:0,atDesk?screenTop-h-13:bottom-h-9-24*p.s);
+ const desired=below?p.y+54:Math.max(7,p.annex?p.y-174:0,atDesk?screenTop-h-13:bottom-h-9-24*p.s);
  const [x,cap]=p.x<0?[p.x,desired]:placePlate(center,desired,w,h,placed);
  const left=x-w/2,base=cap+h,tip=Math.max(left+24,Math.min(left+w-24,p.x));
- const bg=z?'#f0ebff':'#fffefa',dark=z?'#3f345a':graphite;
- c.save();c.shadowColor='#160d0866';c.shadowBlur=9;c.shadowOffsetY=4;
- rect(c,left,cap,w,h,small?15:11,dark,'#ffffffaa');c.shadowColor='transparent';
- if(below){
-  c.beginPath();c.moveTo(tip-12,cap+3);c.lineTo(p.x,cap-13);c.lineTo(tip+12,cap+3);
-  c.fillStyle=dark;c.fill()
- }
- c.beginPath();c.roundRect(left+1,cap+top,w-2,h-top-1,[0,0,11,11]);
- if(!below){
-  c.moveTo(tip+12,base-3);c.lineTo(p.x,base+13);c.lineTo(tip-12,base-3);c.closePath()
- }
- c.fillStyle=bg;c.fill();
- orb(c,left+margin+5,cap+top/2,small?8:6,palette[i]);
- c.textBaseline='middle';c.textAlign='left';c.fillStyle='#fff';
- c.fillText(title,left+margin+22,cap+top/2+1,w-2*margin-22-(z?zz:0));
+ c.save();
+ plate(c,style,i,left,cap,w,h,small);
+ const anchor=below?cap:base,dir=below?-1:1;
+ c.beginPath();c.moveTo(tip-11,anchor-3*dir);c.lineTo(tip,anchor+10*dir);
+ c.lineTo(tip+11,anchor-3*dir);c.fillStyle=style.paper;c.fill();
+ const inset=left+margin+4;
+ c.textBaseline='middle';c.textAlign='left';c.fillStyle=style.ink;
+ c.fillText(title,inset,cap+top/2+4,w-2*margin-(z?zz:0));
  if(z){
   setFont(c,small?29:21);
-  c.fillStyle='#e2d5ff';c.fillText('Zzzz…',left+w-margin-zz+6,cap+top/2+Math.sin(t*3)*2)
+  c.fillStyle=style.wait;c.fillText('Zzzz…',left+w-margin-zz+6,cap+top/2+4+Math.sin(t*3)*2)
  }
- c.textAlign='center';c.fillStyle=dark;setFont(c,font,false);
- lines.forEach((s,j)=>c.fillText(s,x,cap+top+line*(j+.5)+(high?4:small?7:6)));
+ c.fillStyle=z?style.wait:style.body;setFont(c,font,false);
+ lines.forEach((s,j)=>c.fillText(s,inset,cap+top+line*(j+.5)+1));
  c.restore();return [x,cap+h/2,w,h]
 }
 
@@ -750,32 +819,35 @@ function workroom(c,bg,west,layout){
  c.save();
  for(let x=-west;x<0;x+=wingColumn)sideRoom(c,bg,x,wingColumn);
  c.drawImage(bg,0,150,56,678,-west,50,28,928);
- c.drawImage(bg,450,416,71,77,-63,573,143,78);
- for(const y of [568,650])rect(c,-63,y,143,9,3,'#563c24','#dfb974');
- for(const {x,y,i} of layout.values()){
+ threshold(c,bg,-63,579,143);
+ for(const {x,y} of layout.values()){
   c.save();c.translate(x,y);
-  c.beginPath();c.roundRect(-153,-96,310,168,[30,30,30,72]);c.roundRect(-148,-116,274,88,21);c.clip();
+  c.shadowBlur=11;c.shadowOffsetY=7;c.shadowColor='#2213098a';
+  rect(c,-168,-122,336,208,38,'#284446','#c3a16b');
+  c.shadowColor='transparent';
+  rect(c,-160,-115,320,194,30,'#203235','#826f52');
+  c.beginPath();c.roundRect(-152,-109,304,179,25);c.clip();
   c.drawImage(bg,96,652,292,222,-158,-120,316,194);
-  rect(c,-47,8,94,63,23,'#352a24','#b58754');
-  rect(c,-40,34,80,32,15,people[i][2],'#b58754');
+  c.scale(.83,.74);deskChair(c,48);
   c.restore()
  }
  c.restore()
 }
 function coworker(c,photo,i,p,t,face){
  const {x,y,angle,size,n}=p,phase=t*2.3+face*1.8,tilt=Math.sin(phase),sleep=n.waiting;
+ const reach=sleep?0:Math.max(0,Math.sin(phase*.61))**3;
  const color=people[i][2];
  c.save();c.translate(x,y);c.rotate(angle);c.scale(size,size);
  c.shadowBlur=13;c.shadowOffsetY=7;c.shadowColor='#190b06a6';
  for(const side of [-1,1])rect(c,side*16-10,23,20,34,10,'#251e1d');
- c.shadowColor='transparent';c.translate(fidget(n,t),0);jacket(c,i,sleep?20:tilt);
+ c.shadowColor='transparent';c.translate(fidget(n,t)+3*reach,-4*reach);jacket(c,i,sleep?20:tilt);
  for(const side of [-1,1]){
-  const point=side===1&&!sleep?Math.max(0,Math.sin(phase*.61))*18:0;
-  const hx=side*(sleep?4:29),hy=-34-point+tilt;
+  const point=side===1?reach*18:0;
+  const hx=side*(sleep?4:29)-point*.43,hy=-34-point+tilt;
   sleeve(c,color,side,sleep?-5:11,side*41,-5,hx,hy);
   hand(c,hx,hy,-side*(sleep?1.4:.22),side,phase*.45,false,sleep?0:1)
  }
- hair(c,photo,face,2*tilt,(sleep?-32:-14)+tilt*2,.09*tilt+(sleep?.45:0));c.restore()
+ hair(c,photo,face,2*tilt,(sleep?-32:-14)+tilt*2,.09*tilt+(sleep?.45:.2*reach));c.restore()
 }
 function marker(c,x,y,i,num,r){
  orb(c,x,y,r+2,'#221f20');orb(c,x,y,r,palette[i]);
@@ -814,30 +886,32 @@ function placePlate(cx,top,w,h,obstacles){
 // On a small overview show names instead of shrinking task text to a few
 // pixels. Each visible name has its own hit box.
 // Expand restores the full captions without changing the underlying notes.
-function namePlate(c,i,p,total,scale,role,obstacles){
- const size=Math.min(56,Math.round(11/scale)),line=size+14;
+function namePlate(c,i,p,total,scale,role,obstacles,style){
  const {n,hit}=p,name=(n.nickname||role)+(n.waiting?' Zzzz…':'');
+ // Stacked west desks leave about 125px between the previous shoulder
+ // patch and the next head. Fit the custom role and name into that gap.
+ const hasRole=role!==tags[i]&&role!=='Product owner'&&n.nickname;
+ const size=Math.min(p.annex&&hasRole?57:76,Math.round(12/scale)),line=size+14;
  c.save();setFont(c,size);
- const numbered=total>1,pad=numbered?size+16:40;
- const header=role!==tags[i]&&role!=='Product owner'&&n.nickname?size+6:0;
+ const numbered=total>1,pad=numbered?size+22:25;
+ const header=hasRole?Math.round(size*.8)+6:0;
  const nameWidth=Math.ceil(c.measureText(name).width)+pad+14;
  const roleWidth=header?c.measureText(role).width+24:0;
- const w=Math.min(394,Math.max(nameWidth,roleWidth)),h=line+header;
+ const w=Math.min(414,Math.max(nameWidth,roleWidth)),h=line+header;
  const center=p.x+(p.x<770?-1:1)*p.s*w*.42;
  const below=p.s>.5&&p.y>510;
  const topEdge=p.annex?p.y-108:!p.w?monitors[i][0][1]:p.y-52-(n.waiting?26:0);
- const desired=below?p.y+52:Math.max(6,topEdge-h-5);
+ const desired=below?p.y+52:Math.max(6,p.annex?p.y-166:0,topEdge-h-5);
  const [x,top]=p.x<0?[p.x,desired]:placePlate(center,desired,w,h,obstacles),left=x-w/2;
- rect(c,left,top,w,h,16,graphite,'#fffefa');
+ plate(c,style,i,left,top,w,h,true);
  if(header){
-  setFont(c,Math.round(size*.8));c.fillStyle='#fffefa';c.textAlign='center';c.textBaseline='middle';
+  setFont(c,Math.round(size*.8));c.fillStyle=style.body;c.textAlign='center';c.textBaseline='middle';
   c.fillText(fitRole(c,role,w-24),x,top+header/2+2)
  }
  const b=top+header+line/2;
- if(numbered)marker(c,left+pad/2,b,i,hit.index+1,size*.46);
- else orb(c,left+20,b,11,palette[i]);
+ if(numbered)marker(c,left+pad/2+5,b,i,hit.index+1,size*.42);
  setFont(c,size);c.textAlign='left';c.textBaseline='middle';
- c.fillStyle=n.waiting?'#e1d3ff':'#fffefa';
+ c.fillStyle=n.waiting?style.wait:style.ink;
  c.fillText(name,left+pad,b+1,w-pad-10);
  c.restore();
  return [x,top+h/2,w,h]
@@ -974,18 +1048,40 @@ function windowLight(c,windows,color,strength){
  }
  c.restore()
 }
-function daylight(c,t,{sun,rain,snow},dark,{west,east,lights,windows}){
+function daylight(c,t,{sun,rain,snow},dark,{west,east,lights,windows},lightTheme){
  c.save();
- const cloud=(1+Math.sin(t*.12))/2;
- c.globalAlpha=1-dark;
- c.fillStyle=`rgba(28,51,91,${.04+rain*.28+snow*.16+sun*.03*cloud})`;
- c.fillRect(-west,39,west+east,985);
+ const cloud=(1+Math.sin(t*.12))/2,open=1-dark;
+ // Cool timber and stone in the shade. The switch is always driven by
+ // the scene, never by the selected interface theme.
+ c.globalAlpha=open;
+ const shade=c.createLinearGradient(0,39,0,1024);
+ shade.addColorStop(0,lightTheme?'#21524b0a':'#0b303834');
+ shade.addColorStop(.57,lightTheme?'#8042130d':'#04233251');
+ shade.addColorStop(1,lightTheme?'#42201630':'#061b2b7c');
+ c.fillStyle=shade;c.fillRect(-west,39,west+east,985);
+ if(rain||snow){
+  c.globalAlpha=open*(rain*.26+snow*.14);
+  c.fillStyle='#21385e';c.fillRect(-west,39,west+east,985)
+ }
  c.globalCompositeOperation='screen';
- if(sun)windowLight(c,windows,'#ffeac3',(1-dark)*sun*(.11-.04*cloud));
- c.globalAlpha=(1-dark)*(.28+rain*.39+snow*.26+sun*.06*cloud);
+ if(sun){
+  const sunlight=open*sun*(1-.28*cloud);
+  windowLight(c,windows,lightTheme?'#ffeac3':'#bde6f8',sunlight*.35);
+  // Long bands of window light move with the same sun as the shadows.
+  const shift=(.35+.18*Math.sin(t*.018))*590;
+  const rays=c.createLinearGradient(0,40,0,630);
+  rays.addColorStop(0,'#def4ff');rays.addColorStop(.5,'#c7e5fa5d');rays.addColorStop(1,'#b8e3f500');
+  c.globalAlpha=sunlight*.145;c.fillStyle=rays;c.beginPath();
+  for(const x of windows)for(const offset of [-170,-53,64]){
+   const left=x+offset;
+   c.moveTo(left,44);c.lineTo(left+100,44);c.lineTo(left+shift+100,630);c.lineTo(left+shift,630);c.closePath()
+  }
+  c.fill()
+ }
+ c.globalAlpha=open*(lightTheme ? .40 : .68);
  for(const [x,y] of lights){
   const glow=c.createRadialGradient(x,y,9,x,y,114);
-  glow.addColorStop(0,'#ffdf97');glow.addColorStop(.4,'#ffac4766');glow.addColorStop(1,'#ff9a3500');
+  glow.addColorStop(0,'#ffe7a4');glow.addColorStop(.4,'#ffb65086');glow.addColorStop(1,'#ff983600');
   c.fillStyle=glow;c.fillRect(x-114,y-114,228,228)
  }
  c.restore()
@@ -996,8 +1092,8 @@ function night(c,level,weather,{west,east,lights,windows}){
  c.save();c.globalAlpha=level;
  c.globalCompositeOperation='multiply';
  const shade=c.createLinearGradient(0,0,0,1024);
- shade.addColorStop(0,'#5279be');shade.addColorStop(.10,'#304b87');
- shade.addColorStop(.47,'#283e70');shade.addColorStop(1,'#172443');
+ shade.addColorStop(0,'#6a9fac');shade.addColorStop(.10,'#345768');
+ shade.addColorStop(.47,'#254454');shade.addColorStop(1,'#132839');
  c.fillStyle=shade;c.fillRect(-west,0,west+east,1024);
  // The lamp bulbs are baked into the original illustration.
  for(const [x,y] of lights){
@@ -1010,7 +1106,7 @@ function night(c,level,weather,{west,east,lights,windows}){
  edge.addColorStop(0,'#fff');edge.addColorStop(1,'#63607c');
  c.fillStyle=edge;c.fillRect(0,0,officeWidth,1024);c.restore();
  c.globalCompositeOperation='screen';
- windowLight(c,windows,'#a7c4ea',level*(.09-.05*weather.rain-.02*weather.snow));
+ windowLight(c,windows,'#c0e8ff',level*(.13-.05*weather.rain-.02*weather.snow));
  c.restore()
 }
 
@@ -1081,7 +1177,7 @@ function sourcePatch(c,p,tool,scale){
  c.translate(p.x+offset,p.y+dy);
  if(small){
   // Readable silhouettes at map scale. The opposite shoulder carries the number.
-  const r=Math.max(11,4.5/scale);
+  const r=Math.max(11,3.8/scale);
   c.beginPath();
   if(tool==='codex')c.arc(0,0,r,0,Math.PI*2);
   else if(tool==='opencode')c.rect(-r,-r,2*r,2*r);
@@ -1089,13 +1185,13 @@ function sourcePatch(c,p,tool,scale){
   else{c.moveTo(0,-r*1.3);c.lineTo(r*1.2,0);c.lineTo(0,r*1.3);c.lineTo(-r*1.2,0)}
   c.closePath();
   c.lineWidth=1.5/scale;c.strokeStyle=graphite;c.stroke();
-  c.fillStyle='#f2f2f3';c.fill();
+  c.fillStyle='#fff4d8';c.fill();
   c.restore();return
  }
  const width=Math.min(39,Math.max(28,21/(scale||1)));
  const h=Math.round(width*.63);
- rect(c,-width/2,-h/2,width,h,5,'#f2f2f3',graphite);
- c.fillStyle=graphite;
+ rect(c,-width/2,-h/2,width,h,5,graphite,'#ffecbf');
+ c.fillStyle='#fff9e8';
  c.textAlign='center';c.textBaseline='middle';
  setFont(c,Math.round(h*.8));
  c.fillText(text,0,1,width-4);
@@ -1132,6 +1228,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  const modelFor=overlay.modelFor||((note,i)=>i);
  const wing=overlay.wing||wingLayout(notes),west=overlay.west??wingWidth(wing);
  c.save();c.translate(west,0);c.drawImage(bg,0,0,1536,1024);
+ carpet(c);
  if(west)workroom(c,bg,west,wing);
  const sceneryTime=overlay.sceneryTime??time,sky=weather(sceneryTime);
  const deskRole=(i,owner=main&&i===0)=>owner?'Product owner':overlay.deskLabels?.[i]?.toUpperCase()||tags[i];
@@ -1146,6 +1243,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  const fullWidth=roomWidth(trips);
  const scenery=roomScenery(west,fullWidth,wing);
  const mini=overlay.scale>0&&overlay.scale<.33;
+ const style=overlay.lightTheme?ivoryPlate:inkPlate;
  for(let offset=officeWidth;offset<fullWidth;offset+=kitchenWidth)kitchen(c,bg,time,offset,fullWidth);
  windowWeather(c,sceneryTime,sky,west,fullWidth);
  swayPlants(c,bg,sceneryTime,sky,scenery.plants);
@@ -1174,6 +1272,8 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
   guests.push({i,p})
  }
  castShadows(c,sceneryTime,sky,overlay.darkness||0,scenery,wing,groups,trips);
+ // Wash the room before the figures so the shafts never obscure a head.
+ if(overlay.darkness!==1)daylight(c,sceneryTime,sky,overlay.darkness||0,scenery,overlay.lightTheme);
  const badges=[],placed=[],peers=new Map(),hits=[],routes=[];
  for(const i of actors){
   if(i<0)continue;
@@ -1212,7 +1312,6 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
   }else upper(c,photo,i,v,time,modelFor(trip,i));
   c.restore()
  }
- if(overlay.darkness!==1)daylight(c,sceneryTime,sky,overlay.darkness||0,scenery);
  if(overlay.darkness>0)night(c,overlay.darkness,sky,scenery);
  const numberBounds=[];
  for(const i of visible)for(const p of groups[i])sourcePatch(c,p,p.n.tool,overlay.scale);
@@ -1241,11 +1340,11 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
     if(p.walking){
      const x=Math.max(-west+112,Math.min(fullWidth-112,p.x)),y=Math.max(30,p.y-79);
      const h=mini?58:40;
-     rect(c,x-108,y-h/2,216,h,12,graphite,'#fffefa');
-     setFont(c,mini?40:24);c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';
+     plate(c,style,i,x-108,y-h/2,216,h,mini);
+     setFont(c,mini?40:24);c.fillStyle=style.ink;c.textAlign='center';c.textBaseline='middle';
      c.fillText(p.n.nickname||role,x,y,194);box=[x,y,216,h]
-    }else box=mini?namePlate(c,i,p,total,overlay.scale,role,occupied)
-     :balloon(c,i,p,[p.n],compact,role,total>1?total:counts[i],time,occupied,total>1?p.j+1:0);
+    }else box=mini?namePlate(c,i,p,total,overlay.scale,role,occupied,style)
+     :balloon(c,i,p,style,compact,role,total>1?total:counts[i],time,occupied,total>1?p.j+1:0);
     p.hit.cap=box;
     badges[i]??=box;placed.push(box);occupied.push(box)
    }
@@ -1253,8 +1352,8 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  for(const {i,p} of guests){
    const total=groups[i].length;
    const role=p.n.roleName||deskRole(i,!!p.n.owner);
-    const box=mini?namePlate(c,i,p,total,overlay.scale,role,occupied)
-     :balloon(c,i,p,[p.n],compact,role,total,time,occupied,total>1?p.j+1:0);
+    const box=mini?namePlate(c,i,p,total,overlay.scale,role,occupied,style)
+     :balloon(c,i,p,style,compact,role,total,time,occupied,total>1?p.j+1:0);
    p.hit.cap=box;
    badges[i]??=box;placed.push(box);occupied.push(box)
  }
@@ -1287,12 +1386,12 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
    if(exiting&&v.y>=1024)continue;
    const label=(rest.roleName||deskRole(i,!!owner))+(rest.nickname?' · '+rest.nickname:'');
    const badge=rest.nickname||label;
-   const x=Math.min(fullWidth-101,Math.max(100-west,v.x)),y=v.phone>.8?v.y+52:Math.max(28,v.y-75);
+   const x=Math.min(fullWidth-101,Math.max(100-west,v.x)),y=v.phone>.8?v.y+(mini?58:52):Math.max(42,v.y-75);
    c.save();if(exiting)c.globalAlpha=clamp((1000-v.y)/52);
-   const size=mini?48:compact?29:22,h=size+12;
+   const size=mini?68:compact?29:22,h=size+12;
    setFont(c,size);const width=Math.min(193,c.measureText(badge).width+44);
-   rect(c,x-width/2,y-h/2,width,h,12,graphite,'#ffffffaa');orb(c,x-width/2+15,y,mini?10:7,palette[i]);
-   c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';c.fillText(badge,x+8,y+1,width-32);
+   plate(c,style,i,x-width/2,y-h/2,width,h,mini);
+   c.fillStyle=style.ink;c.textAlign='center';c.textBaseline='middle';c.fillText(badge,x+4,y+1,width-24);
    const cap=[x,y,width,h];
    hits.push({x:v.x,y:v.y,posture:v,slot,exiting,r:50,i,index,label,note:{...rest,owner,away:!returning&&!exiting},cap});
    c.restore();badges[i]??=cap
