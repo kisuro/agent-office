@@ -2,10 +2,10 @@
 const defaultRoles=['Orchestrator','Analysis / Plan','Writer','Designer','Developer','Reviewer','QA','Release'];
 let roles=defaultRoles,sources,descriptions,demoSteps;
 function localizeEvents(){
-sources={mac:'Codex',report:tr('Отчёт','Report'),stream:'CLI'};
-descriptions={SessionStart:tr('Начало сеанса','Session started'),UserPromptSubmit:tr('Запрос отправлен','Request sent'),Stop:tr('Сигнал остановки','Stop signal'),SessionEnd:tr('Сеанс закрыт','Session closed'),Interrupt:tr('Прерывание','Interrupted'),SubagentStart:tr('Старт','Start'),SubagentStop:tr('Сигнал остановки','Stop signal'),'thread.started':tr('Новый поток','New thread'),'turn.started':tr('Начало шага','Turn started'),'turn.completed':tr('Шаг завершён','Turn completed'),'turn.failed':tr('Ошибка шага','Turn failed'),'item.started':tr('Начало действия','Action started'),'item.completed':tr('Действие завершено','Action completed'),error:tr('Ошибка','Error'),start:tr('В работе','Working'),done:tr('Завершено','Completed'),waiting:tr('Ожидание','Waiting'),pass:'PASS',fail:'FAIL',fix:tr('Исправления →','Fixes →'),handoff:tr('Передача →','Handoff →')};
+sources={api:'API',mac:'Codex',report:tr('Отчёт','Report'),stream:'CLI'};
+descriptions={update:tr('Обновление','Update'),delegate:tr('Поручение','Assignment'),send:tr('Сообщение','Message'),reply:tr('Ответ','Reply'),SessionStart:tr('Начало сеанса','Session started'),UserPromptSubmit:tr('Запрос отправлен','Request sent'),Stop:tr('Сигнал остановки','Stop signal'),SessionEnd:tr('Сеанс закрыт','Session closed'),Interrupt:tr('Прерывание','Interrupted'),SubagentStart:tr('Старт','Start'),SubagentStop:tr('Сигнал остановки','Stop signal'),'thread.started':tr('Новый поток','New thread'),'turn.started':tr('Начало шага','Turn started'),'turn.completed':tr('Шаг завершён','Turn completed'),'turn.failed':tr('Ошибка шага','Turn failed'),'item.started':tr('Начало действия','Action started'),'item.completed':tr('Действие завершено','Action completed'),error:tr('Ошибка','Error'),start:tr('В работе','Working'),done:tr('Завершено','Completed'),waiting:tr('Ожидание','Waiting'),pass:'PASS',fail:'FAIL',fix:tr('Исправления →','Fixes →'),handoff:tr('Передача →','Handoff →')};
 demoSteps=[
- ['plan',tr('План и критерии приёмки','Plan and acceptance criteria'),[0,1]],['prep',tr('Тексты и макет','Copy and design'),[1,2,3]],['design',tr('Передача в разработку','Handoff to development'),[2,3,4]],
+ ['plan',tr('План и критерии приёмки','Plan and acceptance criteria'),[0,1]],['prep',tr('Тексты и макет','Copy and design'),[1,2,3]],['design',tr('Семь агентов из трёх инструментов','Seven agents across three tools'),[0,1,2,3,4]],
  ['alone',tr('Четыре разработчика за одним столом','Four developers sharing one desk'),[4]],['reports',tr('Review и QA параллельно','Parallel review and QA'),[0,1,2,3,4,5,6,7]],['wait',tr('Review готов · ждём QA','Review complete · waiting for QA'),[0,5,6]],
  ['issue',tr('QA обнаружил ошибку','QA found a bug'),[0,6]],['fix',tr('Возврат на исправление','Returned for fixes'),[0,4]],['alone',tr('Вторая версия','Second version'),[4]],
  ['review',tr('Повторные Review и QA','Review and QA rerun'),[4,5,6]],['reports',tr('Обе проверки пройдены','Both checks passed'),[0,5,6]],['release',tr('Передача в Release','Handoff to Release'),[0,7]],
@@ -25,8 +25,9 @@ const englishNames=('Michael Anna Alex Lisa Mark Dasha Luca Eva David Karina Dan
  'Felix Zoe John Lara Robert Valeria Richard Sarah Ray Tina Tim Nicole Vadim Ella Philip Vika').split(' ');
 const actionEN={test:'Testing',build:'Building',read:'Reading files',diff:'Checking changes',plan:'Updating plan',command:'Running a command',result:'Result received',edit:'Editing files',tool:'Using a tool',search:'Searching',agents:'Waiting for agents',message:'Preparing a reply',request:'Reading request',approval:'Waiting for approval',input:'Waiting for input',delegate:'Delegating',stopped:'Interrupted',done:'Turn completed',work:'Working'};
 const statusEN={active:'Working',waiting:'Waiting',idle:'No active turn',done:'Turn completed',stopped:'Stopped',systemError:'Session error',recent:'Recent signal',uncertain:'Status unknown',hook:'Hook start'};
-const describeStatus=s=>(en?statusEN:statuses)[s];
+const describeStatus=s=>s==='offline'?tr('Нет связи','Offline'):(en?statusEN:statuses)[s];
 function memberStatus(e){
+ if(e.offline&&e.status==='uncertain')return 'offline';
  if(e.source==='mac')return 'hook';
  if(e.status==='idle'&&['done','stopped'].includes(e.action))return e.action;
  if(['approval','input'].includes(e.status)||e.status==='active'&&['agents','approval','input'].includes(e.action))return 'waiting';
@@ -41,7 +42,26 @@ const englishSamples=[
  ['Checking results','Sending feedback','Sending a report'],['Approving the release','Preparing the release'],[]
 ];
 const identity=e=>e.actor||e.session;
-const memberName=e=>roles[e.role]||(e.actor?tr('Агент','Agent'):'Product owner');
+const toolName={codex:'Codex',opencode:'OpenCode',claude:'Claude Code',api:'API'};
+function sourceLabel(e){
+ if(e.source==='report'||e.source==='stream')return sources[e.source];
+ return [toolName[e.tool||e.source]||'Codex',e.connectionName].filter(Boolean).join(' · ')
+}
+const ownerRole=e=>e.role<0&&!e.actor&&!e.roleName&&(!e.tool||e.tool==='codex');
+const memberName=e=>e.roleName||roles[e.role]||(ownerRole(e)?'Product owner':tr('Агент','Agent'));
+const seat=e=>e.role>=0?e.role:0;
+// Unmapped members borrow the main group's walking routes, never its job or desk.
+function participantInfo(e){
+ const generic=e.role<0&&!ownerRole(e);
+ return {id:mapId(e),session:e.session,source:e.source,ticket:e.ticket,owner:ownerRole(e),
+   generic,roleName:generic?memberName(e):e.roleName,tool:e.tool||(e.source!=='report'?'codex':null),
+   connectionName:e.connectionName}
+}
+function apiLabel(e){
+ const event=e.event==='start'?tr('Старт','Start'):descriptions[e.event];
+ return [event,e.receiver?('→ '+nickname({actor:e.receiver})):describeStatus(memberStatus(e)),
+   e.action!=='unknown'&&(en?actionEN:actions)[e.action]].filter(Boolean).join(' · ')
+}
 // The opaque session/actor key already contains randomness. Never use a
 // chat name, user profile or a fresh random draw during a dashboard poll.
 const firstNames=('Майкл Анна Алекс Лиза Марк Даша Лука Ева Дэвид Карина Даниэль Мила Ник Вера Том Лена '+
@@ -111,7 +131,7 @@ const named=e=>nickname(e)+' ('+memberName(e)+')';
 function messageView(send){
  const names=send.recipients.map(e=>{
   if(en)return 'To '+named(e);
-  if(roles[e.role]!==defaultRoles[e.role])return 'Кому · '+named(e);
+  if(e.roleName||roles[e.role]!==defaultRoles[e.role])return 'Кому · '+named(e);
   return (toRole[e.role]||(e.actor?'Агенту':'Владельцу продукта'))+' '+nickname(e,true)
  });
  const peers=send.recipients.map(named);
@@ -186,7 +206,7 @@ function describe(e,members){
  const text=[e.ticket,label].filter(Boolean).join(' · ');
  return {text,en,origin:!wait&&!send&&goal&&goal.source!=='Агент'?(en?agentCopy(goal.source):goal.source):'',previous,details,waiting:!!wait,
          dispatch:send,nickname:nickname(e),
-         id:mapId(e),session:e.session,source:e.source,ticket:e.ticket,owner:e.role<0&&!e.actor}
+         ...participantInfo(e)}
 }
 const mapId=e=>e.source==='report'?e.ticket+':'+e.role:e.replayId||identity(e);
 // A child's stop closes its assignment only. Keep the team scoped to the
@@ -233,7 +253,7 @@ function taskMembership(participants,sessionRows,rows,reports,now){
 }
 function overlays(active,sessionRows,reports,rows,links,now,connected,{belongs,roster}){
  const notes=roles.map(()=>[]),arrows=[],members=new Map(),edges=new Set();
- const seat=e=>e.role>=0?e.role:e.actor?-1:0;
+
  const add=(a,b,stamp,kind,sender='',receiver='')=>{
    const key=(sender||a)+':'+(receiver||b);
    if(!connected||a<0||b<0||stamp>now+2||now-stamp>=12||edges.has(key))return;
@@ -249,12 +269,11 @@ function overlays(active,sessionRows,reports,rows,links,now,connected,{belongs,r
  }
  for(const e of active){
    const i=seat(e);
-   if(i<0)continue;
    const parent=members.get(e.session);
    const ticket=e.ticket||(e.actor&&e.turn&&e.turn===parent?.turn?parent.ticket:'');
    const note=describe({...e,ticket},members);
    note.status=memberStatus(e);
-   if(e.status==='recent'&&!note.origin&&!note.text.includes(describeStatus('recent')))note.origin=tr('Журнал','Log');
+   if(e.source==='log'&&e.status==='recent'&&!note.origin&&!note.text.includes(describeStatus('recent')))note.origin=tr('Журнал','Log');
    notes[i].push(note);
    if(e.event==='SubagentStart'&&parent&&parent!==e)add(seat(parent),i,e.stamp,'delegate',mapId(parent),mapId(e))
  }
@@ -264,7 +283,7 @@ function overlays(active,sessionRows,reports,rows,links,now,connected,{belongs,r
     const note=describe(e,members);
     const group=notes[e.role];
     // Reports identify a role and ticket, never an additional live agent.
-    if(!group.length||e.replayId)group.push(note);
+    if(!group.some(n=>!n.generic)||e.replayId)group.push(note);
    }
  }
  for(const e of rows){
@@ -275,18 +294,17 @@ function overlays(active,sessionRows,reports,rows,links,now,connected,{belongs,r
    const {a,b,kind}=edge;
    edge.ticket=e.ticket;
    const ref={source:'report',ticket:e.ticket,session:e.session};
-   if(!notes[a].length||sender&&!notes[a].some(n=>n.id===sender))notes[a].push({...ref,id:mapId({...ref,role:a}),text:kind==='fix'?tr('Возврат на доработку','Returning for fixes'):tr('Передаёт задачу','Handing off work')});
-   if(!notes[b].length||receiver&&!notes[b].some(n=>n.id===receiver))notes[b].push({...ref,id:mapId({...ref,role:b}),text:kind==='fix'?tr('Получает замечания','Receiving feedback'):tr('Получает задачу','Receiving work')})
+   if(!notes[a].some(n=>!n.generic)||sender&&!notes[a].some(n=>n.id===sender))notes[a].push({...ref,id:mapId({...ref,role:a}),text:kind==='fix'?tr('Возврат на доработку','Returning for fixes'):tr('Передаёт задачу','Handing off work')});
+   if(!notes[b].some(n=>!n.generic)||receiver&&!notes[b].some(n=>n.id===receiver))notes[b].push({...ref,id:mapId({...ref,role:b}),text:kind==='fix'?tr('Получает замечания','Receiving feedback'):tr('Получает задачу','Receiving work')})
  }
  // The snapshot is sorted by latest activity. Keep seat assignments stable across polls.
- for(const group of notes)group.sort((a,b)=>Number(!!b.waiting)-Number(!!a.waiting)||String(a.id).localeCompare(String(b.id)));
+ for(const group of notes)group.sort((a,b)=>Number(!!a.generic)-Number(!!b.generic)||Number(!!b.waiting)-Number(!!a.waiting)||String(a.id).localeCompare(String(b.id)));
  const away=new Map(),working=new Set(notes.flat().map(n=>n.id));
  function leave(e){
   const i=seat(e),id=mapId(e);
-  if(!connected||i<0||now<e.stamp-2||working.has(id)||!belongs(e))return;
+  if(!connected||now<e.stamp-2||working.has(id)||!belongs(e))return;
   if(e.source==='report'&&notes[i].length)return;
-  if(!away.has(id)||away.get(id).stamp<e.stamp)away.set(id,{i,id,stamp:e.stamp,owner:e.role<0,nickname:nickname(e),
-    session:e.session,source:e.source,ticket:e.ticket})
+  if(!away.has(id)||away.get(id).stamp<e.stamp)away.set(id,{...participantInfo(e),i,stamp:e.stamp,nickname:nickname(e)})
  }
  for(const e of sessionRows)if(e.status==='idle')leave(e);
  for(const e of rows)if(e.source==='mac'&&e.event==='SubagentStop'&&!members.has(e.actor))leave(e);
@@ -297,9 +315,9 @@ function overlays(active,sessionRows,reports,rows,links,now,connected,{belongs,r
    if(!belongs(e)||members.has(id))roster.delete(id);
    else leave(e)
   }
-  for(const e of members.values())if(e.status==='idle'&&belongs(e)&&seat(e)>=0){
-   const {actor,session,role,turn,stamp,source,ticket}=e;
-   roster.set(identity(e),{actor,session,role,turn,stamp,source,ticket})
+  for(const e of members.values())if(e.status==='idle'&&belongs(e)){
+   const {actor,session,role,turn,stamp,source,ticket,roleName,tool,connectionName}=e;
+   roster.set(identity(e),{actor,session,role,turn,stamp,source,ticket,roleName,tool,connectionName})
   }
  }
  const trips=[...away.values()].sort((a,b)=>b.stamp-a.stamp);
@@ -310,7 +328,7 @@ function chooseMeeting({notes,arrows}){
  // Only active participants can leave their desks. A role-only report
  // cannot identify a participant at a shared workstation.
  function participant(i,id){
-  const group=notes[i];
+  const group=id?notes[i]:notes[i].filter(n=>!n.generic);
   return id?group.find(n=>n.id===id):group.length===1?group[0]:null
  }
  const transfers=[];
@@ -352,6 +370,19 @@ const samples=[
  [{},[]]
 ];
 function demoWork(step){
+ const work=demoScene(step);
+ for(const [i,group] of work.notes.entries())for(const note of group){
+  note.tool=i===7?'api':[1,5,6].includes(i)?'claude':i===4?'opencode':'codex';
+  if(i===7)note.connectionName='CI';
+  if(i===0&&step===4)note.owner=true
+ }
+ if(step===2)for(const i of [5,6]){
+  const note=work.notes[i].pop();
+  work.notes[0].push({...note,roleName:'Explore',generic:true})
+ }
+ return work
+}
+function demoScene(step){
  const [texts,edges]=samples[step];
  if(step===4){
    const tasks=[
@@ -375,6 +406,13 @@ function demoWork(step){
    notes[4]=['Добавляет поиск','Верстает фильтры','Пишет тесты','Правит запрос'].map((text,j)=>({text:en?['Adding search','Building filters','Writing tests','Editing the query'][j]:text,id:'demo4-'+j,nickname:given('demo4-'+j)}));
    return {notes,arrows:[{a:4,b:4,sender:'demo4-1',receiver:'demo4-0'}]}
  }
+ if(step===2){
+  const extra={0:tr('Уточняю цель','Checking the goal'),1:tr('Сравниваю варианты','Comparing options'),
+    5:tr('Изучаю каталог','Exploring the catalog'),6:tr('Проверяю примеры','Checking examples')};
+  const notes=roles.map((_,i)=>i===7?[]:[{id:'demo'+i+'-0',nickname:given('demo'+i+'-0'),
+    text:extra[i]||(en?englishSamples[step][i-2]:texts[i])}]);
+  return {notes,arrows:edges.map(([a,b])=>({a,b}))}
+ }
  return {notes:roles.map((_,i)=>texts[i]?[{id:'demo'+i+'-0',text:en?englishSamples[step][Object.keys(texts).indexOf(String(i))]:texts[i].replace(/^~/,''),nickname:given('demo'+i+'-0'),waiting:texts[i].startsWith('~')}]:[]),
          arrows:edges.map(([a,b])=>({a,b}))}
 }
@@ -382,7 +420,7 @@ function demoOverlay(step){
  const work=demoWork(step),away=new Map();
  if(step===demoSteps.length-1)return {...work,away:[],finale:true};
  for(let k=0;k<step;k++)demoWork(k).notes.forEach((group,i)=>{
-  group.forEach(({id,nickname},index)=>away.set(id,{i,id,nickname,index}))
+  group.forEach(({id,nickname,tool,roleName,connectionName,owner},index)=>away.set(id,{i,id,nickname,index,tool,roleName,connectionName,owner}))
  });
  for(const n of work.notes.flat())away.delete(n.id);
  return {...work,away:[...away.values()]}
@@ -479,7 +517,8 @@ function derive(rows,now,connected,items=[],links=[],roster,hookEvidence){
  for(const edge of overlay.arrows)if(edge.kind==='handoff'||edge.kind==='fix'){
   visible.add(edge.a);visible.add(edge.b)
  }
- const main=active.some(e=>e.role===-1&&!e.actor)&&!visible.has(0);
+ const main=active.some(ownerRole)&&!visible.has(0);
+ if(!main&&overlay.notes[0].length)visible.add(0);
  return {visible,counts,parallel,meeting,latest,active,reports,reported,main,sessionRows,current,overlay,ended};
 }
 function workTimes(state,rows,now,online,hookEvidence){
@@ -494,6 +533,7 @@ function workTimes(state,rows,now,online,hookEvidence){
  }
  // Hooks, CLI runs and role reports can supply intervals even without a local log.
  for(const e of [...rows].reverse()){
+  if(e.source==='api')continue; // Do not infer measured work from the gap between messages.
   const id=key(e);
   if(['SubagentStart','UserPromptSubmit','turn.started','start'].includes(e.event)){
    if(!people.has(id))people.set(id,{...e,seconds:null});
@@ -512,7 +552,7 @@ function workTimes(state,rows,now,online,hookEvidence){
   const id=key(e);
   const active=state.current.includes(e)&&canEstimate(e);
   if(e.workSeconds==null&&people.has(id)){
-   if(e.tokenCount!=null)people.get(id).tokenCount=e.tokenCount;
+   Object.assign(people.get(id),e);
    if(!active)open.delete(id);
    continue
   }
@@ -537,8 +577,9 @@ function workTimes(state,rows,now,online,hookEvidence){
 function demoTimes(step){
  const people=new Map();
  for(let n=0;n<=step;n++)demoWork(n).notes.forEach((group,role)=>{
-  for(const {id,waiting} of group){
+  for(const {id,waiting,roleName,owner} of group){
    if(!people.has(id))people.set(id,{actor:id,role,session:'demo',seconds:0,tokenCount:0});
+   Object.assign(people.get(id),{role,roleName:owner?'Product owner':roleName});
    if(!waiting){
     people.get(id).seconds+=4.5;
     people.get(id).tokenCount+=320+((role+1)*137+n*83)%780
@@ -593,6 +634,7 @@ function replayTotals(rows){
  const fixes=new Map();
  let failures=0,transfers=0;
  for(const e of rows){
+  if(e.source==='api'&&e.receiver)transfers++;
   if(replayFailure(e))failures++;
   if(e.ticket&&!fixes.has(e.ticket))fixes.set(e.ticket,0);
   if(e.source!=='report'||!['handoff','fix'].includes(e.event)||e.target<0||e.role===e.target)continue;
@@ -605,7 +647,17 @@ function replayBoard(rows,index,clock){
  // Keep each hook's original identity for names and session matching. Scope
  // map positions separately, including role-only reports by ticket.
  const prefix=rows.slice(0,index+1).reverse().map(e=>({...e,replayId:memberKey(e)}));
- return derive(prefix,clock,true)
+ const members=new Map(),links=[];
+ for(const e of prefix){
+  if(e.source!=='api'||e.stamp>clock)continue;
+  const sender=identity(e);
+  if(e.receiver){
+   links.push({sender,receiver:e.receiver,stamp:e.stamp,kind:e.event});
+   continue
+  }
+  if(!members.has(sender)&&clock-e.stamp<40)members.set(sender,{...e,replayId:sender})
+ }
+ return derive(prefix,clock,true,[...members.values()],links)
 }
 function replayAdvance(rows,index,clock,elapsed,speed,skip){
  const until=clock+elapsed*speed,initial=index;
@@ -785,7 +837,7 @@ function syncLanguage(){
  if(authError)$('notice').textContent=tr('Вход не выполнен. Сначала привяжите ChatGPT в профиле.','Sign-in failed. Link ChatGPT in your profile first.');
  if(account?.name){
   if(!projectId)$('title').textContent=tr('Ваш офис','Your office');
-  $('manage').textContent=project()?.paired?tr('Подключение','Connection'):tr('Выбрать папку','Choose folder');
+  $('manage').textContent=tr('Подключение','Connection');
  }
 }
 let account,projectId='',data=null,rev=0,roleFilter=-1,demo=false,step=0,playing=false,deadline=0,pending=null;
@@ -836,6 +888,7 @@ async function init(prefer){
  choose(selected,restore?.projectId===selected?restore:null)
 }
 function choose(id,restore){
+ if($('modal').open)$('modal').close();
  cancelReplay();
  clearDetails();failedPoll=false;
  loopCutoff=0;
@@ -846,7 +899,7 @@ function choose(id,restore){
  $('tabs').replaceChildren(...account.projects.map(p=>button(p.name,()=>choose(p.id),p.id===id?'on':'')));
  $('tabs').querySelector('.on')?.scrollIntoView({block:'nearest',inline:'nearest'});
  $('title').textContent=project()?.name||tr('Ваш офис','Your office');$('manage').hidden=!id;
- $('manage').textContent=project()?.paired?tr('Подключение','Connection'):tr('Выбрать папку','Choose folder');
+ $('manage').textContent=tr('Подключение','Connection');
  if(restore){
   $('channel').value=restore.channel||'';roleFilter=restore.roleFilter;
   if(restore.session){
@@ -890,10 +943,10 @@ $('add').onclick=act(async()=>{
    $('modal').close();await init(created.id);notify(tr('Папка подключена. Ищем сеансы…','Connected. Looking for sessions…'))
   }finally{connect.disabled=false}
  }
- list.append(el('p',tr('Выберите папку, которую открыли в Codex или OpenCode. Офис прочитает метаданные локальных сеансов проекта.','Choose the folder you opened in Codex or OpenCode. The office will read local session metadata for this project.')));
+ list.append(el('p',tr('Выберите папку, которую открыли в Codex, OpenCode или Claude Code. Офис прочитает метаданные локальных сеансов проекта.','Choose the folder you opened in Codex, OpenCode or Claude Code. The office will read local session metadata for this project.')));
  if(choices.some(f=>!f.office))list.append(folders,path,input,connect);
  else if(failed)list.append(el('p',tr('Не удалось загрузить папки. Закройте окно и повторите попытку.','Could not load folders. Close this window and try again.'),'danger'));
- else list.append(el('p',tr('Откройте проект в Codex или OpenCode, затем снова нажмите «＋ Проект».','Open your project in Codex or OpenCode, then click Add project again.')));
+ else list.append(el('p',tr('Откройте проект в Codex, OpenCode или Claude Code, затем снова нажмите «＋ Проект».','Open your project in Codex, OpenCode or Claude Code, then click Add project again.')));
  if(account.picker)list.append(button(tr('Подключить папку вручную…','Browse for a folder…'),()=>link('finder')));
  const manual=el('details'),name=el('input');name.placeholder=input.placeholder;name.maxLength=48;
  manual.append(el('summary',tr('Создать вкладку вручную','Create a tab manually')),name,add);
@@ -915,9 +968,9 @@ function folderSelector(list,p,folders,info){
  options.sort((a,b)=>Number(matches(p,b))-Number(matches(p,a)));
  if(info){
   list.push(el('b',tr('Текущая папка','Current folder')),el('div',info.path,'folderPath'));
-  const detail=!info.exists?tr('Папка не найдена на диске.','Folder not found on disk.'):isOfficeMismatch(p,info)?tr('Выбрана папка самого Agent Office. Укажите исходники проекта ','This is the Agent Office folder. Select the source folder for ')+p.name+'.':!info.logDir?tr('Не найден каталог сеансов Codex.','Codex session directory not found.'):!info.recent?tr('Нет локальных журналов за последние сутки.','No local logs in the last 24 hours.'):!info.matched?tr('За сутки нет совпадений с этой папкой. Проверьте путь к исходникам.','No matches for this folder in the last 24 hours. Check the source path.'):tr('Последнее изменение журнала · ','Last log update · ')+new Date(info.last*1000).toLocaleString((en?'en-GB':'ru-RU'));
+  const detail=!info.exists?tr('Папка не найдена на диске.','Folder not found on disk.'):isOfficeMismatch(p,info)?tr('Выбрана папка самого Agent Office. Укажите исходники проекта ','This is the Agent Office folder. Select the source folder for ')+p.name+'.':!info.logDir&&!info.matched?tr('Локальные сеансы не найдены.','No local sessions found.'):!info.recent?tr('Нет локальных журналов за последние сутки.','No local logs in the last 24 hours.'):!info.matched?tr('За сутки нет совпадений с этой папкой. Проверьте путь к исходникам.','No matches for this folder in the last 24 hours. Check the source path.'):tr('Последнее изменение журнала · ','Last log update · ')+new Date(info.last*1000).toLocaleString((en?'en-GB':'ru-RU'));
   list.push(el('p',detail,info.matched?'hint':'danger'),el('p',tr('Журналы за 24 часа · ','Logs in 24 hours · ')+info.recent+tr(' / В этой папке · ',' / In this folder · ')+info.matched+tr(' / Ошибки чтения · ',' / Read errors · ')+info.errors,'hint'));
- }else list.push(el('p',tr('Компьютер уже подключён. Выберите папку проекта в Codex или OpenCode. Офис начнёт читать метаданные сеансов этой папки и связанных worktree.','This computer is connected. Select a Codex or OpenCode project folder to read session metadata for it and its worktrees.')));
+ }else list.push(el('p',tr('Компьютер уже подключён. Выберите папку проекта в Codex, OpenCode или Claude Code. Офис начнёт читать метаданные сеансов этой папки и связанных worktree.','This computer is connected. Select a Codex, OpenCode or Claude Code project folder to read session metadata for it and its worktrees.')));
  async function link(folder){
   if(!folder)return notify(tr('Выберите папку','Select a folder'));
   const chosen=options.find(f=>f.id===folder);
@@ -930,7 +983,7 @@ function folderSelector(list,p,folders,info){
   if(options.filter(f=>matches(p,f)).length!==1)select.append(new Option(tr('Выберите папку…','Choose a folder…'),''));
   for(const f of options)select.append(new Option(f.path+(f.office?tr(' · сам офис',' · Agent Office itself'):''),f.id));
   list.push(select,button(info?tr('Сменить папку','Change folder'):tr('Связать папку','Link folder'),()=>link(select.value),'primary'));
- }else if(!info)list.push(el('p',tr('Папки не найдены. Откройте проект в Codex или OpenCode.','No folders found. Open a project in Codex or OpenCode.')));
+ }else if(!info)list.push(el('p',tr('Папки не найдены. Откройте проект в Codex, OpenCode или Claude Code.','No folders found. Open a project in Codex, OpenCode or Claude Code.')));
  if(account.picker)list.push(button(tr('Выбрать вручную…','Browse for a folder…'),()=>link('finder')));
  if(info)return;
  const pairs=account.projects.filter(x=>!x.paired).map(x=>[x,folders.filter(f=>matches(x,f))]).filter(([,fs])=>fs.length===1);
@@ -949,9 +1002,10 @@ async function manage(){
  const list=[];
  if(!p.paired&&!data?.paired){
   if(account.local){
-   const folders=await api('/api/local/folders');
+   const folders=await api('/api/local/folders').catch(()=>null);
    if(projectId!==pid)return;
-   folderSelector(list,p,folders,null);
+   if(folders)folderSelector(list,p,folders,null);
+   else list.push(el('p',tr('Не удалось загрузить папки.','Couldn’t load folders.'),'danger'));
   }else if(account.mac){
    list.push(el('p',tr('Компьютер уже подключён. Для привязки папки выполните в каталоге AgentOffice на этом компьютере','This computer is connected. To link a folder, run this from the Agent Office directory on that computer.')),el('code',cli('python3 bridge.py link "')+p.name+'"'));
   }else list.push(el('p',tr('Один код для компьютера. При подключении вы сможете выбрать сразу несколько проектов.','One code connects your computer. You can select multiple projects during setup.')),button(tr('Подключить компьютер один раз','Connect computer once'),pairMac,'primary'));
@@ -960,16 +1014,20 @@ async function manage(){
   list.push(details);
  }else{
   if(account.local){
-   const [info,folders]=await Promise.all([api(path+'/diagnostics'),api('/api/local/folders')]);
+   const [info,folders]=await Promise.all([api(path+'/diagnostics'),api('/api/local/folders')]).catch(()=>[]);
    if(projectId!==pid)return;
-   if(info.previous)folderSelector(list,p,folders,info)
+   if(info?.previous)folderSelector(list,p,folders,info);
+   if(!info)list.push(el('p',tr('Не удалось проверить папку.','Couldn’t check the folder.'),'danger'))
   }
   if(!list.length)list.push(el('p',tr('Проверьте папку в Терминале на подключённом компьютере.','Check the folder in a terminal on the connected computer.')),el('code',cli('python3 bridge.py list')));
   const help=el('details');
-  help.append(el('summary',tr('Настройка хуков','Configure hooks')),el('p',tr(cli('Выполните python3 bridge.py repair и проверьте Settings → Hooks. Поиск сеансов работает отдельно.'),cli('Run python3 bridge.py repair and check Settings → Hooks. Session discovery works independently.'))));
+  help.append(el('summary',tr('Настройка хуков Codex','Configure Codex hooks')),el('p',tr(cli('Выполните python3 bridge.py repair и проверьте Settings → Hooks. Поиск сеансов работает отдельно.'),cli('Run python3 bridge.py repair and check Settings → Hooks. Session discovery works independently.'))));
   list.push(help);
  }
- if(data?.paired||p.paired)list.push(button(tr('Отозвать ключ','Revoke key'),async()=>{if(confirm(tr('Остановить приём событий? История сохранится.','Stop receiving events? History will be kept.'))){await api(path+'/revoke',{});$('modal').close();await init(pid)}}));
+ const sourcesButton=button(tr('Источники','Sources'),()=>showSources(p));
+ sourcesButton.id='sourcesButton';
+ list.push(sourcesButton);
+ if(data?.paired||p.paired)list.push(button(tr('Отозвать ключ сборщика','Revoke collector key'),async()=>{if(confirm(tr('Отключить сборщик? Подключения по API и история сохранятся.','Disconnect the collector? API connections and history will remain.'))){await api(path+'/revoke',{});$('modal').close();await init(pid)}}));
  list.push(button(tr('Удалить проект из офиса','Remove project from office'),async()=>{if(confirm(tr('Удалить проект и его журнал из офиса? Локальные файлы проекта сохранятся.','Remove this project and its office history? Local project files will be kept.'))){await api(path+'/delete',{});$('modal').close();await init()}},'danger'));
  modal(p.name,list[0],...list.slice(1))
 }
@@ -1210,8 +1268,8 @@ function activityRows(view,board){
  if(view.demo){
   const result=[];
   for(let k=0;k<=view.step;k++){
-   const group=demoWork(k).notes[i];
-   const item=n.id?group.find(member=>member.id===n.id):group[view.index];
+   const notes=demoWork(k).notes;
+   const item=n.id?notes.flat().find(member=>member.id===n.id):notes[i][view.index];
    if(item)result.unshift({stamp:k*4.5,label:item.text,kind:'event'})
   }
   return result
@@ -1219,10 +1277,10 @@ function activityRows(view,board){
  if(!board||!n.session)return [];
  const events=board.rows.filter(e=>e.session===n.session&&(n.source==='report'
   ?e.source==='report'&&e.ticket===n.ticket&&(e.role===i||e.target===i)
-  :e.source==='mac'&&identity(e)===n.id));
- const rows=events.map(e=>({stamp:e.stamp,kind:'event',source:e.source==='mac'?tr('Хук Codex','Codex hook'):tr('Отчёт','Report'),
+  :(e.source==='mac'||e.source==='api')&&identity(e)===n.id));
+ const rows=events.map(e=>e.source==='api'?{stamp:e.stamp,kind:'event',source:sourceLabel(e),label:apiLabel(e)}:({stamp:e.stamp,kind:'event',source:e.source==='mac'?tr('Хук Codex','Codex hook'):tr('Отчёт','Report'),
    label:(e.role>=0&&e.target>=0?roles[e.role]+' · ':'')+(descriptions[e.event]||e.event)+(e.target>=0?' '+roles[e.target]:'')}));
- if(n.source!=='report'&&!view.localRows.length){
+ if(n.source!=='report'&&n.source!=='api'&&!view.localRows.length){
   const e=board.snapshot?.items.find(e=>e.session===n.session&&identity(e)===n.id);
   if(e&&e.stamp&&actions[e.action])rows.push({kind:'event',stamp:e.stamp,label:e.activity||(en?actionEN:actions)[e.action],source:tr('Последний сигнал','Last signal')})
  }
@@ -1353,7 +1411,11 @@ function showAgentState(view,note){
  const key=view.demo?view.note.id:view.note.session+':'+view.note.id;
  const item=sessionState.get(key);
  const status=item?memberStatus(item):note?.status;
- view.info.textContent=[status&&describeStatus(status),workLabel(times.get(key))].filter(Boolean).join(' · ');
+ const measured=times.get(key);
+ const count=measured?.tokenCount;
+ const tokens=count==null?'—':count.toLocaleString(en?'en-US':'ru-RU')+(measured.tokenPartial?tr(' (неполные данные)',' (partial)'):'');
+ const signal=item?.stamp?tr('Последний сигнал · ','Last signal · ')+new Date(item.stamp*1000).toLocaleTimeString(en?'en-GB':'ru-RU'):'';
+ view.info.textContent=[status&&describeStatus(status),workLabel(measured),tr('Токены · ','Tokens · ')+tokens,signal].filter(Boolean).join(' · ');
  if(view.warning)showLoop(view,note&&!note.waiting&&['log','runtime'].includes(note.source)&&loopSignals.get(key)?.loop);
 
  const nodes=[];
@@ -1376,13 +1438,13 @@ async function refreshAgent(state){
   showAgentState(view,current);
   const item=sessionState.get(n.session+':'+n.id);
   if(item&&n.source!=='report'){
-   const group=state.overlay.notes[item.role<0&&!item.actor?0:item.role];
+   const group=state.overlay.notes[seat(item)];
    const index=group?.findIndex(note=>note.session===n.session&&note.id===n.id);
    $('modalTitle').textContent=memberName(item)+(group?.length>1&&index>=0?' №'+(index+1):'')+' · '+nickname(item)
   }
  }
  if(view.busy)return;
- const local=localAccess()&&n.source!=='report'&&n.session&&n.id;
+ const local=localAccess()&&!['report','api'].includes(n.source)&&n.session&&n.id;
  let status=local?tr('Местное время · до 100 записей за 24 часа','Local time · up to 100 entries in 24 hours'):tr('Местное время · доступные события за 24 часа','Local time · available events in 24 hours');
  if(local){
   view.busy=true;
@@ -1410,7 +1472,7 @@ function openAgent({label,i,note,index=0,stage,returnTo}){
  if(demo&&playing){playing=false;render()}
  const warning=demo||stage?null:el('div',null,'agentLoop');
  if(warning){warning.role='status';warning.ariaAtomic='true'}
- meta.append(info);
+ meta.append(el('span',sourceLabel(note),'agentSource'),info);
  modal(label,meta,...[stage,warning].filter(Boolean),focus,head,message,list);
  $('modal').classList.toggle('agentWindow',true);
  const view=openedAgent={mission:!!stage,i,note,index,project:projectId,demo,step,count,message,list,focus,info,warning,origin,localRows:[]};
@@ -1502,6 +1564,10 @@ function sessionOptions(items,rows,chatId=chatRoots(items,rows)){
    const space=title.lastIndexOf(' ',55);
    title=title.slice(0,space>30?space:55)+'…'
   }
+  if(event?.source==='api'||main?.tool&&main.tool!=='codex'){
+   const source=sourceLabel(main||event);
+   if(title!==source)title=[source,title].filter(Boolean).join(' · ')
+  }
   if(external)title=[event.source==='stream'?'CLI':roles[event.role],descriptions[event.event],roles[event.target]].filter(Boolean).join(' · ');
   if(!title){
    const time=stamp&&new Date(stamp*1000).toLocaleString(en?'en-GB':'ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
@@ -1529,7 +1595,12 @@ function followNewChat(state,rows,chatId,ended,labels){
  const restored=lastFeed===null&&(select.value||$('channel').value||roleFilter>=0);
  lastFeed=data.now;
  const finished=followedChat&&followedChat===select.value&&ended.has(followedChat);
- if(!finished&&(!newest||restored))return false;
+ // The mixed overview must stay visible when several tools report at once.
+ const origins=new Set(state.current.map(e=>e.connectionId||e.tool||'codex'));
+ if(origins.size>1){
+  if(!followedChat||select.value!==followedChat)return false;
+  newest=null
+ }else if(!finished&&(!newest||restored))return false;
  followedChat=restored?'':newest?.session||'';
  select.value=followedChat;
  select.title=labels.get(followedChat)||'';
@@ -1571,16 +1642,16 @@ function showWorkTimes(people,cleared=false){
  times=new Map(people.map(e=>[demo?e.actor:memberKey(e),e]));
  const groups=new Map();
  for(const e of people){
-  const owner=e.role<0&&!e.actor;
+  const owner=ownerRole(e);
   // Unmapped agents have no known role in common.
-  const key=e.role>=0?e.role:owner?'owner':memberKey(e);
+  const key=e.roleName?'profile:'+e.roleName:e.role>=0?e.role:owner?'owner':memberKey(e);
   if(!groups.has(key))groups.set(key,{
-   name:roles[e.role]||(owner?'Product owner':nickname(e)||memberName(e)),
+   name:e.roleName||roles[e.role]||(owner?'Product owner':nickname(e)||memberName(e)),
    color:owner?0:e.role,seconds:null,running:0,missing:0,tokens:null,missingTokens:0
   });
   const group=groups.get(key);
-  if(e.tokenCount==null)group.missingTokens++;
-  else group.tokens=(group.tokens??0)+e.tokenCount;
+  if(e.tokenCount==null||e.tokenPartial)group.missingTokens++;
+  if(e.tokenCount!=null)group.tokens=(group.tokens??0)+e.tokenCount;
   if(e.seconds==null){group.missing++;continue}
   group.seconds=(group.seconds??0)+e.seconds;
   if(e.running)group.running++
@@ -1629,32 +1700,40 @@ function showTeam(visible,notes,latest=new Map(),cleared=false){
  const offsets=team.dataset.scope===scope?Array.from(team.children,card=>card.scrollTop):[];
  const pageY=offsets.some(Boolean)?window.scrollY:null;
  team.dataset.scope=scope;
- team.replaceChildren(...roles.map((nameOfRole,i)=>{
-  const owner=i===0&&mainOnMap,group=notes[i]||[],role=owner?'Product owner':nameOfRole;
+ const entries=Array.from(sessionState.values());
+ const headings=roles.slice();
+ if(notes[0]?.some(n=>n.generic)||entries.some(e=>e.role<0&&!ownerRole(e)))headings.push(tr('Другие роли','Other roles'));
+ team.replaceChildren(...headings.map((nameOfRole,k)=>{
+  const generic=k===roles.length,i=generic?0:k;
+  const owner=!generic&&i===0&&mainOnMap,role=owner?'Product owner':nameOfRole;
+  const group=(notes[i]||[]).filter(n=>!!n.generic===generic);
   const card=el('div',null,visible.has(i)||group.length?'desk hot':'desk');
   const filter=button('',()=>filterRole(i),'roleFilter');
-  filter.dataset.focus='role:'+i;
-  filter.disabled=owner||demo;
+  filter.dataset.focus='role:'+k;
+  filter.disabled=generic||owner||demo;
   filter.ariaPressed=String(roleFilter===i);
   filter.append(dot(i),role);
   if(!filter.disabled)filter.title=tr('Фильтр журнала · ','Filter log · ')+role;
-  const inactive=Array.from(sessionState.values()).filter(e=>
-   (e.role===i||i===0&&!e.actor&&e.role===-1)&&!group.some(n=>n.session===e.session&&n.id===identity(e)));
+  const inactive=entries.filter(e=>
+   (generic?e.role<0&&!ownerRole(e):e.role===i||i===0&&ownerRole(e))&&!group.some(n=>n.session===e.session&&n.id===identity(e)));
   if(!group.length&&!inactive.length)filter.append(el('span',latest.get(i)?.event==='SubagentStop'?tr('Стоп получен','Stop received'):tr('Нет сигнала','No signal')));
   card.append(filter);
-  const others=inactive.map(e=>({id:identity(e),session:e.session,source:e.source,status:memberStatus(e),nickname:nickname(e),owner:e.role<0}));
+  const others=inactive.map(e=>({...participantInfo(e),status:memberStatus(e),nickname:nickname(e)}));
   [...group,...others].forEach((note,index)=>{
-   const number=index<group.length&&group.length>1?' №'+(index+1):'';
-   const label=(note.owner?'Product owner':nameOfRole)+number+(note.nickname?' · '+note.nickname:'');
+   const mapIndex=notes[i].indexOf(note);
+   const number=mapIndex>=0&&notes[i].length>1?' №'+(mapIndex+1):'';
+   const label=(note.roleName||(note.owner?'Product owner':nameOfRole))+number+(note.nickname?' · '+note.nickname:'');
    const name=number.trim()+(number?' · ':'')+(note.nickname||note.ticket||role);
    const person=button(name,()=>openAgent({label,i,note,index}),'person');
    person.title=tr('История · ','History · ')+label;
    person.dataset.focus='person:'+note.session+':'+note.id;
-   const source=note.source==='report'?tr('Отчёт','Report'):note.status&&describeStatus(note.status);
+   const source=note.source==='report'?'':note.status&&describeStatus(note.status);
    const detail=note.text&&!(note.status==='waiting'||note.text.includes(source))?source:'';
    const summary=[detail,note.text||source].filter(Boolean).join(' · ');
+   const provider=[note.roleName||note.owner&&'Product owner',sourceLabel(note)].filter(Boolean).join(' · ');
+   person.append(el('span',provider,'personSource'));
    person.append(el('span',summary));
-   person.ariaLabel=person.title+' · '+summary;
+   person.ariaLabel=[person.title,provider,summary].filter(Boolean).join(' · ');
    if(note.loopLevel)person.ariaLabel+=' · '+loopTitle(note.loopLevel);
    card.append(person)
   });
@@ -1666,10 +1745,10 @@ function showTeam(visible,notes,latest=new Map(),cleared=false){
 }
 function entry(e){
  const row=el('div',null,'entry'),top=el('div',null,'row'),name=el('b');
- const who=e.source==='mac'&&e.actor?named(e):roles[e.role];
- name.append(dot(e.role),(who?who+' · ':'')+(e.pipeline?tr('Запрос PIPELINE','PIPELINE request'):descriptions[e.event])+(e.target>=0?' '+roles[e.target]:''));
+ const who=(e.source==='mac'&&e.actor)||e.source==='api'?named(e):roles[e.role];
+ name.append(dot(e.role),(who?who+' · ':'')+(e.source==='api'?apiLabel(e):e.pipeline?tr('Запрос PIPELINE','PIPELINE request'):descriptions[e.event])+(e.target>=0?' '+roles[e.target]:''));
  const date=new Date(e.stamp*1000),time=el('time',date.toLocaleTimeString((en?'en-GB':'ru-RU')));time.title=date.toLocaleString((en?'en-GB':'ru-RU'));
- top.append(name,time);row.append(top,el('div',[sources[e.source],e.ticket||e.session.slice(0,6),date.toLocaleDateString((en?'en-GB':'ru-RU'),{day:'2-digit',month:'2-digit'}),e.event].join(' · '),'meta'));
+ top.append(name,time);row.append(top,el('div',[sourceLabel(e),e.ticket||e.session.slice(0,6),date.toLocaleDateString((en?'en-GB':'ru-RU'),{day:'2-digit',month:'2-digit'}),e.event].join(' · '),'meta'));
  return row
 }
 function showSessions(state,online,chatId){
@@ -1686,18 +1765,18 @@ function showSessions(state,online,chatId){
    node.ariaPressed=String(selected);
    node.dataset.focus='session:'+memberKey(e);
    node.title=selected?tr('Показать все чаты','Show all chats'):tr('Показать только чат ','Show only chat ')+root.slice(0,6);
-   const group=state.overlay.notes[e.role<0&&!e.actor?0:e.role];
+   const group=state.overlay.notes[seat(e)];
    const index=group?.findIndex(n=>n.session===e.session&&n.id===identity(e));
    const name=memberName(e)+(group?.length>1&&index>=0?' №'+(index+1):'')+' · '+nickname(e);
    const live=online&&state.current.includes(e);
    const id=e.ticket||root.slice(0,6);
    const kind=memberStatus(e);
-   const flag=el('span',online?describeStatus(kind):tr('Нет связи','Offline'),!online?'hint':kind==='systemError'?'danger':live?(kind==='active'?'running':'recent'):'hint');
+   const flag=el('span',online||e.source==='api'?describeStatus(kind):tr('Нет связи','Offline'),!online?'hint':kind==='systemError'?'danger':live?(kind==='active'?'running':'recent'):'hint');
    const first=el('div',null,'row'),label=el('b');
    label.append(dot(!e.actor&&e.role===-1?0:e.role),name);first.append(label,flag);
-   const source=e.source==='runtime'?'Codex API':tr('Журнал','Log');
+   const source=e.source==='runtime'?'Codex API':sourceLabel(e)+(e.source==='api'?'':tr(' · Журнал',' · Log'));
    const time=new Date(e.stamp*1000).toLocaleTimeString((en?'en-GB':'ru-RU'));
-   const note=live?describe(e,members):{id:identity(e),session:e.session,source:e.source};
+   const note=live?describe(e,members):participantInfo(e);
    const more=live&&note.details.length>0;
    node.append(first);
    if(live&&note.waiting)node.append(el('div',note.text,'taskDetail'));
@@ -1710,7 +1789,7 @@ function showSessions(state,online,chatId){
    node.append(el('div',[id,action,source,time].filter(Boolean).join(' · '),'meta'));
    const card=el('div',null,'sessionCard');
    const historyButton=button(tr('История','History'),()=>openAgent({
-    i:e.role<0&&!e.actor?0:e.role,label:name,index:Math.max(index??0,0),
+    i:seat(e),label:name,index:Math.max(index??0,0),
     note
    }),'historyButton');
    historyButton.title=tr('История операций · ','Operation history · ')+name;
@@ -1740,7 +1819,7 @@ function showOverview(state,online){
   const kind=memberStatus(e);
   counts.set(kind,(counts.get(kind)||0)+1)
  }
- for(const kind of ['active','waiting','systemError','recent','hook','uncertain','done','stopped','idle']){
+ for(const kind of ['active','waiting','systemError','recent','hook','uncertain','offline','done','stopped','idle']){
   if(counts.has(kind))out.push(el('b',describeStatus(kind)+' · '+counts.get(kind),kind==='systemError'?'danger':''))
  }
  const members=new Map(state.sessionRows.map(e=>[identity(e),e]));
@@ -1748,9 +1827,9 @@ function showOverview(state,online){
   state.current.find(e=>e.status==='recent'&&['input','approval','agents'].includes(e.action));
  const error=state.sessionRows.find(e=>e.status==='systemError');
  for(const e of [error,wait].filter(Boolean)){
-  const note=e===error?{id:identity(e),session:e.session,source:e.source}:describe(e,members),label=memberName(e)+' · '+nickname(e);
+  const note=e===error?participantInfo(e):describe(e,members),label=memberName(e)+' · '+nickname(e);
   const reason=e===error?describeStatus('systemError'):e.status==='recent'?describeStatus('recent')+' · '+note.text:note.text;
-  const b=button(nickname(e)+' · '+reason,()=>openAgent({label,i:e.role<0&&!e.actor?0:e.role,note}),'attention');
+  const b=button(nickname(e)+' · '+reason,()=>openAgent({label,i:seat(e),note}),'attention');
   b.dataset.focus='attention:'+memberKey(e);
   b.title=tr('История · ','History · ')+label;
   out.push(b)
@@ -1854,6 +1933,7 @@ function replayTime(stamp){
  return new Date(stamp*1000).toTimeString().slice(0,8)
 }
 function replayLabel(e){
+ if(e.source==='api')return [sourceLabel(e),named(e),apiLabel(e)].join(' · ');
  const role=e.source==='report'?roles[e.role]:e.source==='mac'?named(e):'';
  const action=e.event==='start'?tr('Старт','Start'):e.event==='fix'?tr('На исправление','Returned for fixes'):
   e.event==='handoff'?tr('Передача','Handoff'):descriptions[e.event];
@@ -1881,7 +1961,7 @@ function renderReplay(){
   tr('Не удалось загрузить события за день.','Could not load events for this date.'):
   !rows.length?tr('За этот день нет сохранённых событий.','No saved events for this date.'):'';
  if(!loading&&!failed&&!s.listReady){
-  distinguish(rows.filter(e=>e.source==='mac'));
+  distinguish(rows.filter(e=>e.source==='mac'||e.source==='api'));
   const {failures,transfers,fixes}=replayTotals(rows);
   const metric=(text,count)=>{const line=el('div',null,'row');line.append(el('span',text),el('b',count));return line};
   const totals=$('replayTotals');
@@ -1973,15 +2053,25 @@ function renderBoard(fromPoll){
   showTeam(set,sample.notes,undefined,sample.finale);
   return
  }
- const online=data?.paired&&data.beat&&data.now-data.beat<40;
+ const localOnline=collectorOnline(data);
+ const apiSources=data?.apiSources||[];
+ const apiOnline=apiSources.some(c=>!c.disabled&&c.beat&&data.now-c.beat<40);
+ const online=localOnline||apiOnline;
  signal.textContent=!projectId?tr('Создайте первый проект','Create your first project'):!data?failedPoll?tr('Сервер недоступен','Server unavailable'):tr('Загружаем проект…','Loading project…'):!data.paired?(account.local||account.mac?tr('Папка не выбрана','No folder selected'):tr('Компьютер не подключён','Computer not connected')):online?tr('Сборщик на связи','Collector online'):tr('Нет связи со сборщиком','Collector offline');
+ if(!localOnline&&apiSources.length){
+  signal.textContent=apiOnline?tr('Есть связь по API','API online'):
+   apiSources.some(c=>c.beat&&!c.disabled)?tr('Нет связи по API','API offline'):
+   apiSources.some(c=>!c.disabled)?tr('Ждём первого сигнала по API','Waiting for the first API signal'):tr('API отключён','API disconnected')
+ }
  signal.className=online?'up':'';
  $('clock').textContent=data?new Date(data.now*1000).toLocaleTimeString((en?'en-GB':'ru-RU')):'—';
- const snap=online?data.snapshot:null;
+ const snap=localOnline||apiSources.length?data.snapshot:null;
+ // A live API connection must not revive stale collector hooks or reports.
+ const liveRows=rows=>!localOnline&&apiOnline?rows.filter(e=>e.source==='api'):rows;
  distinguish([...(snap?.items||[]),...(data?.rows||[]).filter(e=>e.source==='mac'&&e.actor)]);
  // Resolve stop hooks and stale signals before filtering their source out.
  if(!online)roster.clear();
- const projectState=derive(data?.rows||[],data?.now,online,snap?.items||[],snap?.links||[],roster);
+ const projectState=derive(liveRows(data?.rows||[]),data?.now,online,snap?.items||[],snap?.links||[],roster);
  const chatId=chatRoots(projectState.sessionRows,data?.rows||[]);
  // Keep the full picker and history. Only the overview drops finished chats.
  const ended=finishedChats(projectState,data?.rows||[],chatId);
@@ -1992,17 +2082,18 @@ function renderBoard(fromPoll){
  const items=projectState.sessionRows.filter(matchesSession);
  const events=(data?.rows||[]).filter(matchesSession);
  const cleared=!selected&&ended.size>0&&!items.length&&!events.length;
- if(snap?.hooks==='mixed'||snap?.hooks==='missing'){
+ if(localOnline&&(snap?.hooks==='mixed'||snap?.hooks==='missing')){
    $('diagnostic').hidden=false;
    $('diagnostic').textContent=(snap.hooks==='mixed'?tr('Два источника хуков. ','Two hook sources. '):tr('Проверьте хуки. ','Check your hooks. '))+tr(cli('На компьютере в папке офиса выполните python3 bridge.py repair. Сеансы читаются отдельно.'),cli('Run python3 bridge.py repair from the office directory. Session logs are read independently.'))
  }
- const rows=events.filter(e=>!channel||e.source===channel);
+ const rows=events.filter(e=>!channel||e.source===channel||channel==='codex'&&e.source==='mac');
+ const filteredItems=items.filter(e=>channel==='sessions'?e.source!=='api':channel===(e.tool||'codex'));
  const history=ended.has(selected);
  const live=online&&!history;
- const scopedState=selected||ended.size?derive(events,data?.now,live,items,snap?.links,
+ const scopedState=selected||ended.size?derive(liveRows(events),data?.now,live,items,snap?.links,
    new Map([...roster].filter(([,e])=>matchesSession(e)))):projectState;
  const hookEvidence=channel==='mac'?new Map(items.map(e=>[memberKey(e),e])):null;
- const state=channel?derive(rows,data?.now,live,channel==='sessions'?items:[],snap?.links,null,hookEvidence):scopedState;
+ const state=channel?derive(liveRows(rows),data?.now,live,filteredItems,snap?.links,null,hookEvidence):scopedState;
  // The map still needs completion signals to animate the walk to the door.
  if(history||!selected&&ended.size)state.overlay.completed=projectState.overlay.completed;
  state.overlay.lightsOff=lightsOff({...data,rows:history?[]:events},online,scopedState)&&!state.visible.size&&!state.main
@@ -2010,7 +2101,7 @@ function renderBoard(fromPoll){
  showFilters();
  sessionState=new Map(state.sessionRows.map(e=>[memberKey(e),e]));
  updateLoops(projectState,state);
- showWorkTimes(workTimes(state,rows,data?.now,live,hookEvidence),cleared);
+ showWorkTimes(workTimes(state,rows,data?.now,live&&localOnline,hookEvidence),cleared);
  showOverview(state,online);
  const participantsInView=new Set(state.sessionRows.map(identity));
  const chatLinks=state.sessionRows.map(e=>e.chatLink).filter(edge=>edge&&
@@ -2026,15 +2117,15 @@ function renderBoard(fromPoll){
  const peer=(i,id)=>{
    const list=state.overlay.notes[i],j=list.findIndex(n=>n.id===id);
    const person=list[j]||state.overlay.away.find(a=>a.id===id);
-   const name=person?.owner?'Product owner':roles[i];
+   const name=person?.roleName||(person?.owner?'Product owner':roles[i]);
    if(person?.nickname)return person.nickname+' ('+name+')';
    return name+(list.length>1&&j>=0?' №'+(j+1):'')
  };
  const total=[...new Set([...visible,...(state.main?[0]:[])])].reduce((n,i)=>n+Math.max(1,state.overlay.notes[i].length),0);
  $('active').textContent=tr('У столов · ','At desks · ')+total+(state.overlay.away.length?tr(' · Перерыв · ',' · On break · ')+state.overlay.away.length:'');
  const report=meeting&&!meeting.edge.sender?meeting.edge:null;
- const folderHint=tr('Выберите папку, которую открыли в Codex или OpenCode.','Choose the folder you opened in Codex or OpenCode.');
- const startHint=tr('Проверьте папку проекта и запустите задачу в Codex или OpenCode.','Check the project folder and start a task in Codex or OpenCode.');
+ const folderHint=tr('Выберите папку, которую открыли в Codex, OpenCode или Claude Code.','Choose the folder you opened in Codex, OpenCode or Claude Code.');
+ const startHint=tr('Проверьте папку проекта и запустите задачу в Codex, OpenCode или Claude Code.','Check the project folder and start a task in Codex, OpenCode or Claude Code.');
  let summary='';
  if(!projectId&&account.local)summary=folderHint;
  else if(failedPoll)summary=tr('Текущий статус неизвестен','Current status unknown');
@@ -2070,10 +2161,10 @@ function renderBoard(fromPoll){
   headline=tr('Последние события','Recent events');
   hint=tr('Событий в выборке · ','Matching events · ')+shown.length+(data.rows.length===1000?tr(' · окно ограничено',' · limited window'):'')
  }
- if(online&&snap&&(!channel||channel==='sessions')&&(!selected||items.length)){
+ if(online&&snap&&(!channel||['sessions','codex','opencode','claude'].includes(channel))&&(!selected||items.length)){
    headline=state.sessionRows.length?tr('Участники сеансов','Session members'):active.length?tr('Получен старт агента','Agent started'):tr('Сеансы не найдены','No sessions found');
    hint=(snap.runtime?tr('Доступен локальный сервер Codex. ','Local Codex server available. '):snap.logs?tr('Доступны локальные журналы. ','Local logs available. '):tr('Нет доступа к локальным сеансам. ','Local sessions unavailable. '))+(state.sessionRows.length?tr('Обновляется автоматически.','Updates automatically.'):tr('Проверьте папку и выбранный сеанс.','Check the folder and selected session.'));
-   const matching=state.current.filter(e=>roleFilter<0||roleFilter===e.role);
+   const matching=state.current.filter(e=>e.source!=='api'&&(roleFilter<0||roleFilter===e.role));
    if(account.local&&matching.length){
     const total=matching.length;
     const count=matching.filter(e=>e.dispatch||e.assignment||e.progress||e.step||e.teamStep||e.activity).length;
@@ -2098,14 +2189,31 @@ function renderBoard(fromPoll){
    hint=tr('Чтобы посмотреть команду, время работы и журнал, выберите задачу в списке «Чат».','Choose a task in Chat to see its team, work time and activity log.')
  }else if(online&&snap&&!snap.items.length&&data.folder&&roleFilter<0&&!channel&&!selected){
    headline=tr('Сеансов в «','No sessions in “')+data.folder.name+tr('» не найдено','”');
-   hint=snap.logs||snap.runtime?startHint:tr('Проверьте доступ к локальным сеансам Codex или OpenCode.','Check access to local Codex or OpenCode sessions.')
+   hint=snap.logs||snap.runtime?startHint:tr('Проверьте доступ к локальным сеансам Codex, OpenCode или Claude Code.','Check access to local Codex, OpenCode or Claude Code sessions.')
  }
+ if(apiSources.length&&(!channel||channel==='api')&&roleFilter<0){
+  if(!localOnline&&(!selected||state.sessionRows.length)){
+   headline=signal.textContent;
+   hint=tr('Откройте «Подключение» → «Источники», чтобы проверить связь.','Open Connection → Sources to check the connection.')
+  }
+  const offline=apiSources.filter(c=>!c.disabled&&c.beat&&data.now-c.beat>=40);
+  if(offline.length)hint+=' · '+tr('Нет связи · ','Offline · ')+offline.map(c=>c.name).join(', ')
+ }
+ if(snap?.truncated)hint+=' · '+tr('На карте поместились не все агенты.','Some agents don’t fit on the map.');
  box.replaceChildren(el('b',headline),hint);
  if(online&&data?.folder&&(wrong||missing||!selected&&!cleared&&!snap?.items.length))box.append(el('br'),button(wrong||missing?tr('Сменить папку','Change folder'):tr('Проверить папку','Check folder'),manage));
  if(!projectId)box.append(el('br'),button(tr('Подключить первый проект','Connect first project'),()=>$('add').onclick(),'primary'));
- if(projectId&&data&&!data.paired)box.append(el('br'),button(account.local?tr('Выбрать папку','Choose folder'):tr('Подключение','Connection'),manage));
+ if(projectId&&data&&!data.paired&&!apiSources.length)box.append(el('br'),button(account.local?tr('Выбрать папку','Choose folder'):tr('Подключение','Connection'),manage));
  Array.from(box.querySelectorAll?.('button')||[]).forEach((b,i)=>b.dataset.focus='context:'+i);
  log.replaceChildren(...shown.slice(0,100).map(entry));if(shown.length>100)log.append(el('p',tr('Показаны 100 последних событий. Выберите чат для уточнения.','Showing the latest 100 events. Choose a chat to narrow the results.')));
+}
+function collectorOnline(board){
+ return !!(board?.paired&&board.beat&&board.now-board.beat<40)
+}
+function keepApiOnly(board){
+ const items=board.snapshot?.items.filter(e=>e.source==='api')||[];
+ const ids=new Set(items.map(identity));
+ board.snapshot=items.length?{items,links:(board.snapshot.links||[]).filter(l=>ids.has(l.sender)&&ids.has(l.receiver)),truncated:board.snapshot.truncated}:null
 }
 async function poll(){
  if(!projectId||demo||replay||pending||!account?.name)return;
@@ -2113,22 +2221,20 @@ async function poll(){
  try{
   const update=await api('/api/projects/'+projectId,undefined,request);
   if(rev!==id||demo||epoch!==detailEpoch)return;
-  const offline=!update.paired||!update.beat||update.now-update.beat>=40;
-  if(offline){
-   loopCutoff=update.now;
-   update.snapshot=null
-  }
+  const offline=!collectorOnline(update);
+  if(offline){loopCutoff=update.now;keepApiOnly(update)}
   // A nonlocal feed should never carry these fields. Don't display them even
   // if an older server or cached response accidentally includes them.
-  if(!account.local||update.detailMode!=='local'){
-   for(const e of update.snapshot?.items||[]){
+  for(const e of update.snapshot?.items||[]){
+   if(e.source==='api'||!account.local||update.detailMode!=='local'){
+    if(e.source!=='api')delete e.roleName;
     for(const key of ['dispatch','assignment','step','progress','progressAt','activity','previous','teamStep','sessionTitle','chatLink','loop'])delete e[key]
    }
   }
   if((data?.paired&&!update.paired)||(localAccess()&&update.detailMode!=='local'))clearDetails();
-  else if(offline&&data?.snapshot)clearLiveDetails();
+  else if(offline&&collectorOnline(data))clearLiveDetails();
   data=update;failedPoll=false;clockUpdated=Date.now();project().paired=data.paired;
-  $('manage').textContent=data.paired?tr('Подключение','Connection'):tr('Выбрать папку','Choose folder');render(true)
+  render(true)
  }catch{
   if(rev===id&&!demo&&epoch===detailEpoch){
    if(data)loopCutoff=data.now;
@@ -2157,10 +2263,20 @@ setInterval(()=>{
  // Interpolate only between healthy polls. The next snapshot replaces the estimate.
  const elapsed=(Date.now()-clockUpdated)/1000;
  // Expire the last observed heartbeat even when a pending request stalls.
+ let expired=false;
  if(data?.paired&&data.beat&&data.now-data.beat+elapsed>=40){
   loopCutoff=data.now+elapsed;
-  clearLiveDetails();data.snapshot=null;data.beat=null;render();return
+  clearLiveDetails();keepApiOnly(data);data.beat=null;expired=true
  }
+ for(const source of data?.apiSources||[]){
+  if(source.disabled||!source.beat||data.now-source.beat>=40||data.now-source.beat+elapsed<40)continue;
+  expired=true;
+  for(const item of data.snapshot?.items||[])if(item.connectionId===source.id){
+   item.offline=true;
+   if(!['idle','systemError'].includes(item.status))item.status='uncertain'
+  }
+ }
+ if(expired){data.now+=elapsed;clockUpdated=Date.now();render();return}
  if(elapsed<0||elapsed>3)return;
  tickWork?.(elapsed)
 },1000);

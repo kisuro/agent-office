@@ -9,6 +9,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import claude_adapter
 import loop_detector
 import missions
 import observe
@@ -58,7 +59,7 @@ def identity(v):
     aid=observe.anon(v.get('id'))
     if not aid:raise ValueError('Missing Codex thread ID')
     return dict(session=observe.anon(parent) or aid,actor=aid if parent or sub or idx>=0 else '',
-                role=idx,profile=observe.anon(role),turn='',ticket='',pipeline=False)
+                role=idx,profile=observe.anon(role),role_name=claude_adapter.role_name(role),turn='',ticket='',pipeline=False)
 
 def recent_paths(home):
     # Bound discovery to the active sessions tree. Never follow symlinks or paths supplied in records.
@@ -95,6 +96,12 @@ def diagnostics(home,roots,ref,opencode=False):
                 result['last']=max(result['last'] or 0,stamp)
         except (OSError,ValueError,TypeError,RuntimeError,RecursionError):result['errors']+=1
     if opencode:
+        claude,_=claude_adapter.scan(roots,{ref},now,{},False)
+        for item,_,_ in claude.values():
+            result['logDir']=True
+            result['matched']+=1
+            result['recent']+=1
+            result['last']=max(result['last'] or 0,item['stamp'])
         for activity in opencode_adapter.scan(roots,{ref},now):
             result['logDir']=True
             result['matched']+=1
@@ -143,7 +150,9 @@ def header(fp):
 def folders(home,opencode=False):
     """Local owner only. No path supplied by a browser is ever opened."""
     paths=indexed(home)
-    if opencode:paths.extend(opencode_adapter.folders())
+    if opencode:
+        paths.extend(opencode_adapter.folders())
+        paths.extend(claude_adapter.folders())
     try:
         import tomllib
         with (home/'config.toml').open('rb') as f:
@@ -722,6 +731,7 @@ class Scanner:
     def __init__(self,home):
         self.home=home
         self.roots={}
+        self.claude_cache={}
         self.cache={}
         self.refresh=0
         self.paths=[]
@@ -745,6 +755,7 @@ class Scanner:
             self.roots=roots.copy()
             self.refresh=self.rpc_due=0
             self.cache.clear()
+            self.claude_cache.clear()
             self.live.clear()
         if now>=self.refresh:
             self.paths=recent_paths(self.home)
@@ -763,6 +774,8 @@ class Scanner:
         self.opencode={pid:set() for pid in roots}
         self.oc_chats={pid:{} for pid in roots}
         profiles={}
+        names={}
+        self.claude_chats={}
         for path in self.paths:
             try:
                 if not path.resolve().is_relative_to(self.home/'sessions'):continue
@@ -785,6 +798,7 @@ class Scanner:
             if key not in d or d[key]['stamp']<s['stamp']:
                 if s['pid'] in enabled:records[s['pid']][key]=s
                 profiles[s['pid'],key]=s['profile']
+                names[s['pid'],key]=s['role_name']
                 turns[s['pid'],key]=(s.get('began'),s.get('own_turn'))
                 if s.get('began')==s.get('first_start'):
                     started[s['pid'],key]=s.get('began')
@@ -818,13 +832,14 @@ class Scanner:
                         if mode=='active':
                             mode='approval' if 'waitingOnApproval' in flags else 'input' if 'waitingOnUserInput' in flags else mode
                         info.update(stamp=min(when(thread.get('updatedAt')) or now,now),action='unknown')
-                        self.live[(pid,info['actor'] or info['session'])]=(public(info,mode,'runtime'),info['profile'])
+                        self.live[(pid,info['actor'] or info['session'])]=(public(info,mode,'runtime'),info['profile'],info['role_name'])
                     self.connected=True
             except Exception:
                 # A missing optional transport, incompatible server or timeout must not stop hooks.
                 self.live={}
             self.rpc_due=now+(4 if self.connected else 10)
-        for (pid,key),(value,profile) in self.live.items():
+        for (pid,key),(value,profile,name) in self.live.items():
+            if name:names[pid,key]=name
             if profile:profiles[pid,key]=profile
             entry=value.copy()
             last=rows[pid].get(key)
@@ -844,6 +859,19 @@ class Scanner:
                     if 'waiting_for' in last:entry['waiting_for']=last['waiting_for']
             rows[pid][key]=entry
         if local:
+            claude,self.claude_chats=claude_adapter.scan(roots,local,now,self.claude_cache,bool(enabled))
+            for (pid,key),(item,history,role) in claude.items():
+                rows[pid][key]=item
+                if pid in enabled:
+                    names[pid,key]=role
+                    self.operations[pid][item['session'],key]=history
+                pair=self.claude_chats[pid].get(key)
+                if pair:
+                    edge=pair[0]
+                    if pid in enabled:
+                        self.details[pid][key]=(item['turn'],item['stamp'],dict(chatLink=edge))
+                    if 0<=now-edge['stamp']<FLOW_SECONDS:
+                        flows[pid][edge['sender'],edge['receiver']]=edge
             for activity in opencode_adapter.scan(roots,local,now,self.oc_chats,oc_records):
                 pid,key,item=activity.project,activity.key,activity.item
                 rows[pid][key]=item
@@ -908,6 +936,10 @@ class Scanner:
                         detail[2]['loop']=warning
             local_messages(group,self.operations[pid],self.details[pid],resolve,now)
             for item in items:
+                key=item['actor'] or item['session']
+                if pid in enabled and names.get((pid,key)):
+                    saved=self.details[pid].setdefault(key,(item['turn'],item['stamp'],{}))
+                    saved[2]['roleName']=names[pid,key]
                 # The profile fingerprint stays in process, outside the ingest allowlist.
                 profile=profiles.get((pid,item['actor']))
                 if profile and item['role']==-1:
@@ -919,6 +951,8 @@ class Scanner:
                 if a not in known:continue
                 dest=resolve(b,group[a])
                 if dest in known and dest!=a:links.append(dict(link,receiver=dest))
-            result[pid]=dict(runtime=self.connected,logs=bool(self.opencode[pid]) or (self.home/'sessions').is_dir(),items=items,
+            result[pid]=dict(runtime=self.connected,logs=bool(self.opencode[pid]) or any(item.get('tool')=='claude' for item in items) or (self.home/'sessions').is_dir(),items=items,
                              links=sorted(links,key=lambda x:-x['stamp'])[:24])
+            # Standalone collectors may still be sending to older strict servers.
+            if pid in local and len(group)>len(items):result[pid]['truncated']=True
         return result

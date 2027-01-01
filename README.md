@@ -1,6 +1,6 @@
 # Agent Office
 
-Watch local Codex and OpenCode V2 sessions in a virtual office. Click an agent to see what they did and when. Click an arrow to read the messages available between two agents. Agent Office observes activity and never assigns work.
+Watch Codex, OpenCode V2, Claude Code and [agents connected by API](API.md) in one virtual office. Click an agent to see what they did and when. Click an arrow to read the messages available between two agents. Agent Office observes activity and never assigns work.
 
 [Quick start](#quick-start) · [Empty map](#if-the-map-is-empty) · [Reading the map](#reading-the-map) · [Privacy](#privacy) · [Updates](#updates) · [Adapters and API](ADAPTERS.md)
 
@@ -18,7 +18,7 @@ On Windows, enable the Python launcher or add Python to PATH. In the examples be
 
 1. Keep the terminal open. The first launch installs dependencies in `.venv` and opens your browser. If the browser stays closed, use the private setup link printed in the terminal. It expires in 30 minutes. Restart the office for a new link if you haven't registered yet.
 2. Create an account. Use 3–48 letters (A–Z, a–z), digits or `._-` for the username and 12–256 characters for the password. There is no email password reset. The interface starts in English. You can select Russian at sign-in or switch languages with **EN ⇄ RU** in the office.
-3. Click **＋ Add project** and choose the folder you opened in Codex or OpenCode. If it’s missing, open it in your client or select it manually. Check the path and click **Connect project**. If both clients use the same folder, add it once.
+3. Click **＋ Add project** and choose the folder you opened in Codex, OpenCode or Claude Code. If it’s missing, open it in your client or select it manually. Check the path and click **Connect project**. If several clients use the same folder, add it once.
 4. Start a task in your client. To explore with fictional data, open **Simulation**. Pause at step 5 of 13 and select **Chat · Eli ↔ Nora**. Simulation runs in the browser and leaves your project log untouched. Choose **Back to events** to return.
 
 The server listens on `127.0.0.1:8787` by default. Press `Ctrl+C` in the terminal to stop the server and collector. Closing the tab leaves both running. To change ports, set `PORT` before launch and reconnect local projects. Run only one server per database.
@@ -31,7 +31,9 @@ Run the office under the same user and operating system as your client. Native W
 | --- | --- |
 | Codex | Local logs under `CODEX_HOME` (default `~/.codex`). Discovery needs no hooks and excludes network shares on Windows. On Unix, the optional Codex control socket can confirm active turns, approval requests and waits for user input. A different Codex process may have a different set of loaded sessions. |
 | OpenCode V2 | The desktop collector opens `~/.local/share/opencode/opencode.db` read-only. Set `XDG_DATA_HOME` or an absolute `OPENCODE_DB` before launch if needed. The office shows tool categories for the latest turn and confirmed exchanges between parent and child sessions. |
-| Cloud-only sessions | The office needs local events to show activity. An independent cloud run with no local records stays invisible. |
+| Claude Code | The desktop collector reads JSONL files under `~/.claude/projects`. Set `CLAUDE_CONFIG_DIR` before launch if you use another configuration folder. [Optional hooks](#claude-code-hooks) provide additional signals. |
+| Event API v1 | In **Connection → Sources**, add a named connection for each writer. Keep its write-only key private. [Send events](API.md) locally or explicitly enable HTTPS delivery through a trusted proxy. Each connection can report multiple agents. |
+| Cloud-only sessions | Independent cloud runs need an adapter that sends events. Agent Office does not sign in to a cloud account to discover jobs. |
 
 Only the owner connected directly to the local desktop office can read agent conversations and operation details. Keep setup links, keys, databases and logs private. See [Privacy](#privacy) and [Adapters and API](ADAPTERS.md) for details.
 
@@ -40,7 +42,7 @@ Only the owner connected directly to the local desktop office can read agent con
 1. Choose **All chats** and **Clear filters**. For finished work, look for the title or short ID in the chat list. Select the chat to see its team, work time and activity log.
 2. Open **Connection**. **Collector online** means the office is receiving data. As the local owner, check the folder path, matches in the past 24 hours and read errors.
 3. If the path is wrong, choose **Change folder**. This keeps the project log, replaces the key and clears unsent events for the old folder. Similar names such as `Demo Shop` and `DemoShop` are only suggestions. Check each path when connecting several projects.
-4. Check the user account, operating system and [source location](#which-sessions-appear). Set any path overrides before launch. For OpenCode V2, use the desktop launcher on `127.0.0.1`. The collector skips symlinks, inaccessible databases and incompatible schemas. HTTPS mode and standalone `bridge.py run` skip OpenCode discovery.
+4. Check the user account, operating system and [source location](#which-sessions-appear). Set any path overrides before launch. For OpenCode V2 and Claude Code, use the desktop launcher on `127.0.0.1`. The collector skips symlinks, inaccessible databases and incompatible schemas. HTTPS mode and standalone `bridge.py run` skip discovery for both tools. For an API writer, check the last signal in **Sources**. A heartbeat confirms only that the connection is reachable.
 
 ## Reading the map
 
@@ -54,7 +56,7 @@ The default theme is dark. Use the sun or moon to switch themes. Your browser re
 
 | Status | Meaning |
 | --- | --- |
-| Working | Codex confirmed an active turn. An open chat with no active turn leaves the desk free. |
+| Working | Codex confirmed an active turn or an API writer reported active work. An open chat with no active turn leaves the desk free. |
 | Recent signal | The client recorded activity within the last three minutes without a recorded finish. The process may have stopped since then. |
 | Status unknown | A long pause, incomplete log or format change may leave too little evidence to determine the status. |
 | Waiting | The agent is waiting for input, approval or another agent. Look beside `Zzzz…` for the reason. |
@@ -64,13 +66,14 @@ The default theme is dark. Use the sun or moon to switch themes. Your browser re
 
 - **Codex:** The collector sums turns from the start of the available log, excluding gaps and recorded waits for agents, approval or user input.
 - **OpenCode V2:** The collector totals assistant intervals over the past 24 hours, excluding gaps and explicit `question` waits. Unmarked pauses within an interval may count toward the total.
+- **Claude Code and API agents:** Claude Code shows recorded work intervals when both endpoints are available. An API writer can report cumulative work time.
 - **Hooks, CLI and reports:** The office uses start and stop events. Manual reports track time by role.
 
-**Token usage** ranks roles by recorded tokens. The longest bar represents the highest total. Codex reports a session total. OpenCode V2 includes usage recorded in the past 24 hours, including cache reads and writes. A dash means usage is unavailable.
+**Token usage** ranks roles by recorded tokens. The longest bar represents the highest total. Codex reports a session total. OpenCode V2 includes usage recorded in the past 24 hours, including cache reads and writes. Claude Code counts are partial. API writers can report full or partial totals. A dash means usage is unavailable.
 
 ### AI costs
 
-Open **View costs** in the local desktop office to see usage by day, project, chat, task, model and agent. Each task includes the subagents that the source links to that request. Usage with no reliable task link still counts toward the known chat or project. Cache reads and writes appear separately when available. Coverage depends on the local files available during collection. Cloud-only sessions and missing records can leave gaps.
+The cost history covers Codex and OpenCode V2. Open **View costs** in the local desktop office to see usage by day, project, chat, task, model and agent. Each task includes the subagents that the source links to that request. Usage with no reliable task link still counts toward the known chat or project. Cache reads and writes appear separately when available. Coverage depends on the local files available during collection. Cloud-only sessions and missing records can leave gaps.
 
 Set a daily token budget, a USD budget or both for all projects and for individual projects. The day follows local time. Alerts at 80% and 100% of a budget, unusual tasks and ten-minute spikes leave agents running. You can adjust the thresholds and change which completed tasks count as similar. Budgets, thresholds and comparison choices are saved in this browser.
 
@@ -92,7 +95,7 @@ An agent who finishes an assignment while the team is still working takes a brea
 
 When the task ends, the team leaves through the door at the bottom. The lights go out when the collector is online and the selected chat has no active work. Role and source filters leave the lighting unchanged. With reduced motion enabled at the system level, the map goes straight to the final state.
 
-In Simulation, step 4 shows four developers at work. Step 5 shows ten agents at desks and one in the kitchen. Steps 6 and 10 show waiting.
+In Simulation, step 3 shows seven agents from different tools. Step 4 shows four developers at work. Step 5 shows ten agents at desks and one in the kitchen. Steps 6 and 10 show waiting.
 
 ## Loop Detector
 
@@ -154,9 +157,9 @@ Translations may contain errors. Select **Original** to compare. If translation 
 
 In versions with **Agent Replay** next to **Simulation**, choose a date in your browser’s time zone. Replay opens paused at the first saved event. Select an event or drag the slider to pause and jump to it. Play at ×1, ×5 or ×20. Turn off **Skip gaps longer than 60 seconds** to watch the full intervals. **Back to live** reloads the project.
 
-Replay covers all chats, including finished ones, regardless of live filters. It uses only saved hook, CLI and role report events. Session snapshots, messages and operation details are unavailable. The server keeps seven days, so the oldest date and today can be incomplete. Reload the date to include late arrivals.
+Replay covers all chats, including finished ones, regardless of live filters. It uses saved Codex hook, CLI, role report and API events. Claude Code hooks supply local signals only. Session snapshots, messages and operation details are unavailable. The server keeps seven days, so the oldest date and today can be incomplete. Reload the date to include late arrivals.
 
-The summary counts the whole selection, including events you haven’t played yet. Failures are `fail` reports and CLI `error` or `turn.failed` events. Transfers are `handoff` and `fix` reports between different roles. Ticket counts include only direct `fix` reports from Reviewer to Developer. QA returns are excluded. A report alone cannot establish that work resumed.
+The summary counts the whole selection, including events you haven’t played yet. Failures are `fail` reports and CLI `error` or `turn.failed` events. Transfers include `handoff` and `fix` reports between different roles and each API delegation, send or reply. Ticket counts include only direct `fix` reports from Reviewer to Developer. QA returns are excluded. A report alone cannot establish that work resumed.
 
 ## Custom agent roles
 
@@ -174,9 +177,15 @@ To reserve desks after connecting your first project, create `~/.local/share/age
 {"app_builder":"developer","proofreader":"reviewer","test_runner":"qa"}
 ```
 
-The office recognizes `orchestrator`, `analysis_plan`, `writer`, `designer`, `developer`, `reviewer`, `qa` and `release`, with or without the `pipeline_` prefix. Unknown roles remain in the log.
+The office recognizes `orchestrator`, `analysis_plan`, `writer`, `designer`, `developer`, `reviewer`, `qa` and `release`, with or without the `pipeline_` prefix. A participant without a standard role gets a generic character. The local office shows the original role when available. Two agents called `Explore` keep separate desks and histories. Check the badge on each character or open its card for the source name.
 
 ## Hooks, CLI and reports
+
+### Claude Code hooks
+
+Local log discovery works without hooks. To also capture signals such as permission requests and subagent starts, run `python3 bridge.py claude-hooks` in the Agent Office folder (`py -3 bridge.py claude-hooks` on Windows). Check the settings path, events and command before confirming. This requires a Claude Code version that supports command hooks with an `args` array. Use the same Python interpreter and configuration folder when you remove the hooks with `python3 bridge.py claude-hooks --remove`.
+
+The handlers run globally and record metadata for connected local projects. They keep aliases, role labels, timestamps, action categories and available counts in `claude.sqlite3` in the bridge directory. Each new write prunes entries older than 24 hours. Uninstalling the hooks stops new writes. It leaves local metadata and settings backups on disk. See [Claude Code sessions](ADAPTERS.md#claude-code-sessions) for coverage and limits.
 
 ### Codex hooks
 
@@ -202,12 +211,13 @@ A successful command queues the report. Check delivery under **Report** in the l
 
 ## Privacy
 
-To suggest folders, the office reads paths from the Codex state database, configuration and log headers, and from the local OpenCode V2 database. During observation, the collector checks session metadata and records for connected projects. Only the owner can see full paths during local setup.
+To suggest folders, the office reads paths from the Codex state database, configuration and log headers, the local OpenCode V2 database and Claude Code session metadata. During observation, the collector checks session metadata and records for connected projects. Only the owner can see full paths during local setup.
 
 | Access | Available data |
 | --- | --- |
 | Owner on `127.0.0.1` | Local chat and role names, operation details, comment excerpts and conversations between linked participants. |
 | HTTPS, including Tailscale, or another user | Events and snapshots for connected projects. Local logs, conversations and operation details stay private. |
+| `/v1/events` | Event metadata, participant aliases, measured totals and role labels. Connection names and role labels are visible in project history. Use non-sensitive names. |
 | `/ingest` payload | Status, action categories, events, times and durations, aliases, participant links, role index, `PIPELINE` flag, ticket such as `DEMO-123` and internal IDs. |
 
 Local details may include a filename without its path, PR number, plan step, assignment or short comment. Codex labels have a 120-character limit. An assignment can appear for up to 15 minutes in the subagent’s first turn. Recent comments and operation details can appear for up to two minutes in the current turn. History has separate limits.
@@ -236,9 +246,9 @@ The local collector keeps filtered task and step labels, status, timestamps and 
 
 The server keeps events for seven days and removes older records during database cleanup. The client prunes its queue when adding events. The live view retrieves up to 1,000 events and shows up to 100 after filtering. Replay loads up to 1,000 events per page. During normal operation, the browser polls every 2.3 seconds and the collector checks its queue every 1.5 seconds. An unreachable destination may delay other deliveries. Any client with a valid key can submit events for its project.
 
-- To stop incoming events for a project, choose **Connection → Revoke key**. The server event log remains available. Deleting the project removes its server log and leaves project files intact.
+- To disconnect a specific API writer, use **Connection → Sources → Disconnect**. To stop the legacy collector for a project, choose **Connection → Revoke collector key**. Revoking the collector key or deleting the project also unlinks its local folder and clears its pending queue. The server event log remains available. Deleting the project removes its server log and leaves project files intact.
 - To remove a local connection and its queue, run `python3 bridge.py forget Catalog`. For duplicate names, use the ID from `python3 bridge.py list`. The listing contains local paths and server addresses.
-- To stop collection entirely, revoke project keys, disconnect the computer in your profile and stop the collector. Run `python3 bridge.py remove` and confirm removal of all local connections, queued events and office hooks. Restart local Codex sessions. Server history and backups remain.
+- To stop collection entirely, disconnect API writers, remove optional Claude Code hooks, revoke project keys, disconnect the computer in your profile and stop the collector. Run `python3 bridge.py remove` and confirm removal of all local connections, queued events and office hooks. Restart local Codex sessions. Server history and backups remain.
 
 ## Updates
 
@@ -261,7 +271,7 @@ The server and collector restart on the same port. Once dialogs close, the tab r
 
 ## Viewing the office on an iPhone with Tailscale
 
-Connect projects locally first. HTTPS mode disables folder selection, local details and OpenCode V2 discovery.
+Connect projects locally first. HTTPS mode disables folder selection, local details and discovery of OpenCode V2 and Claude Code logs.
 
 1. Join your Mac and iPhone to the same private [Tailscale network](https://tailscale.com/docs/features/tailscale-serve). Check that HTTPS is enabled and the phone can reach the Mac. Stop the office.
 2. In the office folder, run `python3 start.py --private`. The launcher detects the Mac’s DNS name and prints a Serve command. Check that the HTTPS root on the Mac is free. Run the printed command in another terminal, usually `tailscale serve 8787`.
@@ -324,13 +334,15 @@ After installing dependencies, run the relevant checks from the repository root:
 .venv/bin/python -m unittest discover -s tests -p test_office.py -v
 .venv/bin/python -m unittest discover -s tests -p test_oidc.py -v
 .venv/bin/python -m unittest discover -s tests -p test_sessions.py -v
+.venv/bin/python -m unittest discover -s tests -p test_claude.py -v
 .venv/bin/python -m unittest discover -s tests -p test_update.py -v
 node tests/test_ui.cjs
 node tests/test_dashboard.cjs
 node tests/test_room.cjs
+node tests/test_cost_ui.cjs
 ```
 
-Tests use temporary folders, synthetic events and a local key pair. The browser UI runs without Node. CI uses Python 3.12 and Node 22 on Windows, macOS and Linux. All three run `test_desktop.py`, `test_local_and_remote`, `test_dashboard.cjs` and `test_ui.cjs`. Linux runs the full Python suite. Run `test_room.cjs` separately.
+Tests use temporary folders, synthetic events and a local key pair. The browser UI runs without Node. CI uses Python 3.12 and Node 22 on Windows, macOS and Linux. All three run `test_desktop.py`, `test_local_and_remote`, `test_dashboard.cjs`, `test_ui.cjs` and the cost tests. Linux runs the full Python suite. Run `test_room.cjs` separately.
 
 For adapter development, see the [protocol](ADAPTERS.md) and [JSON Schema](events.schema.json). The artwork comes from the supplied visual concept.
 

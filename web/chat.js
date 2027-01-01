@@ -33,7 +33,11 @@ const sampleChats=[
 let openedChat=null,pairScope='',pairs=new Map();
 function endpoints(edge){
  function person(i,id){
-  if(demo)return {role:i,actor:id||'demo'+i+'-0'};
+  if(demo){
+   const actor=id||'demo'+i+'-0';
+   const note=demoWork(step).notes[i]?.find(n=>n.id===actor);
+   return {role:i,actor,tool:note?.tool,roleName:note?.roleName}
+  }
   if(!id)return {role:i,source:'report'};
   return data?.snapshot?.items.find(e=>identity(e)===id)||{role:i,actor:id}
  }
@@ -49,7 +53,7 @@ function rememberPairs(arrows){
   const key=pairKey(pair);
   // A pair is unordered for chat. Keep its newest observed direction separately.
   if(!demo&&pairs.get(key)?.stamp>=edge.stamp)continue;
-  const participants=pair.map(({actor,session,role})=>({actor,session,role}));
+  const participants=pair.map(({actor,session,role,roleName,tool,source,connectionName})=>({actor,session,role,roleName,tool,source,connectionName}));
   pairs.delete(key);pairs.set(key,{pair:participants,kind:edge.kind,stamp:edge.stamp})
  }
  const wrap=$('pairs');
@@ -122,6 +126,7 @@ function openChat(pair,returnTo){
  const view=openedChat={pair,ids,origin,project:projectId,demo,step,hint,list,controls,rows:[],first:true,original:!translateLive};
  if(demo){playing=false;view.rows=demoMessages(view);render()}
  if(!ids.every(Boolean))view.notice='report';
+ else if(!demo&&pair.some(p=>p.source==='api'))view.notice='api';
  else if(!demo&&!localAccess())view.notice='local';
  drawChat(view);
  if(!demo)refreshChat();
@@ -165,7 +170,8 @@ function drawChat(view){
    drawChat(view)
  }));
  if(controls.children[1])controls.children[1].dataset.focus='chatTranslate';
- const notice=view.notice==='report'?tr('У передачи по отчёту нет идентификаторов участников.','A role report has no participant IDs.'):
+ const notice=view.notice==='api'?tr('API передаёт факт обмена без текста сообщений.','API events do not include message text.'):
+  view.notice==='report'?tr('У передачи по отчёту нет идентификаторов участников.','A role report has no participant IDs.'):
   view.notice?tr('Чат доступен владельцу в локальном офисе с включёнными деталями.','Open the local office as owner with details enabled.'):'';
  const comments=rows.filter(row=>row.kind==='commentary').length;
  const count=tr('Сообщений · ','Messages · ')+(rows.length-comments)+(comments?tr(' · Комментариев · ',' · Comments · ')+comments:'');

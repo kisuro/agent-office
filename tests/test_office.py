@@ -7,7 +7,7 @@ sys.path.insert(0,str(ROOT))
 tmp=tempfile.TemporaryDirectory(prefix='office test ')
 HOME=Path(tmp.name).resolve()
 os.environ.update(USERPROFILE=str(HOME),HOME=str(HOME),CODEX_HOME=str(HOME/'codex'),OFFICE_DATA=str(HOME/'server'))
-for k in ('OFFICE_ORIGIN','OPENAI_CLIENT_ID','OFFICE_CONTAINER'):os.environ.pop(k,None)
+for k in ('OFFICE_ORIGIN','OFFICE_INGEST_ORIGIN','OPENAI_CLIENT_ID','OFFICE_CONTAINER'):os.environ.pop(k,None)
 with socket.socket() as sock:
     sock.bind(('127.0.0.1',0))
     os.environ['PORT']=str(sock.getsockname()[1])
@@ -58,6 +58,145 @@ class Office(unittest.TestCase):
         p=self.member.post('/api/projects',json={'name':'Мой проект 3'}).json()['id']
         self.assertEqual(self.owner.get('/api/projects/'+p).status_code,404)
         self.assertEqual(self.member.post('/api/projects/'+p+'/delete',json={}).status_code,200)
+    def test_api_upgrade_and_restart(self):
+        # Build a legacy database in isolation. Re-open it in two fresh server processes.
+        import sqlite3
+        with tempfile.TemporaryDirectory() as folder:
+            env=dict(os.environ, OFFICE_DATA=folder)
+            with server.db() as live:
+                schema=[row[0] for row in live.execute(
+                    "SELECT sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'api_%'")]
+            legacy=sqlite3.connect(Path(folder)/'office.db')
+            with legacy:
+                for sql in schema:legacy.execute(sql)
+                legacy.execute("INSERT INTO projects(id,name,device) VALUES('test','Demo','old-key-hash')")
+                legacy.execute("INSERT INTO events(pid,source,eid,stamp) VALUES('test','stream','old',?)",(time.time(),))
+            legacy.close()
+            check="""
+import server,source_api
+with server.db(True) as c:
+    assert c.execute("SELECT device FROM projects WHERE id='test'").fetchone()[0]=='old-key-hash'
+    assert c.execute("SELECT source FROM events WHERE eid='old'").fetchone()[0]=='stream'
+    now=server.now()
+    c.execute("INSERT OR IGNORE INTO api_sources VALUES('src','test','Demo',0,'hash',?)",(now,))
+    source=c.execute("SELECT * FROM api_sources WHERE id='src'").fetchone()
+    for eid,kind,stamp in [('end','done',now),('late','start',now-5)]:
+        source_api.append(c,source,source_api.Event(id=eid,event=kind,stamp=stamp,session='one'),now)
+    assert c.execute("SELECT count(*) FROM events WHERE source='api'").fetchone()[0]==2
+    assert source_api.participants(c,'test',now)[0]['status']=='idle'
+"""
+            for _ in range(2):
+                subprocess.run([sys.executable,'-c',check],cwd=ROOT,env=env,check=True)
+
+    def test_api_connections(self):
+        pid=self.owner.post('/api/projects',json={'name':'Adapters'}).json()['id']
+        path='/api/projects/'+pid
+        self.addCleanup(self.owner.post,path+'/delete',json={})
+        sources=path+'/sources'
+        def create(name,remote=False):
+            return self.owner.post(sources,json=dict(name=name,remote=remote))
+        def feed():
+            return self.owner.get(path).raise_for_status().json()
+        def auth(source):
+            return {'Authorization':'Bearer '+source['key']}
+        def send(source,*events,**headers):
+            return self.owner.post('/v1/events',headers={**auth(source),**headers},json={'events':events})
+        self.assertEqual(self.member.get(sources).status_code,404)
+        self.assertEqual(self.member.post(sources,json={'name':'worker'}).status_code,404)
+        self.assertEqual(self.owner.post(sources,headers={'Origin':'https://example.org'},json={'name':'worker'}).status_code,403)
+        self.assertEqual(create('  ').status_code,422)
+        self.assertEqual(create('remote',True).status_code,422)
+        first=create('First').raise_for_status().json()
+        second=create('Second').raise_for_status().json()
+        with httpx.Client(base_url=url,headers=auth(first),trust_env=False) as writer:
+            self.assertEqual(writer.get(path).status_code,401)
+            self.assertEqual(writer.get(sources).status_code,401)
+            self.assertEqual(writer.post('/v1/events',json={'events':[]}).status_code,200)
+            self.assertEqual(writer.post('/v1/events',json={'events':[],'project':self.pid}).status_code,422)
+            bad=writer.post('/v1/events',json={'events':[{'secret':'never echo'}]})
+            self.assertEqual(bad.status_code,422)
+            self.assertNotIn('never echo',bad.text)
+            self.assertEqual(writer.post('/v1/events',content=b' '*65537).status_code,413)
+            self.assertEqual(writer.post('/ingest',json={'rows':[]}).status_code,403)
+        stamp=time.time()-5
+        root=dict(id='init',stamp=stamp,event='start',session='raw-session',role=0)
+        child=dict(root,id='child',actor='raw-actor',role=-1,roleName='Explore',status='active',tokenCount=800,tokenPartial=True)
+        transfer=dict(root,id='handoff',event='delegate',receiver=child['actor'])
+        self.assertEqual(send(first,root,child,transfer).status_code,200)
+        self.assertEqual(send(second,root,child,transfer).status_code,200)
+        self.assertEqual(send(second,root,child,transfer).status_code,200)
+        for invalid in [dict(child,raw='test'),dict(child,status='idle',tokenCount=-1),dict(child,roleName='/path'),
+                        dict(child,stamp=stamp+9999),dict(transfer,receiver='missing'),dict(child,actor=root['session'])]:
+            self.assertEqual(send(first,dict(root,id='rollback',event='done'),dict(invalid,id='invalid')).status_code,422)
+        state=feed()
+        self.assertEqual(len(state['rows']),6)
+        for secret in (first['key'],second['key'],'raw-session','raw-actor'):
+            self.assertNotIn(secret,json.dumps(state))
+        items=state['snapshot']['items']
+        self.assertEqual(len({i['actor'] or i['session'] for i in items}),4)
+        self.assertEqual(len(state['snapshot']['links']),2)
+        for link in state['snapshot']['links']:
+            self.assertIn((link['sender'],link['receiver']),[(i['session'],i['actor']) for i in items])
+        first_child=next(i for i in items if i['connectionId']==first['id'] and i['actor'])
+        self.assertEqual(first_child['roleName'],'Explore')
+        self.assertTrue(first_child['tokenPartial'])
+        self.assertNotIn(first['key'],self.owner.get(sources).text)
+        with server.db() as c:
+            self.assertNotIn(first['key'],' '.join(c.iterdump()))
+            self.assertNotIn('raw-actor',' '.join(c.iterdump()))
+
+        code=self.owner.post(path+'/pair',json={}).json()['code'].split('#')[1]
+        legacy=self.owner.post('/exchange',headers={'Authorization':'Bearer '+code},json={}).json()['token']
+        def ingest(body):
+            self.owner.post('/ingest',headers={'Authorization':'Bearer '+legacy},json=body).raise_for_status()
+        local=dict(session='a'*16,turn='',actor='',role=4,stamp=stamp,ticket='',pipeline=False,
+                   status='recent',source='log',action='read')
+        snap=dict(runtime=False,logs=True,hooks='optional',items=[local,dict(local,session='b'*16,tool='opencode'),
+                  dict(local,session='c'*16,tool='claude',status='approval',tokenPartial=True,tokenCount=800)])
+        ingest(dict(rows=[],snapshot=snap))
+        self.assertEqual([x['tool'] for x in feed()['snapshot']['items'][:3]],['codex','opencode','claude'])
+        self.assertEqual(len(feed()['snapshot']['items']),7)
+        ingest({'rows':[]})
+        self.assertEqual(len(feed()['snapshot']['items']),4)
+
+        prefix=sources+'/'+first['id']
+        self.assertEqual(self.member.post(prefix+'/rotate',json={}).status_code,404)
+        self.assertEqual(self.owner.post(self.path+'/sources/'+first['id']+'/revoke',json={}).status_code,404)
+        new=self.owner.post(prefix+'/rotate',json={}).raise_for_status().json()
+        self.assertEqual(send(first).status_code,403)
+        end=dict(child,id='finished',event='done',status='idle',stamp=stamp+2)
+        send(new,end).raise_for_status()
+        send(new,child,dict(child,id='late',stamp=stamp+1),dict(child,id='tie',stamp=stamp+2)).raise_for_status()
+        state=feed()
+        self.assertEqual(len(state['rows']),8)
+        updated=next(i for i in state['snapshot']['items'] if i['actor']==first_child['actor'])
+        self.assertEqual(updated['status'],'idle')
+        self.assertEqual(updated['tokenCount'],800)
+        replay=self.owner.get(path+'/replay',params={'start':int(stamp)-1,'end':int(stamp)-1+86400}).json()
+        self.assertEqual(replay['rows'],state['rows'][::-1])
+        with patch.object(server,'now',return_value=time.time()+50):
+            send(new).raise_for_status()
+            state=feed()
+            self.assertTrue(all(i['offline']==(i['connectionId']==second['id']) for i in state['snapshot']['items']))
+            self.assertFalse(any(i['status']=='active' for i in state['snapshot']['items']))
+        self.owner.post(prefix+'/revoke',json={}).raise_for_status()
+        self.assertEqual(send(new).status_code,403)
+        self.assertEqual(len(feed()['rows']),8)
+        self.assertEqual({i['connectionId'] for i in feed()['snapshot']['items']},{second['id']})
+
+        with patch.object(server,'INGEST_ORIGIN','https://events.example'):
+            remote=create('Remote',True).raise_for_status().json()
+            headers={'Host':'events.example','X-Forwarded-Proto':'https'}
+            self.assertEqual(send(remote,root,Host='events.example').status_code,403)
+            self.assertEqual(send(second,root,**headers).status_code,403)
+            self.assertEqual(send(second,root,Forwarded='for=proxy').status_code,403)
+            self.assertEqual(self.owner.get(path,headers=headers).status_code,400)
+            self.assertEqual(send(remote,root,**headers).status_code,200)
+            self.assertEqual(len(feed()['snapshot']['items']),3)
+        send(second,*[dict(root,id=f'r{i}',session=f's{i}') for i in range(65)]).raise_for_status()
+        self.assertTrue(feed()['snapshot']['truncated'])
+        self.assertEqual(len(feed()['snapshot']['items']),60)
+
     def test_bridge(self):
         hooks=bridge.hooks;hooks.parent.mkdir()
         original={'hooks':{'Stop':[{'hooks':[{'type':'command','command':'existing'}]}]}}

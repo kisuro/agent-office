@@ -22,7 +22,7 @@ const ctx=vm.createContext({document:{documentElement:new Element('html'),queryS
   },localStorage:{getItem(){},setItem(){}},
   clearTimeout,setTimeout,performance,innerWidth:390,setInterval(fn,ms){if(ms===1000)listeners.heartbeat=fn},
   fetch:async url=>({ok:true,status:200,json:async()=>url==='/api/me'?{projects,name:'owner',admin:1,local:true}:url.endsWith('diagnostics')?{office:true,exists:true,previous:'O',path:'/demo/AgentOffice',matched:0,recent:327,errors:0}:url==='/api/local/folders'?[{id:'L',name:'catalog',path:'/demo/catalog'},{id:'D',name:'Inventory',path:'/demo/Inventory'}]:url.endsWith('one')?{paired:true,snapshot:{runtime:true,hooks:'mixed',items:[{...event,status:'active',source:'runtime',action:'command'}]},beat:101,now:102,rows:[event,{...event,role:6,actor:'Q'}]}:{paired:false,now:103,rows:[]}})});
-for(const f of ['room.js','chat.js','missions.js','app.js'])vm.runInContext(fs.readFileSync(web+f,'utf8'),ctx);
+for(const f of ['room.js','chat.js','missions.js','sources.js','app.js'])vm.runInContext(fs.readFileSync(web+f,'utf8'),ctx);
 const alias=actor=>ctx.nickname({actor});
 const card=i=>nodes.sessions.children[i].children[0];
 const flush=()=>new Promise(r=>setImmediate(r));
@@ -331,6 +331,41 @@ const flush=()=>new Promise(r=>setImmediate(r));
  nodes.closeChat.onclick();ctx.fetch=savedFetch;
  vm.runInContext('data=restoreChat;render()',ctx);
  console.log('Arrow targeting, original, translation and two-way chat passed');
+ // API-only projects can render without a legacy collector. API history and
+ // arrow clicks never request local operations or transcripts.
+ {
+  const prior=vm.runInContext('data',ctx);
+  const remote={source:'api',tool:'api',session:'ext',actor:'',role:-1,connectionId:'test',
+    connectionName:'Server',roleName:'Explore',stamp:120,status:'active',action:'search',turn:'T',
+    tokenPartial:true,tokenCount:800};
+  const child={...remote,actor:'child'};
+  const rows=[{...remote,event:'delegate',receiver:'child'}, {...child,event:'start'}, {...remote,event:'start'}];
+  const apiOnly={paired:false,now:121,rows,apiSources:[{id:'test',name:'Server',beat:120}],
+   snapshot:{items:[remote,child],links:[{sender:'ext',receiver:'child',kind:'delegate',stamp:120}],truncated:true}};
+  const paths=[];
+  ctx.fetch=async path=>{paths.push(path);return {ok:true,json:async()=>apiOnly}};
+  await ctx.poll();await flush();
+  assert.match(read(nodes.roster),/Explore · API · Server/);
+  assert.match(read(nodes.context),/не все агенты/);
+  assert.match(read(nodes.tokenList),/неполные данные/);
+  assert.equal(nodes.roster.children.at(-1).children.length,3);
+  await nodes.roster.children.at(-1).children[1].onclick();await flush();
+  assert.match(read(nodes.contents),/800 .*неполные данные/);
+  nodes.close.onclick();
+  await nodes.pairs.children[0].onclick();await flush();
+  assert.match(read(nodes.chatBody),/без текста/);
+  nodes.closeChat.onclick();
+  assert.ok(!paths.some(path=>path.includes('/operations/')||path.includes('/chat/')));
+  apiOnly.now=180;
+  for(const item of apiOnly.snapshot.items)Object.assign(item,{status:'uncertain',offline:true});
+  await ctx.poll();
+  assert.match(read(nodes.roster),/Нет связи/);
+  assert.match(read(nodes.signal),/Нет связи/);
+  ctx.fetch=savedFetch;
+  ctx.prior=prior;
+  vm.runInContext("data=prior;project().paired=true;resetChatFilters();$('session').value='';followedChat='';pairs.clear();render()",ctx);
+  console.log('API-only cards, partial usage, liveness and transcript boundaries passed')
+ }
  // Session selection precedes source and role filters and survives missing snapshots.
  const labels=()=>Array.from(nodes.session.options,o=>o.textContent);
  vm.runInContext(`const beforeSelection=data;

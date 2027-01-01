@@ -14,6 +14,8 @@ class Files(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root=Path(tmp.name).resolve()
         self.home=self.root/'codex'
+        self.enterContext(patch.dict(os.environ,HOME=str(self.root),USERPROFILE=str(self.root),
+                                     CLAUDE_CONFIG_DIR=str(self.root/'claude'),OPENCODE_DB=str(self.root/'none')))
         self.logs=self.home/'sessions/2026/10/31'
         self.logs.mkdir(parents=True)
         self.folders=[self.root/x for x in ('Catalog','Inventory','Private')]
@@ -1623,6 +1625,13 @@ class Files(unittest.TestCase):
             s.bind(('127.0.0.1',0))
             port=str(s.getsockname()[1])
         env={**{k:os.environ[k] for k in ('SystemRoot','TEMP','TMP') if k in os.environ},'PYTHONUTF8':'1','USERPROFILE':str(self.root),'PATH':os.environ['PATH'],'HOME':str(self.root),'CODEX_HOME':str(self.home),'PORT':port}
+        claude=self.root/'.claude/projects/demo'
+        claude.mkdir(parents=True)
+        request=dict(sessionId='parent',cwd=str(party),timestamp=time.time(),type='assistant',
+                     requestId='request',message=dict(role='assistant',
+                     usage=dict(input_tokens=50,output_tokens=25),content=[
+                         dict(type='tool_use',id='tool',name='Read',input={'path':'secret path'})]))
+        (claude/'parent.jsonl').write_text(json.dumps(request)+'\n')
         env['OPENCODE_DB']=str(self.opencode_fixture(party))
         with closing(sqlite3.connect(env['OPENCODE_DB'])) as ocdb:
             self.oc_pair(ocdb,party)
@@ -1692,7 +1701,32 @@ class Files(unittest.TestCase):
             self.assertEqual([e['text'] for e in detail['events'] if 'text' in e],['Проверь меню товара.'])
             self.assertEqual(c.get(right+'/missions/'+card['id']).status_code,404)
             self.assertEqual(c.get(left+'/missions',headers={'X-Forwarded-For':'127.0.0.1'}).status_code,403)
-            oc=next(x for x in combined if not x['actor'])
+            cc=next(x for x in combined if x.get('tool')=='claude')
+            self.assertEqual((cc['sessionTitle'],cc['tokenCount'],cc['tokenPartial']),('Claude Code',75,True))
+            self.assertNotIn('secret',str(combined))
+            oc=next(x for x in combined if not x['actor'] and x.get('tool')=='opencode')
+            self.assertNotEqual(cc['session'],oc['session'])
+            self.assertEqual(oc['tool'],'opencode')
+            # Mix a real scanner delivery with an independent API writer. Both
+            # Claude and the writer use 'parent' as their raw session ID.
+            source=c.post(portal+'/sources',json={'name':'Runner'}).raise_for_status().json()
+            event=dict(id='first',stamp=time.time(),event='start',session='parent',
+                       status='active',roleName='Explore',tokenCount=11)
+            auth={'Authorization':'Bearer '+source['key']}
+            for _ in range(2):
+                c.post('/v1/events',headers=auth,json={'events':[event]}).raise_for_status()
+            mixed=c.get(portal).raise_for_status().json()
+            agents=mixed['snapshot']['items']
+            self.assertEqual({i['tool'] for i in agents},{'codex','opencode','claude','api'})
+            self.assertEqual(len({i['actor'] or i['session'] for i in agents}),len(combined)+1)
+            self.assertEqual([i['tokenCount'] for i in agents if i['tool']=='api'],[11])
+            self.assertEqual([i['tokenCount'] for i in agents if i['tool']=='claude'],[75])
+            self.assertEqual(len([r for r in mixed['rows'] if r['source']=='api']),1)
+            self.assertNotIn(source['key'],str(mixed))
+            self.assertNotIn('Runner',c.get(left).text)
+            c.post(portal+'/sources/'+source['id']+'/revoke',json={}).raise_for_status()
+            remaining=c.get(portal).raise_for_status().json()['snapshot']['items']
+            self.assertEqual({i['tool'] for i in remaining},{'codex','opencode','claude'})
             self.assertEqual((oc['sessionTitle'],oc['action']),('OpenCode','edit'))
             self.assertAlmostEqual(oc['workSeconds'],0.9,places=3)
             edge=next(x['chatLink'] for x in combined if 'chatLink' in x)
@@ -1705,7 +1739,7 @@ class Files(unittest.TestCase):
             self.assertEqual(c.get(right).json()['folder']['deskLabels'],{'1':'Planning','2':'Copy desk'})
             self.assertNotIn('deskLabels',c.get(left).text)
             remote=c.get(right,headers={'X-Forwarded-For':'127.0.0.1'}).json()
-            self.assertNotRegex(str(remote),'deskLabels|Copy desk|copy_editor|loop|secret')
+            self.assertNotRegex(str(remote),'deskLabels|Copy desk|copy_editor|roleName|loop|secret')
             local_item=c.get(right).json()['snapshot']['items'][0]
             self.assertEqual(local_item['loop']['level'],'red')
             self.assertNotIn('secret',str(local_item))
@@ -1782,7 +1816,7 @@ class Files(unittest.TestCase):
                 snap=json.loads(json.dumps(result))
                 self.assertEqual(c.post('/ingest',headers=auth,json={'rows':[],'snapshot':snap}).status_code,422)
                 for member in snap['items']:
-                    for field in ('step','activity','progress','progressAt','previous','assignment','dispatch','sessionTitle'):member.pop(field,None)
+                    for field in ('step','activity','progress','progressAt','previous','assignment','dispatch','sessionTitle','roleName'):member.pop(field,None)
                 snap['links'][0]['receiver']='0'*16
                 self.assertEqual(c.post('/ingest',headers=auth,json={'rows':[],'snapshot':snap}).status_code,400)
                 self.assertEqual(c.post('/device/link',headers={'Authorization':'Bearer '+mac},json={'pid':me['projects'][0]['id']}).status_code,409)
@@ -1792,4 +1826,19 @@ class Files(unittest.TestCase):
             c.post(left+'/revoke',json={}).raise_for_status()
             self.assertEqual(c.get(left+suffix).status_code,404)
             self.assertIsNone(c.get(left).json()['snapshot'])
+            # Removing the local binding stops both scanner and hook collection.
+            import claude_hook
+            state=self.root/'.local/share/agent-office-bridge'
+            def capture():
+                claude_hook.capture(state,dict(session_id='parent',hook_event_name='UserPromptSubmit',
+                                               cwd=str(self.folders[0])))
+            capture()
+            self.assertFalse((state/'claude.sqlite3').exists())
+            relinked=c.post('/api/local/projects',json={'folder':fix['folder'],'name':'Relinked'}).raise_for_status().json()
+            capture()
+            c.post('/api/projects/'+relinked['id']+'/delete',json={}).raise_for_status()
+            capture()
+            with closing(sqlite3.connect(state/'claude.sqlite3')) as signals:
+                self.assertEqual(signals.execute('SELECT count(*) FROM signals').fetchone()[0],1)
+            self.assertTrue(c.get(right).json()['folder']['exists'])
 if __name__=='__main__':unittest.main()

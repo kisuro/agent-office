@@ -11,6 +11,7 @@ from typing import NamedTuple
 
 import loop_detector
 import observe
+from claude_hook import role_name
 import missions
 import task_details
 from session_policy import HISTORY, RECENT, project_for
@@ -298,7 +299,7 @@ def _read(db,roots,local,now,chats,records=None):
             status='idle' if idle else 'recent' if now-stamp<=RECENT else 'uncertain'
             item=dict(session=session,actor=key if child else '',role=observe.role_index(agent),
                       turn=observe.anon(f'opencode:{sid}:{busy}'),ticket='',pipeline=False,
-                      action=action,stamp=stamp,status=status,source='log')
+                      action=action,stamp=stamp,status=status,source='log',tool='opencode')
             if not parent and records is not None and pid in records:
                 records[pid][key]=missions.opencode_turn(item['turn'],key,busy/1000,idle/1000 if idle else None)
             if chats is not None:
@@ -316,6 +317,7 @@ def _read(db,roots,local,now,chats,records=None):
                     detail['loop']=warning
             if latest_note and latest_note['label'] and status=='recent' and now-latest_note['stamp']<task_details.AGE:
                 detail.update(progress=task_details.progress_line(latest_note['label']),progressAt=latest_note['stamp'])
+            if comments and role_name(agent):detail['roleName']=agent
             found.append(Activity(pid,key,item,observe.anon(agent),history,detail))
         pairs={}
         for (pid,parent),children in families.items():

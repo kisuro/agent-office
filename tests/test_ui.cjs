@@ -377,3 +377,33 @@ for(const status of ['approval','input','systemError','idle','uncertain']){
 assert.equal(hookView({...runtime,turn:'T2'}).person.running,true);
 assert.equal(hookView({...runtime,status:'active',action:'command'}).state.active.length,1);
 console.log('Hooks retain their event scope without restarting matching paused clocks');
+
+// Live and replay API exchange rows connect the namespaced participants.
+// They cannot restart an idle agent or turn a recent signal into measured work.
+{
+ const root={source:'api',tool:'api',connectionName:'CI',session:'api-a',actor:'',
+    role:-1,event:'start',stamp:100,action:'edit',status:'recent'};
+ const helper={...root,actor:'api-b',roleName:'Explore',status:'active',tokenCount:800,tokenPartial:true};
+ const peer={...helper,source:'log',tool:'claude',connectionName:null,session:'local',actor:'local-helper'};
+ const edge={...root,event:'delegate',stamp:102,receiver:helper.actor};
+ const board=env.derive([],102,true,[root,helper,peer],[{sender:root.session,receiver:helper.actor,kind:'delegate',stamp:102}]);
+ const notes=board.overlay.notes.flat();
+ assert.equal(notes.length,3);
+ assert.equal(notes.filter(n=>n.roleName==='Explore').length,2);
+ assert.ok(notes.every(n=>n.generic&&!n.owner));
+ assert.equal(board.overlay.arrows[0].receiver,helper.actor);
+ assert.equal(env.workTimes(board,[edge,helper,root],102,true).find(p=>p.actor===helper.actor).seconds,null);
+ const replay=[root,helper,edge];
+ const first=env.replayBoard(replay,2,102);
+ assert.equal(first.overlay.arrows.length,1);
+ assert.equal(first.active.find(e=>e.actor===helper.actor).stamp,100);
+ assert.equal(env.replayBoard(replay,2,140).active.length,0);
+ const stopped={...helper,event:'done',status:'idle',action:'done',stamp:103};
+ replay.push(stopped,{...edge,stamp:105});
+ assert.equal(env.replayBoard(replay,4,105).active.length,1);
+ assert.equal(env.replayBoard(replay,1,100).active.length,2);
+ assert.equal(env.demoOverlay(2).notes.flat().length,7);
+ assert.equal(env.demoOverlay(2).notes[0].filter(n=>n.generic&&n.roleName==='Explore').length,2);
+ assert.ok(env.demoOverlay(4).notes[0][0].owner);
+ console.log('Mixed participants, API exchange replay and unmeasured work passed')
+}

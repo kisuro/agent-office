@@ -121,6 +121,52 @@ def config_edit(command,previous,remove):
             conf.pop(event,None)
     return raw,packed(obj)
 
+def claude_hooks(remove):
+    import claude_hook
+    import claude_adapter
+    home=claude_adapter.home()
+    if not home or not home.is_dir() or claude_adapter.link(home):
+        raise ValueError('Claude Code configuration directory unavailable.')
+    target=home/'settings.json'
+    old=hookconfig.data(target)
+    config=readjson(target) if old is not None else {}
+    if not isinstance(config,dict) or not isinstance(config.get('hooks',{}),dict):
+        raise ValueError('Unsupported Claude Code settings.')
+    folder=state/'claude-observer'
+    if claude_adapter.link(folder):raise ValueError('Unsafe observer directory.')
+    handler={'type':'command','command':sys.executable,
+             'args':['-I','-B',str(folder/'claude_hook.py')],'timeout':3}
+    groups=config.setdefault('hooks',{})
+    changed=False
+    for event in claude_hook.EVENTS:
+        entries=groups.get(event,[])
+        if not isinstance(entries,list):raise ValueError('Unsupported hooks configuration.')
+        kept=[]
+        for entry in entries:
+            if not isinstance(entry,dict) or not isinstance(entry.get('hooks'),list):
+                raise ValueError('Unsupported hook group.')
+            hooks=[h for h in entry['hooks'] if h!=handler]
+            if hooks or not entry['hooks']:kept.append(dict(entry,hooks=hooks))
+        if not remove:kept.append({'hooks':[handler]})
+        if kept!=entries:
+            changed=True
+            if kept:groups[event]=kept
+            else:groups.pop(event,None)
+    if remove and not changed:
+        print('No Agent Office hooks found.');return
+    if not groups:config.pop('hooks',None)
+    print('Remove' if remove else 'Install','Agent Office hooks in',target)
+    print('Events:',', '.join(claude_hook.EVENTS))
+    print('Command:',handler['command'],*handler['args'])
+    print('Hooks run globally and record activity metadata only for connected local projects.')
+    if input('Continue? [y/N] ').strip().lower() not in ('да','y','yes'):return
+    if not remove:
+        folder.mkdir(mode=0o700,exist_ok=True)
+        for source in ('observe.py','claude_hook.py'):
+            safe_write(folder/source,Path(__file__).with_name(source).read_bytes())
+    if changed:hookconfig.apply([(target,old,packed(config))],state,safe_write)
+
+
 def current():
     return readjson(settings) if settings.exists() else {'projects':{}}
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -262,6 +308,19 @@ def local_link(url,pid,name,root,key,account=False):
     conf['codex_home']=str(hooks.parent)
     safe_write(settings,packed(conf))
 
+def forget(ref,expected=None):
+    conf=current()
+    entry=conf['projects'].get(ref)
+    if not entry:return
+    key_hash=hashlib.sha256(entry['key'].encode()).hexdigest()
+    if expected and (entry['url'],key_hash)!=expected:return
+    prepare()
+    del conf['projects'][ref]
+    safe_write(settings,packed(conf))
+    local_projects.pop((ref,entry['root'],key_hash),None)
+    with contextlib.closing(lib.database(state)) as db,db:
+        db.execute('DELETE FROM queue WHERE pid=?',(ref,))
+
 def flush(pid,v,snapshot=None):
     with contextlib.closing(lib.database(state)) as db:
         records=db.execute('SELECT seq,data FROM queue WHERE pid=? ORDER BY seq LIMIT 80',(pid,)).fetchall()
@@ -297,7 +356,9 @@ def collect_local(scanner,projects,roots,snaps,origin):
     titles=sessions.chat_titles(scanner.home,snaps,histories)
     for pid in titles:
         for item in snaps[pid]['items']:
-            if not item['actor'] and item['session'] in scanner.opencode[pid]:
+            if not item['actor'] and item.get('tool')=='claude':
+                titles[pid][item['session']]=(item['turn'],item['stamp'],'Claude Code')
+            elif not item['actor'] and item['session'] in scanner.opencode[pid]:
                 titles[pid][item['session']]=(item['turn'],item['stamp'],'OpenCode')
     result={}
     for pid,operations in histories.items():
@@ -398,6 +459,7 @@ def main():
     sub=ap.add_subparsers(dest='action',required=True)
     sub.add_parser('connect').add_argument('--folder')
     sub.add_parser('account')
+    sub.add_parser('claude-hooks').add_argument('--remove',action='store_true')
     link=sub.add_parser('link')
     link.add_argument('project')
     link.add_argument('--folder')
@@ -412,6 +474,7 @@ def main():
     r.add_argument('event',choices=['start','handoff','waiting','pass','fail','fix','done'])
     r.add_argument('target',choices=lib.NAMES,nargs='?')
     a=ap.parse_args();prepare()
+    if a.action=='claude-hooks':return claude_hooks(a.remove)
     if a.action=='account':return link_account()
     if a.action=='link':return link_account(a.project,a.folder)
     if a.action in ('connect','remove'):return install(a)
@@ -422,11 +485,7 @@ def main():
         return
     p=select(a.project)
     if a.action=='stream':return stream(p)
-    if a.action=='forget':
-        data=current();del data['projects'][p]
-        safe_write(settings,packed(data))
-        with contextlib.closing(lib.database(state)) as db,db:db.execute('DELETE FROM queue WHERE pid=?',(p,))
-        return
+    if a.action=='forget':return forget(p)
     if not re.fullmatch('[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}',a.ticket) or (a.event!='waiting' and bool(a.target)!=(a.event in ('handoff','fix'))):
         raise ValueError('Нужен ID вида DEMO-123. Для handoff и fix укажите получателя.')
     lib.append(state,p,'report',lib.anon(a.ticket),'','',lib.NAMES.index(a.role),a.event,a.ticket,0,lib.NAMES.index(a.target) if a.target else -1)
