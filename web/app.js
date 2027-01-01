@@ -807,11 +807,13 @@ let lightTheme=false;
 try{lightTheme=localStorage.getItem('ao:theme')==='light'}catch{}
 function syncTheme(){
  document.documentElement.classList.toggle('light',lightTheme);
+ $('themeColor').content=lightTheme?'#f3f1ea':'#0f1d21';
  $('theme').ariaLabel=$('theme').title=lightTheme?tr('Тёмная тема','Dark theme'):tr('Светлая тема','Light theme')
 }
 $('theme').onclick=()=>{
  lightTheme=!lightTheme;
  syncTheme();
+ redrawZoom?.();
  try{localStorage.setItem('ao:theme',lightTheme?'light':'dark')}catch{}
 };
 function syncLanguage(){
@@ -1213,7 +1215,7 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
    displayWidth ||= expanded?Math.min(canvas.clientWidth,canvas.clientHeight*width/canvas.height):canvas.clientWidth;
    const scale=displayWidth/width;
    const sceneryTime=Math.max(0,(sceneryPausedAt??t)-sceneryDelay)/1000;
-   marks=paint(ctx,bg,photo,desks,which,x,scale<.44,main,counts,{...overlay,west,wing,walkers,scale,guests,notes,away:trips,rest,darkness,arrived,departures:outgoing,door,sceneryTime},still?0:t/1000);
+   marks=paint(ctx,bg,photo,desks,which,x,scale<.44,main,counts,{...overlay,lightTheme,west,wing,walkers,scale,guests,notes,away:trips,rest,darkness,arrived,departures:outgoing,door,sceneryTime},still?0:t/1000);
    if(!leaving)departures.clear()
   }
   if(!still||x<1||progress<1||leaving)frame=requestAnimationFrame(draw)
