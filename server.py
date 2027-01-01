@@ -129,7 +129,7 @@ async def guard(r,call_next):
 def root(): return FileResponse(WEB/'index.html')
 @app.get('/assets/{path}')
 def asset(path:str):
-    if path not in ('app.js','chat.js','missions.js','style.css','room.js','room.webp','people.webp'): fail(404)
+    if path not in ('app.js','chat.js','missions.js','costs.js','cost_math.js','style.css','room.js','room.webp','people.webp'): fail(404)
     return FileResponse(WEB/path,media_type={'.js':'text/javascript','.css':'text/css','.webp':'image/webp'}[Path(path).suffix])
 def update_status():
     if not BUILD:return ''
@@ -539,6 +539,54 @@ def translate(r:Request,b:Translation):
         translate_lock.release()
     fail(503,'Local translation unavailable')
 
+Price=Annotated[float, Field(ge=0,le=1_000_000_000)]
+RateId=Annotated[str, Field(pattern=r'^[A-Za-z0-9][A-Za-z0-9._:/@+~-]{0,159}$')]
+class CostRate(Strict):
+    provider:RateId
+    model:RateId
+    input:Price|None=None
+    read:Price|None=None
+    write:Price|None=None
+    output:Price|None=None
+    remove:bool=False
+    confirmApi:bool=False
+
+def cost_owner(c,r):
+    u=user(c,r)
+    if not local_owner(r,u):fail(403)
+    return u,digest(str(u['id'])+':'+u['name'])[:24]
+
+@app.get('/api/costs')
+def costs(r:Request):
+    with db() as c:
+        u,owner=cost_owner(c,r)
+        import cost_store
+        bindings={}
+        projects=[]
+        for p in c.execute('SELECT * FROM projects WHERE uid=? AND device IS NOT NULL',(u['id'],)):
+            linked=local_binding(p)
+            if linked:
+                ref,roots=linked
+                bindings[p['id']]=cost_store.binding(ref,roots[ref],p['device'])
+                projects.append(dict(id=p['id'],name=p['name']))
+    with cost_store.database(HOME) as usage:
+        usage.execute('BEGIN IMMEDIATE')
+        stamp=now()
+        if projects:cost_store.schedule(usage,HOME,stamp)
+        report=cost_store.report(usage,owner,bindings,stamp,os.getenv('OFFICE_PLAN_TITLES')!='0')
+    return dict(report,projects=projects)
+
+@app.post('/api/costs/rate')
+def set_cost_rate(r:Request,b:CostRate):
+    with db() as c:
+        _,owner=cost_owner(c,r)
+    import cost_store
+    has_prices=any(getattr(b,k) is not None for k in cost_store.COMPONENTS)
+    if b.remove==has_prices or (b.remove and b.confirmApi):fail(400)
+    with cost_store.database(HOME) as usage:
+        cost_store.override(usage,owner,b.model_dump(),now())
+    return {'ok':True}
+
 def local_history(r,pid):
     """Authorize local history before looking up details or the archive."""
     with db() as c:
@@ -752,6 +800,7 @@ if __name__=='__main__':
             while not server.started:
                 if server.should_exit:return
                 time.sleep(.05)
-            bridge.run(local_origin=ORIGIN,archive=archive_missions if not SECURE else None)
+            bridge.run(local_origin=ORIGIN,archive=archive_missions if not SECURE else None,
+                       cost_home=HOME if not SECURE else None)
         threading.Thread(target=collect,daemon=True).start()
     server.run()
