@@ -807,7 +807,7 @@ let lightTheme=false;
 try{lightTheme=localStorage.getItem('ao:theme')==='light'}catch{}
 function syncTheme(){
  document.documentElement.classList.toggle('light',lightTheme);
- $('themeColor').content=lightTheme?'#f3f1ea':'#0f1d21';
+ $('themeColor').content=lightTheme?'#f4f4f5':'#101012';
  $('theme').ariaLabel=$('theme').title=lightTheme?tr('Тёмная тема','Dark theme'):tr('Светлая тема','Light theme')
 }
 $('theme').onclick=()=>{

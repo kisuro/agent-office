@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" id="themeColor" content="#0f1d21"><title>Agent Office</title>
+<meta name="theme-color" id="themeColor" content="#101012"><title>Agent Office</title>
 <link rel="stylesheet" href="/assets/style.css">
 <script defer src="/assets/room.js"></script><script defer src="/assets/chat.js"></script><script defer src="/assets/missions.js"></script><script defer src="/assets/cost_math.js"></script><script defer src="/assets/costs.js"></script><script defer src="/assets/sources.js"></script><script defer src="/assets/app.js"></script></head>
 <body>
@@ -36,7 +36,8 @@
 <select id="session"><option value="" data-ru="Все чаты">All chats</option></select></label>
 <div class="buttons"><button id="manage">Choose folder</button><button class="primary" id="add">＋ Add project</button></div></div>
 <div class="columns"><div>
-<section class="panel scene"><div class="row toolbar"><b id="signal" role="status">Waiting for data</b><div class="buttons"><button id="language" title="Switch interface language" data-ru-title="Сменить язык интерфейса" data-en-title="Switch interface language">RU ⇄ EN</button><button id="zoom" data-ru="Увеличить ↗">Expand ↗</button></div></div>
+<section class="panel scene"><div class="row toolbar"><b id="signal" role="status">Waiting for data</b><div class="buttons"><button id="language" title="Switch interface language" data-ru-title="Сменить язык интерфейса" data-en-title="Switch interface language">RU ⇄ EN</button>
+<button id="zoom"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg><span data-ru="Увеличить">Expand</span></button></div></div>
 <div id="map"><canvas width="1536" height="1024" id="room" aria-label="Agent desks by role" data-ru-aria-label="Расположение агентов по ролям" data-en-aria-label="Agent desks by role"></canvas>
 <button id="exitZoom" type="button" data-ru="Выйти ↙">Exit ↙</button></div>
 <div id="overview" hidden></div>

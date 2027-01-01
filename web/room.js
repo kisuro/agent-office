@@ -1,12 +1,12 @@
 const tags=['ORCHESTRATOR','ANALYSIS / PLAN','WRITER','DESIGNER','DEVELOPER','REVIEWER','QA','RELEASE'];
-const graphite='#0f1d21';
-const palette=['#f5c976','#77abf8','#c5ceda','#f797ad','#62d5c1','#ff9e59','#c1a2fc','#ff7969'];
-const inkPlate={paper:'#10262a',ink:'#fffdf5',body:'#d3e2e0',edge:'#e5f2e867',wait:'#e0c8ff'};
-const ivoryPlate={paper:'#fffdf4',ink:'#102c2e',body:'#375153',edge:'#30231c66',wait:'#633c81'};
+const graphite='#101012';
+const palette=['#f5c976','#90a0ff','#c5ceda','#f797ad','#70d5ff','#ff9e59','#d7a1fc','#ff7969'];
+const inkPlate={paper:'#19191d',ink:'#fafafa',body:'#d7d7de',edge:'#ffffff47',wait:'#e0c8ff'};
+const ivoryPlate={paper:'#fffefd',ink:'#17171b',body:'#45454b',edge:'#14141959',wait:'#633c81'};
 // All labels share a cut edge of the agent's role colour. Keep the centre
 // opaque so text stays readable on dark timber and sunlit stone alike.
 function plate(c,style,i,x,y,w,h,small=false){
- c.save();c.shadowColor='#080c11a0';c.shadowBlur=small?12:9;c.shadowOffsetY=small?6:4;
+ c.save();c.shadowColor='#08080b94';c.shadowBlur=small?12:9;c.shadowOffsetY=small?6:4;
  const r=small?14:10;
  rect(c,x,y,w,h,r,style.paper,style.edge);
  c.shadowColor='transparent';c.clip();
@@ -157,9 +157,9 @@ function badge(c,i,p,small,placed,role,count=0){
  dx=Math.min(1530-tw/2,Math.max(6+tw/2,dx));
  c.save();c.translate(dx,dy);
  // Unoccupied desks use quiet, recessed metal signs in both themes.
- rect(c,-tw/2,-h/2,tw,h,5,'#132125f5','#d8be8f9c');
+ rect(c,-tw/2,-h/2,tw,h,5,'#232326f5','#d8cbb779');
  orb(c,-tw/2+17,0,small?7:5,palette[i]);
- c.fillStyle='#efe5cf';c.textAlign='center';c.textBaseline='middle';c.fillText(name,8,1);c.restore();
+ c.fillStyle='#f2ede6';c.textAlign='center';c.textBaseline='middle';c.fillText(name,8,1);c.restore();
  return [dx,dy,tw,h]
 }
 // Joint positions in office pixels, relative to the head at each workstation.
@@ -179,7 +179,7 @@ function jacket(c,i,lean){
  c.fillStyle=cloth;c.fill();c.shadowColor='transparent';
  c.clip();
  const light=c.createLinearGradient(-14,top,8,back);
- light.addColorStop(0,'#c9fffa99');light.addColorStop(.33,'#fff1d700');light.addColorStop(1,'#130e184f');
+ light.addColorStop(0,'#e4ebff99');light.addColorStop(.33,'#fff1d700');light.addColorStop(1,'#130e184f');
  c.fillStyle=light;c.fillRect(-50,top,100,back-top+8);
  if([2,3,6].includes(i)){
   for(let x=-32;x<=32;x+=4){
@@ -249,7 +249,7 @@ function hair(c,photo,i,x,y,angle){
  c.drawImage(photo,sx-42,sy-40,84,92,-42,-40,84,92);
  // Rim light catches the hair at the crown as the head turns.
  const rim=c.createLinearGradient(-18,-29,12,24);
- rim.addColorStop(0,'#b7fff694');rim.addColorStop(.28,'#acf1ef00');rim.addColorStop(1,'#36141755');
+ rim.addColorStop(0,'#d3e3ff94');rim.addColorStop(.28,'#dae5ff00');rim.addColorStop(1,'#36141755');
  c.fillStyle=rim;c.fillRect(-42,-40,84,92);
  if(i===6)rect(c,-12,19,24,4,2,'#cd9952');
  c.restore()
@@ -265,9 +265,9 @@ function monitorMotion(c,[x,y,w,h,slope],t){
  c.save();c.translate(x,y);c.transform(1,slope,0,1,0,0);
  // Cool spill on the desk beneath the glass.
  const spill=c.createRadialGradient(w/2,h-4,0,w/2,h,w*.72);
- spill.addColorStop(0,'#65ead373');spill.addColorStop(1,'#43dad000');
+ spill.addColorStop(0,'#90bcff59');spill.addColorStop(1,'#7b9dff00');
  c.fillStyle=spill;c.fillRect(-w*.24,0,w*1.48,h+60);
- rect(c,-1,-1,w+2,h+2,4,'#0b292e','#6dbbb3');
+ rect(c,-1,-1,w+2,h+2,4,'#161923','#939db7');
  // A new line grows at the bottom, then the completed lines scroll up.
  const tick=t*1.35,line=Math.floor(tick),progress=tick-line;
  const scroll=ease(clamp((progress-.8)*5)),step=h/5;
@@ -276,10 +276,10 @@ function monitorMotion(c,[x,y,w,h,slope],t){
   if(top<0)continue;
   const width=(w-26)*(.45+(k*3%7)*.085);
   const typed=row===4?Math.floor(clamp(progress/.72)*12)/12:1;
-  c.fillStyle=k%2?'#f7cf8b':'#75ebc4';
+  c.fillStyle=k%2?'#f7cf8b':'#9ec9ff';
   c.fillRect(left,top,Math.min(width*typed,13),3);
   if(width*typed>17){
-   c.fillStyle='#c2dfd9';c.fillRect(left+17,top,width*typed-17,3)
+   c.fillStyle='#d6dbe8';c.fillRect(left+17,top,width*typed-17,3)
   }
   if(row===4&&progress<.8){
    c.fillStyle='#fff1b3';c.fillRect(left+width*typed+2,top-1,3,5)
@@ -551,11 +551,11 @@ function threshold(c,bg,x,y,w){
  }
  c.restore()
 }
-// Inlaid brass and peacock-blue wool around the round table. Stay outside
+// Inlaid brass and midnight wool around the round table. Stay outside
 // the four chairs and inside the perspective ellipse in the illustration.
 function carpet(c){
  c.save();c.translate(767,518);c.scale(1,.92);
- c.beginPath();c.arc(0,0,212,0,Math.PI*2);c.strokeStyle='#0c393dec';c.lineWidth=19;c.stroke();
+ c.beginPath();c.arc(0,0,212,0,Math.PI*2);c.strokeStyle='#242632ef';c.lineWidth=19;c.stroke();
  for(const r of [202,219]){
   c.beginPath();c.arc(0,0,r,0,Math.PI*2);c.strokeStyle='#e7bb78';c.lineWidth=2;c.stroke()
  }
@@ -588,7 +588,7 @@ function kitchen(c,bg,t,offset,width){
  sideRoom(c,bg,0,w);
  if(offset+w===width)c.drawImage(bg,1495,150,41,678,w-27,50,27,928);
  c.save();c.shadowBlur=14;c.shadowOffsetY=9;c.shadowColor='#1b1209ac';
- rect(c,56,258,365,651,58,'#234649','#cda271');
+ rect(c,56,258,365,651,58,'#343543','#cda271');
  c.save();c.beginPath();c.roundRect(58,260,361,647,56);c.clip();c.shadowColor='transparent';
  c.globalAlpha=.44;
  for(let y=260;y<907;y+=36)c.drawImage(bg,730,624,76,28,58,y,361,36);
@@ -602,7 +602,7 @@ function kitchen(c,bg,t,offset,width){
  for(let y=78;y<870;y+=37)c.drawImage(bg,151,304,230,31,55,y,374,37);
  c.restore();
  // Linen runner, brass coasters and the same porcelain as the kettle bar.
- rect(c,206,287,70,583,23,'#193b3cc4','#daa96b');
+ rect(c,206,287,70,583,23,'#272835c4','#daa96b');
  for(const y of [337,433,714]){
   orb(c,242,y,22,'#1c201fa0');orb(c,241,y-2,21,'#b89563');orb(c,241,y-2,19,'#664328');
   cup(c,241,y-3)
@@ -711,7 +711,7 @@ function transfer(c,p,q,edge,t,small,blocks,west=0,east=officeWidth){
   c.lineWidth=small?5:3.5;c.strokeStyle=graphite;c.stroke();c.fillStyle=color;c.fill();c.restore()
  }
  const phase=(t*.49+edge.a*.23+edge.b*.13)%1,w=small?10:5;
- stroke(0,1,w+5,'#0c191fe6');stroke(0,1,w,col);
+ stroke(0,1,w+5,'#0e0e12e6');stroke(0,1,w,col);
  const from=curve(0);
  orb(c,from.x,from.y,w+5,graphite);orb(c,from.x,from.y,w+2,col);orb(c,from.x,from.y,w*.58,graphite);
  if(t&&phase<.83){
@@ -823,9 +823,9 @@ function workroom(c,bg,west,layout){
  for(const {x,y} of layout.values()){
   c.save();c.translate(x,y);
   c.shadowBlur=11;c.shadowOffsetY=7;c.shadowColor='#2213098a';
-  rect(c,-168,-122,336,208,38,'#284446','#c3a16b');
+  rect(c,-168,-122,336,208,38,'#383945','#c3a16b');
   c.shadowColor='transparent';
-  rect(c,-160,-115,320,194,30,'#203235','#826f52');
+  rect(c,-160,-115,320,194,30,'#242530','#826f52');
   c.beginPath();c.roundRect(-152,-109,304,179,25);c.clip();
   c.drawImage(bg,96,652,292,222,-158,-120,316,194);
   c.scale(.83,.74);deskChair(c,48);
@@ -1055,9 +1055,9 @@ function daylight(c,t,{sun,rain,snow},dark,{west,east,lights,windows},lightTheme
  // the scene, never by the selected interface theme.
  c.globalAlpha=open;
  const shade=c.createLinearGradient(0,39,0,1024);
- shade.addColorStop(0,lightTheme?'#21524b0a':'#0b303834');
- shade.addColorStop(.57,lightTheme?'#8042130d':'#04233251');
- shade.addColorStop(1,lightTheme?'#42201630':'#061b2b7c');
+ shade.addColorStop(0,lightTheme?'#ffe6c70c':'#17162628');
+ shade.addColorStop(.57,lightTheme?'#8042130d':'#18172545');
+ shade.addColorStop(1,lightTheme?'#42201630':'#10101e74');
  c.fillStyle=shade;c.fillRect(-west,39,west+east,985);
  if(rain||snow){
   c.globalAlpha=open*(rain*.26+snow*.14);
@@ -1066,7 +1066,7 @@ function daylight(c,t,{sun,rain,snow},dark,{west,east,lights,windows},lightTheme
  c.globalCompositeOperation='screen';
  if(sun){
   const sunlight=open*sun*(1-.28*cloud);
-  windowLight(c,windows,lightTheme?'#ffeac3':'#bde6f8',sunlight*.35);
+  windowLight(c,windows,lightTheme?'#ffeac3':'#e1e6ff',sunlight*.35);
   // Long bands of window light move with the same sun as the shadows.
   const shift=(.35+.18*Math.sin(t*.018))*590;
   const rays=c.createLinearGradient(0,40,0,630);
@@ -1092,8 +1092,8 @@ function night(c,level,weather,{west,east,lights,windows}){
  c.save();c.globalAlpha=level;
  c.globalCompositeOperation='multiply';
  const shade=c.createLinearGradient(0,0,0,1024);
- shade.addColorStop(0,'#6a9fac');shade.addColorStop(.10,'#345768');
- shade.addColorStop(.47,'#254454');shade.addColorStop(1,'#132839');
+ shade.addColorStop(0,'#818da6');shade.addColorStop(.10,'#424865');
+ shade.addColorStop(.47,'#30354f');shade.addColorStop(1,'#1c2035');
  c.fillStyle=shade;c.fillRect(-west,0,west+east,1024);
  // The lamp bulbs are baked into the original illustration.
  for(const [x,y] of lights){
