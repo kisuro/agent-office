@@ -111,9 +111,9 @@ function closeChat(restore=false){
  markPair();
  if(restore)focusControl(origin,false)
 }
-function openChat(pair){
+function openChat(pair,returnTo){
  const ids=pair.map(identity);
- const origin=openedAgent?.origin||'pair:'+pairKey(pair);
+ const origin=returnTo||openedAgent?.origin||'pair:'+pairKey(pair);
  const hint=el('div','','opHint'),list=el('div',null,'chatLog'),controls=el('div',null,'chatTools');
  list.tabIndex=0;
  if($('modal').open)$('modal').close();

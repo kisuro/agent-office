@@ -22,7 +22,7 @@ const ctx=vm.createContext({document:{documentElement:new Element('html'),queryS
   },localStorage:{getItem(){},setItem(){}},
   clearTimeout,setTimeout,innerWidth:390,setInterval(){},
   fetch:async url=>({ok:true,status:200,json:async()=>url==='/api/me'?{projects,name:'owner',admin:1,local:true}:url.endsWith('diagnostics')?{office:true,exists:true,previous:'O',path:'/demo/AgentOffice',matched:0,recent:327,errors:0}:url==='/api/local/folders'?[{id:'L',name:'catalog',path:'/demo/catalog'},{id:'D',name:'Inventory',path:'/demo/Inventory'}]:url.endsWith('one')?{paired:true,snapshot:{runtime:true,hooks:'mixed',items:[{...event,status:'active',source:'runtime',action:'command'}]},beat:101,now:102,rows:[event,{...event,role:6,actor:'Q'}]}:{paired:false,now:103,rows:[]}})});
-for(const f of ['room.js','chat.js','app.js'])vm.runInContext(fs.readFileSync(web+f,'utf8'),ctx);
+for(const f of ['room.js','chat.js','missions.js','app.js'])vm.runInContext(fs.readFileSync(web+f,'utf8'),ctx);
 const alias=actor=>ctx.nickname({actor});
 const card=i=>nodes.sessions.children[i].children[0];
 const flush=()=>new Promise(r=>setImmediate(r));
@@ -70,6 +70,61 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.equal(vm.runInContext("times.get('S:D').seconds",ctx),10.5);
  ctx.render();
  assert.equal(ctx.systemMessage('Логин занят'),'Username already taken.');
+ // Task history is scoped by request, not the last reply or role.
+ {
+  const agent={session:'S',actor:'R',role:5},peer={...agent,actor:'P'};
+  const task={id:'a',session:'S',turn:'T',title:'Search',status:'working',started:90,stamp:100};
+  const old={...task,id:'b',turn:'old',title:'Menu',started:80,stamp:101};
+  const stage={id:'one',parent:'',title:'Check search',source:'plan',status:'waiting',members:[agent,peer],stamp:99};
+  const details={...task,steps:[stage,{...stage,id:'two',title:'Next',members:[]}],events:[
+   {id:'m',stamp:98,step:'one',sender:agent,receiver:peer,kind:'send',text:'Related only'},
+   {id:'n',stamp:99,step:'',sender:agent,receiver:peer,kind:'send',text:'Unlinked'}]};
+  const text=node=>typeof node==='string'?node:[node.textContent,...node.children.map(text)].join(' ');
+  const find=(node,key)=>node.dataset?.focus===key?node:node.children?.map(n=>find(n,key)).find(Boolean);
+  const saved=ctx.fetch,selectedBefore=nodes.session.value,requests=[];
+  let finish;
+  ctx.fetch=async url=>{
+   requests.push(url);
+   if(url.endsWith('/missions/b'))return new Promise(resolve=>{finish=resolve});
+   return {ok:true,status:200,json:async()=>url.endsWith('/missions/a')?details:{rows:[old,task]}}
+  };
+  nodes.session.value='S';
+  vm.runInContext("data.detailMode='local'",ctx);
+  nodes.taskTab.onclick();await flush();await flush();
+  assert.equal(nodes.logPanel.hidden,true);
+  assert.match(text(nodes.missionList),/Check search/);
+  assert.doesNotMatch(text(nodes.missionList),/Menu|Unlinked/);
+  await find(nodes.missionList,'stage:a:one').onclick();
+  assert.match(text(nodes.contents),/Related only/);
+  assert.doesNotMatch(text(nodes.contents),/Unlinked/);
+  nodes.close.onclick();
+  await find(nodes.missionList,'stage:a:two').onclick();
+  assert.match(text(nodes.contents),/Assignee unknown/);
+  nodes.close.onclick();
+  await find(nodes.missionList,'mission:history').onclick();
+  await find(nodes.missionList,'mission:b').onclick();
+  assert.deepEqual(requests.map(url=>url.split('/').pop()),['missions?offset=0','a','b']);
+  vm.runInContext("data.detailMode='unavailable';missions.update(true)",ctx);
+  finish({ok:true,status:200,json:async()=>({...details,title:'Private history'})});
+  await flush();await flush();
+  assert.match(text(nodes.missionList),/Limited view/);
+  assert.doesNotMatch(text(nodes.missionList),/Private history|Check search/);
+  assert.equal(requests.length,3);
+  nodes.logTab.onclick();ctx.fetch=saved;nodes.session.value=selectedBefore;
+  assert.equal(nodes.missionList.hidden,true);
+  const stream={source:'stream',session:'cli',stamp:120,event:'turn.started',turn:''};
+  const report={source:'report',session:'ref',ticket:'TEST-1',turn:'',role:5,stamp:120,event:'pass'};
+  const remote=ctx.feedMissions([{...stream,seq:7},{...stream,event:'turn.completed',seq:6},{...stream,seq:5},
+   {...report,seq:4},{...report,seq:3},{...event,turn:''},{...event,event:'SubagentStop'}],
+   [{...agent,turn:'T',status:'recent',stamp:120},{...peer,turn:'X',stamp:120}],
+   [{sender:'R',receiver:'P',kind:'delegate',stamp:120}],121);
+  assert.equal(remote.filter(c=>c.source==='stream').length,2);
+  assert.equal(remote.filter(c=>c.source==='report').length,2);
+  assert.equal(remote.find(c=>c.turn==='T').events.length,1);
+  assert.ok(remote.every(c=>!c.steps.length&&c.status==='unknown'));
+  console.log('Task map, linked messages, late replies, limited feed and independent CLI runs passed')
+ }
+
  vm.runInContext("data.folder={deskLabels:{5:'Проверка',6:'Testing'}};data.detailMode='local';render()",ctx);
  const deskName=i=>nodes.roster.children[i].children[0].children[1];
  assert.equal(deskName(5),'Проверка');
