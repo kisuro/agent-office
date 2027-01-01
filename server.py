@@ -6,9 +6,13 @@ from pathlib import Path
 from urllib.parse import urlsplit
 import uvicorn
 from fastapi import FastAPI, Request, HTTPException
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
+from source_api import Strict
 import identity
+import source_api
 from typing import Annotated, Literal
 
 LOCAL_SETUP=False
@@ -24,6 +28,11 @@ ORIGIN=os.getenv('OFFICE_ORIGIN',LOCAL).rstrip('/')
 if ORIGIN!=LOCAL and not re.fullmatch(r'https://[a-zA-Z0-9.-]+(:[0-9]+)?',ORIGIN):
     raise ValueError('OFFICE_ORIGIN must be an HTTPS origin without path')
 SECURE=ORIGIN!=LOCAL
+# On desktop the optional dedicated HTTPS host admits only the write route.
+INGEST_ORIGIN=ORIGIN if SECURE else os.getenv('OFFICE_INGEST_ORIGIN','').rstrip('/')
+if INGEST_ORIGIN and (not re.fullmatch(r'https://[a-zA-Z0-9.-]+(:[0-9]+)?',INGEST_ORIGIN)
+                      or urlsplit(INGEST_ORIGIN).netloc==urlsplit(LOCAL).netloc):
+    raise ValueError('Expected a separate HTTPS ingest origin without path')
 COOKIE='__Host-office' if SECURE else 'office_sid'
 LOGIN=bool(identity.CLIENT and SECURE)
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
@@ -60,6 +69,7 @@ with db() as c:
         device TEXT NOT NULL, stamp REAL NOT NULL, payload TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS feed ON events(pid,stamp DESC,seq DESC);
     """)
+    c.executescript(source_api.SCHEMA)
 def cleanup(c):
     for table in ('sessions','invites','oidc'):
         c.execute('DELETE FROM '+table+' WHERE until<?',(now(),))
@@ -110,13 +120,16 @@ def throttle(k,n):
 @app.middleware('http')
 async def guard(r,call_next):
     host=r.headers.get('host')
-    if host!=urlsplit(ORIGIN).netloc and not (host==urlsplit(LOCAL).netloc and r.url.path in ('/ingest','/exchange')):
+    if r.url.path=='/v1/events':
+        if host not in (urlsplit(LOCAL).netloc,urlsplit(INGEST_ORIGIN).netloc) or not host:
+            return JSONResponse({},400)
+    elif host!=urlsplit(ORIGIN).netloc and not (host==urlsplit(LOCAL).netloc and r.url.path in ('/ingest','/exchange')):
         return JSONResponse({},400)
     if r.method=='POST':
         try: size=int(r.headers.get('content-length','-1'))
         except ValueError: size=-1
         if not 0<=size<=65536 or 'transfer-encoding' in r.headers: return JSONResponse({},413)
-        if r.url.path not in ('/ingest','/exchange','/device/exchange','/device/link'):
+        if r.url.path not in ('/v1/events','/ingest','/exchange','/device/exchange','/device/link'):
             if r.headers.get('origin')!=ORIGIN or r.headers.get('x-office')!='1': return JSONResponse({},403)
     resp=await call_next(r)
     if BUILD:resp.headers['X-Office-Build']=BUILD
@@ -125,11 +138,17 @@ async def guard(r,call_next):
         'Cross-Origin-Resource-Policy':'same-origin'})
     return resp
 
+@app.exception_handler(RequestValidationError)
+async def validation_error(r,exc):
+    # Never echo arbitrary payloads, including invalid non-finite numbers.
+    if r.url.path=='/v1/events':return JSONResponse({},422)
+    return await request_validation_exception_handler(r,exc)
+
 @app.get('/')
 def root(): return FileResponse(WEB/'index.html')
 @app.get('/assets/{path}')
 def asset(path:str):
-    if path not in ('app.js','chat.js','missions.js','costs.js','cost_math.js','style.css','room.js','room.webp','people.webp'): fail(404)
+    if path not in ('app.js','sources.js','chat.js','missions.js','costs.js','cost_math.js','style.css','room.js','room.webp','people.webp'): fail(404)
     return FileResponse(WEB/path,media_type={'.js':'text/javascript','.css':'text/css','.webp':'image/webp'}[Path(path).suffix])
 def update_status():
     if not BUILD:return ''
@@ -154,8 +173,6 @@ def me(r:Request):
             picker=bridge.picker_available()
         return dict(build=BUILD,updates=update_status() if local else '',
                     mac=bool(mac),chatgpt=LOGIN,name=u['name'],admin=u['admin'],linked=bool(u['oid']),projects=projects,local=local,picker=picker,windows=local and os.name=='nt')
-class Strict(BaseModel):
-    model_config=ConfigDict(extra='forbid',strict=True,allow_inf_nan=False)
 class Credentials(Strict):
     name:str
     password:str
@@ -416,6 +433,62 @@ def exchange(r:Request):
         device=token()
         c.execute('UPDATE projects SET device=?,pair=NULL,beat=NULL WHERE id=?',(digest(device),p['id']))
         return dict(id=p['id'],name=p['name'],token=device)
+@app.get('/api/projects/{pid}/sources')
+def list_sources(r:Request,pid:str):
+    with db() as c:
+        own(c,user(c,r),pid)
+        return dict(sources=source_api.sources(c,pid),remoteAvailable=bool(INGEST_ORIGIN),
+                    remoteOrigin=INGEST_ORIGIN or None)
+
+@app.post('/api/projects/{pid}/sources')
+def add_source(r:Request,pid:str,b:source_api.Connection):
+    name=b.name.strip()
+    if not re.fullmatch(r'[\w .+()#-]{1,48}',name) or (b.remote and not INGEST_ORIGIN):fail(422)
+    cid,secret=secrets.token_hex(10),token()
+    with db(True) as c:
+        own(c,user(c,r),pid)
+        c.execute('INSERT INTO api_sources(id,pid,name,remote,key_hash) VALUES(?,?,?,?,?)',
+                  (cid,pid,name,b.remote,digest(secret)))
+    return dict(id=cid,key=secret)
+
+@app.post('/api/projects/{pid}/sources/{cid}/rotate')
+def rotate_source(r:Request,pid:str,cid:str):
+    secret=token()
+    with db(True) as c:
+        own(c,user(c,r),pid)
+        if not c.execute('UPDATE api_sources SET key_hash=? WHERE id=? AND pid=? AND key_hash IS NOT NULL',
+                         (digest(secret),cid,pid)).rowcount:fail(404)
+    return dict(id=cid,key=secret)
+
+@app.post('/api/projects/{pid}/sources/{cid}/revoke')
+def revoke_source(r:Request,pid:str,cid:str):
+    with db(True) as c:
+        own(c,user(c,r),pid)
+        if not c.execute('UPDATE api_sources SET key_hash=NULL WHERE id=? AND pid=?',(cid,pid)).rowcount:
+            fail(404)
+    return {}
+
+@app.post('/v1/events')
+def write_events(r:Request,b:source_api.Events):
+    secret=bearer(r)
+    if r.url.query or r.headers.get('content-type','').split(';')[0].strip().lower()!='application/json':
+        fail(400)
+    direct=(r.headers.get('host')==urlsplit(LOCAL).netloc and r.client and r.client.host=='127.0.0.1'
+            and not any(k=='forwarded' or k.startswith('x-forwarded-') for k in r.headers))
+    # Network exposure is restricted to the configured TLS proxy. Host and proto
+    # are routing checks, never substitutes for the per-connection bearer key.
+    https=(INGEST_ORIGIN and r.headers.get('host')==urlsplit(INGEST_ORIGIN).netloc
+           and (r.url.scheme=='https' or r.headers.get('x-forwarded-proto')=='https'))
+    with db(True) as c:
+        connection=c.execute('SELECT * FROM api_sources WHERE key_hash=?',(secret,)).fetchone()
+        if not connection or not (direct or (https and connection['remote'])):fail(403)
+        stamp=now()
+        for event in b.events:
+            source_api.append(c,connection,event,stamp)
+        c.execute('UPDATE api_sources SET beat=? WHERE id=?',(stamp,connection['id']))
+        cleanup(c)
+    return {}
+
 class Entry(Strict):
     eid:str=Field(pattern='^[0-9a-f]{32}$')
     stamp:float
@@ -436,6 +509,8 @@ class Transfer(Strict):
     stamp:float=Field(ge=0,lt=10**11)
 
 class Activity(Strict):
+    tool:Literal['codex','opencode','claude']='codex'
+    tokenPartial:bool=False
     waiting_for:list[ActorId]=Field(default_factory=list,max_length=8)
     tokenCount:int | None=Field(default=None,ge=0,lt=10**14)
     workSeconds:float | None=Field(default=None,ge=0,lt=10**11)
@@ -449,10 +524,10 @@ class Activity(Strict):
     stamp:float=Field(ge=0,lt=10**11)
     source:Literal['runtime','log']
     status:Literal['active','approval','input','idle','recent','uncertain','systemError']
-    action:Literal['unknown','work','command','result','edit','tool','search','agents','message',
-                   'request','approval','input','delegate','stopped','done','test','build','read','diff','plan']
+    action:source_api.Action
 
 class Snapshot(Strict):
+    truncated:bool=False
     links:list[Transfer]=Field(default_factory=list,max_length=24)
     runtime:bool
     logs:bool
@@ -479,6 +554,8 @@ def ingest(r:Request,b:Batch):
                 if a.workSince is not None and (a.workSeconds is None or a.workSince>now()+300):fail()
                 if set(a.waiting_for)-members:fail()
                 allowed={'idle','recent','uncertain'} if a.source=='log' else {'active','approval','input','idle','systemError'}
+                if a.tool=='claude' and a.source=='log':allowed.update(('approval','input'))
+                if a.source=='runtime' and a.tool!='codex':fail()
                 if a.status not in allowed or a.stamp>now()+300 or (a.source=='runtime' and not b.snapshot.runtime):fail()
             c.execute('INSERT OR REPLACE INTO snapshots VALUES(?,?,?,?)',
                       (p['id'],device,now(),b.snapshot.model_dump_json()))
@@ -723,14 +800,19 @@ def replay(r:Request,pid:str):
             last=rows[-1]
             payload=f"{asof}:{ceiling}:{last['stamp']}:{last['seq']}"
             cursor=payload+':'+signature(payload)
+        source_api.enrich(c,rows)
         return dict(rows=rows,cursor=cursor,partial=start<=cutoff or end>asof,asOf=asof)
 
 @app.get('/api/projects/{pid}')
 def feed(r:Request,pid:str):
     with db() as c:
+        c.execute('BEGIN')
         u=user(c,r)
         p=own(c,u,pid)
         rows=[dict(x) for x in c.execute('SELECT seq,stamp,source,session,turn,actor,role,event,ticket,pipeline,target FROM events WHERE pid=? AND stamp>? ORDER BY stamp DESC,seq DESC LIMIT 1000',(pid,now()-604800))]
+        source_api.enrich(c,rows)
+        sources=source_api.sources(c,pid)
+        participants=source_api.participants(c,pid,now()) if sources else []
         live=c.execute('SELECT payload FROM snapshots WHERE pid=? AND device=? AND stamp>?',
                        (pid,p['device'],now()-40)).fetchone()
         folder=None
@@ -750,6 +832,7 @@ def feed(r:Request,pid:str):
                         saved=data.details.get(item['actor'] or item['session'])
                         # Never attach context from another turn or a newer, undelivered snapshot.
                         if saved and saved[:2]==(item['turn'],item['stamp']):
+                            if 'roleName' in saved[2]:item['roleName']=saved[2]['roleName']
                             if item['status'] in ('active','recent'):
                                 item.update(saved[2])
                             elif 'chatLink' in saved[2]:
@@ -763,9 +846,11 @@ def feed(r:Request,pid:str):
     if folder and folder['exists'] and detail_mode=='local':
         import project_roles
         profiles=data.profiles if data else {}
-        labels=project_roles.apply(root,snapshot['items'] if snapshot else [],rows,profiles)
+        local_rows=[row for row in rows if row['source']!='api']
+        labels=project_roles.apply(root,snapshot['items'] if snapshot else [],local_rows,profiles)
         if labels:folder['deskLabels']=labels
-    return dict(now=now(),paired=bool(p['device']),beat=p['beat'],rows=rows,folder=folder,
+    snapshot=source_api.combine(snapshot,participants,rows,now())
+    return dict(now=now(),paired=bool(p['device']),beat=p['beat'],rows=rows,folder=folder,apiSources=sources,
                 snapshot=snapshot,detailMode=detail_mode)
 def bootstrap():
     with db(True) as c:

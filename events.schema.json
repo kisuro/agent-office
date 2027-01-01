@@ -3,6 +3,21 @@
     "Activity": {
       "additionalProperties": false,
       "properties": {
+        "tool": {
+          "default": "codex",
+          "enum": [
+            "codex",
+            "opencode",
+            "claude"
+          ],
+          "title": "Tool",
+          "type": "string"
+        },
+        "tokenPartial": {
+          "default": false,
+          "title": "Tokenpartial",
+          "type": "boolean"
+        },
         "waiting_for": {
           "items": {
             "pattern": "^[0-9a-f]{16}$",
@@ -310,6 +325,11 @@
     "Snapshot": {
       "additionalProperties": false,
       "properties": {
+        "truncated": {
+          "default": false,
+          "title": "Truncated",
+          "type": "boolean"
+        },
         "links": {
           "items": {
             "$ref": "#/$defs/Transfer"
