@@ -733,7 +733,9 @@ function modal(title,...content){
 $('close').onclick=()=>$('modal').close();
 $('modal').onclose=()=>{
  if($('modal').open)return;
- if(!openedChat)focusControl(openedAgent?.origin||missions.origin);
+ // A queued close event can run after keyboard focus has moved on.
+ if(!openedChat&&(!missions.origin||!document.activeElement?.dataset.focus))
+  focusControl(openedAgent?.origin||missions.origin);
  missions.origin=null;
  openedAgent=null;$('contents').replaceChildren()
 };

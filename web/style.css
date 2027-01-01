@@ -342,6 +342,8 @@ dialog.agentWindow{max-width:min(560px,94vw)}
 .missionRow,.missionOther{display:flex;align-items:center}
 .missionToggle{flex:none;width:var(--compact);align-self:stretch}
 .missionStep{flex:1}
+.missionStep:only-child{padding-left:calc(6px + var(--compact))}
+.missionTree li:has(> .missionRow > .missionStep:only-child)::before{width:calc(8px + var(--compact))}
 .missionOther{gap:9px;color:var(--accent);margin-top:7px;width:100%}
 .missionInfo{margin:12px 0}
 .missionInfo h3{margin:14px 0 6px;font-size:15px}

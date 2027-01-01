@@ -51,7 +51,8 @@ function feedMissions(rows,items,links,now){
  }
  for(const edge of links){
   const a=byMember.get(edge.sender),b=byMember.get(edge.receiver);
-  if(!a||!b||a.turn!==b.turn||root(a)!==root(b)||edge.stamp>now+2)continue;
+  // A 12-second arrow can span two requests. Today's feed omits its turn.
+  if(!edge.turn||!a||!b||edge.turn!==a.turn||a.turn!==b.turn||root(a)!==root(b)||edge.stamp>now+2)continue;
   const key=[edge.kind,edge.sender,edge.receiver,edge.stamp].join(':');
   if(edges.has(key))continue;
   edges.add(key);
@@ -159,12 +160,15 @@ const missions=(()=>{
  }
  async function detail(s,id){
   s.loading.add(id);
+  // The list version describes stored data. The detail version also
+  // accounts for message text hydrated on demand from the local logs.
+  const summaryVersion=s.rows.find(row=>row.id===id)?.version;
   const version=s.details.get(id)?.version;
   try{
    const card=await api('/api/projects/'+projectId+'/missions/'+encodeURIComponent(id)+
     (version?'?version='+encodeURIComponent(version):''));
-   if(s!==state||!s.rows.some(c=>c.id===id))return;
-   if(!card.unchanged)s.details.set(id,card);
+   if(s!==state||!s.rows.some(c=>c.id===id)||card.unchanged&&!s.details.has(id))return;
+   s.details.set(id,{...(card.unchanged?s.details.get(id):card),summaryVersion});
    s.failed.delete(id)
   }catch(error){
    if(denied(s,error))return;
@@ -200,7 +204,7 @@ const missions=(()=>{
   const participants=[e.sender,e.receiver].filter(Boolean).map(personName).join(' → ');
   return [time(e.stamp),e.label||labels[e.kind],participants].filter(Boolean).join(' · ')
  }
- function openStep(card,t,origin){
+ function openStep(card,t,origin,refresh=false){
   if(demo&&playing){playing=false;render()}
   missions.origin=origin;
   const events=card.events.filter(e=>e.step===t.id);
@@ -214,9 +218,17 @@ const missions=(()=>{
    openAgent({label:personName(m),i,note,stage:body,returnTo:origin})
   }
   if(!t.members.length)body.append(hint(tr('Исполнитель пока неизвестен','Assignee unknown')));
-  if(t.members.length>1){
+  // A new assignment updates the card. Only a user action opens an
+  // agent's history, so a polling cycle cannot navigate away.
+  const member=refresh&&openedAgent?.mission&&t.members.find(m=>
+   m.session===openedAgent.note.session&&identity(m)===openedAgent.note.id);
+  if(t.members.length>1||refresh&&t.members.length&&!member){
    body.append(el('h3',tr('Участники','Participants')));
-   for(const m of t.members)body.append(button(personName(m),()=>agent(m)))
+   for(const m of t.members){
+    const b=button(personName(m),()=>agent(m));
+    b.dataset.focus='participant:'+memberKey(m);
+    body.append(b)
+   }
   }
   const history=events.filter(e=>!(e.text||e.hidden||e.encrypted));
   if(history.length){
@@ -238,16 +250,38 @@ const missions=(()=>{
     const msg=el('div',null,'bubble');
     msg.append(el('b',eventLine(e)),el('div',text));body.append(msg)
    }
-   if(!linked)body.append(hint(tr('Нет сообщений с подтверждённой связью с этапом.','No messages linked to this step.')));
-   for(const pair of pairs.values())body.append(button(tr('Открыть весь чат участников','Open full chat')+
-    ' · '+pair.map(m=>nickname(m)).join(' ↔ '),()=>openChat(pair,origin)));
+   if(!linked)body.append(hint(pairs.size?tr('Текст сообщений недоступен.','Message text is unavailable.'):
+    tr('Нет сообщений с подтверждённой связью с этапом.','No messages linked to this step.')));
+   for(const [key,pair] of pairs){
+    const b=button(tr('Открыть весь чат участников','Open full chat')+
+     ' · '+pair.map(m=>nickname(m)).join(' ↔ '),()=>openChat(pair,origin));
+    b.dataset.focus='fullChat:'+key;
+    body.append(b)
+   }
    if(pairs.size)body.append(hint(tr('В чате могут обсуждаться другие задачи.','This chat may include other tasks.')))
   }
-  if(t.members.length===1)agent(t.members[0]);else modal(t.title,body)
+  const dialog=$('modal'),scroll=dialog.scrollTop,focused=document.activeElement;
+  const previous=member&&$('contents').querySelector('.missionInfo');
+  if(previous){
+   // Leave the selected agent's scrolling operation history in place.
+   previous.replaceWith(body)
+  }else if(t.members.length===1&&(!refresh||member))agent(t.members[0]);
+  else modal(t.title,body);
+  if(refresh){
+   dialog.scrollTop=scroll;
+   if(focused&&!focused.isConnected){
+    focusControl(focused.dataset?.focus);
+    if(!dialog.contains(document.activeElement))$('close').focus({preventScroll:true})
+   }
+  }
  }
  function expanded(s,key,fallback=false){return s.open.get(key)??fallback}
  function toggle(s,key,title,open,cls){
-  const b=button('',()=>{s.open.set(key,!open);draw(s)},cls);
+  const b=button('',()=>{
+   s.open.set(key,!open);
+   if(open&&cls==='missionTitle')s.details.delete(key);
+   draw(s)
+  },cls);
   b.dataset.focus='mission:'+key;
   b.ariaExpanded=String(open);
   b.ariaLabel=(open?tr('Свернуть','Collapse'):tr('Развернуть','Expand'))+' · '+title;
@@ -340,8 +374,10 @@ const missions=(()=>{
    current.add(row.session);
    const open=expanded(s,row.id,i===0);
    if(open&&i===0)s.open.set(row.id,true);
-   if(open&&!row.steps&&!s.loading.has(row.id)&&(refresh||!s.details.has(row.id)&&!s.failed.has(row.id)))detail(s,row.id);
-   const card={...(open&&s.details.get(row.id)||row)};
+   const saved=s.details.get(row.id);
+   const changed=!saved||saved.summaryVersion!==row.version||(!row.version&&refresh);
+   if(open&&!row.steps&&changed&&!s.loading.has(row.id)&&!s.failed.has(row.id))detail(s,row.id);
+   const card={...(open&&saved||row)};
    card.live=demo||first&&items.some(e=>!e.actor&&e.session===row.session&&e.turn===row.turn&&
     e.source==='runtime'&&['active','approval','input'].includes(e.status));
    const title=card.title||tr('Задача · ','Task · ')+time(card.started||card.stamp);
@@ -349,12 +385,22 @@ const missions=(()=>{
     (t.source==='assignment'?tr('Поручение','Assignment'):tr('Этап ','Step ')+(n+1))}));
    const signature=JSON.stringify([en,card,open,s.failed.has(card.id),
     open&&[...s.open].filter(([key])=>key.startsWith(row.id+':')||key==='other:'+row.id)]);
-   if(s.cache.get(row.id)?.signature!==signature)
+   if(s.cache.get(row.id)?.signature!==signature){
     s.cache.set(row.id,{signature,node:task(s,card,title,open)});
+    const prefix='stage:'+card.id+':';
+    if($('modal').open&&missions.origin?.startsWith(prefix)){
+     const step=card.steps?.find(t=>prefix+t.id===missions.origin);
+     if(step)openStep(card,step,missions.origin,true);
+     else $('modal').close()
+    }
+   }
    keep.add(row.id);
    nodes.push(s.cache.get(row.id).node)
   }
-  for(const id of s.cache.keys())if(!keep.has(id))s.cache.delete(id);
+  for(const id of s.cache.keys())if(!keep.has(id)){
+   s.cache.delete(id);
+   if(missions.origin?.startsWith('stage:'+id+':'))$('modal').close()
+  }
   if(s.more){
    const more=button(tr('Показать ещё','Show more'),()=>{if(!s.busy){s.pages++;return load(s)}});
    more.dataset.focus='mission:more';nodes.push(more)

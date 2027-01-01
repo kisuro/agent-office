@@ -73,7 +73,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
  // Task history is scoped by request, not the last reply or role.
  {
   const agent={session:'S',actor:'R',role:5},peer={...agent,actor:'P'};
-  const task={id:'a',session:'S',turn:'T',title:'Search',status:'working',started:90,stamp:100};
+  const task={id:'a',version:'initial',session:'S',turn:'T',title:'Search',status:'working',started:90,stamp:100};
   const old={...task,id:'b',turn:'old',title:'Menu',started:80,stamp:101};
   const stage={id:'one',parent:'',title:'Check search',source:'plan',status:'waiting',members:[agent,peer],stamp:99};
   const details={...task,steps:[stage,{...stage,id:'two',title:'Next',members:[]}],events:[
@@ -86,7 +86,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
   ctx.fetch=async url=>{
    requests.push(url);
    if(url.endsWith('/missions/b'))return new Promise(resolve=>{finish=resolve});
-   return {ok:true,status:200,json:async()=>url.endsWith('/missions/a')?details:{rows:[old,task]}}
+   return {ok:true,status:200,json:async()=>url.includes('/missions/a')?details:{rows:[old,task]}}
   };
   nodes.session.value='S';
   vm.runInContext("data.detailMode='local'",ctx);
@@ -100,16 +100,29 @@ const flush=()=>new Promise(r=>setImmediate(r));
   nodes.close.onclick();
   await find(nodes.missionList,'stage:a:two').onclick();
   assert.match(text(nodes.contents),/Assignee unknown/);
+  vm.runInContext('missions.update(true)',ctx);await flush();
+  assert.equal(requests.filter(url=>url.includes('/missions/a')).length,1);
+  task.version='changed';
+  details.steps[1]={...details.steps[1],title:'Revised',members:[agent]};
+  details.events.push({id:'msg',stamp:101,step:'two',sender:agent,receiver:peer,kind:'send'});
+  vm.runInContext('missions.update(true)',ctx);await flush();await flush();
+  assert.equal(requests.filter(url=>url.includes('/missions/a')).length,2);
+  assert.match(text(nodes.contents),/Revised/);
+  assert.match(text(nodes.contents),/Message text is unavailable/);
+  assert.doesNotMatch(text(nodes.contents),/Assignee unknown|No messages linked/);
+  assert.match(text(nodes.contents),/Reviewer/);
+  assert.equal(nodes.modalTitle.textContent,'Revised');
+  requests.length=0;
   nodes.close.onclick();
   await find(nodes.missionList,'mission:history').onclick();
   await find(nodes.missionList,'mission:b').onclick();
-  assert.deepEqual(requests.map(url=>url.split('/').pop()),['missions?offset=0','a','b']);
+  assert.deepEqual(requests.map(url=>url.split('/').pop()),['b']);
   vm.runInContext("data.detailMode='unavailable';missions.update(true)",ctx);
   finish({ok:true,status:200,json:async()=>({...details,title:'Private history'})});
   await flush();await flush();
   assert.match(text(nodes.missionList),/Limited view/);
   assert.doesNotMatch(text(nodes.missionList),/Private history|Check search/);
-  assert.equal(requests.length,3);
+  assert.equal(requests.length,1);
   nodes.logTab.onclick();ctx.fetch=saved;nodes.session.value=selectedBefore;
   assert.equal(nodes.missionList.hidden,true);
   const stream={source:'stream',session:'cli',stamp:120,event:'turn.started',turn:''};
@@ -122,6 +135,13 @@ const flush=()=>new Promise(r=>setImmediate(r));
   assert.equal(remote.filter(c=>c.source==='report').length,2);
   assert.equal(remote.find(c=>c.turn==='T').events.length,1);
   assert.ok(remote.every(c=>!c.steps.length&&c.status==='unknown'));
+  // An old arrow can be visible after both participants start another turn.
+  const next=[{session:'S'},agent,peer].map(m=>({...m,turn:'B',stamp:123}));
+  const arrow={sender:'R',receiver:'P',kind:'delegate',stamp:120};
+  const cards=ctx.feedMissions([],next,[arrow,{...arrow,turn:'A'}],124);
+  assert.equal(cards[0].steps.length,0);
+  assert.equal(cards[0].events.length,0);
+  assert.equal(ctx.feedMissions([],next,[{...arrow,turn:'B'}],124)[0].steps.length,1);
   console.log('Task map, linked messages, late replies, limited feed and independent CLI runs passed')
  }
 
