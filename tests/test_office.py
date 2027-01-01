@@ -114,6 +114,45 @@ class Office(unittest.TestCase):
             self.assertEqual(c.post('/ingest',json={'rows':[]}).status_code,403)
         cli('remove',body='y\n')
         self.assertEqual(json.loads(hooks.read_text()),original)
+    def test_mission_routes(self):
+        from types import SimpleNamespace
+        import mission_store
+        bridge.prepare()
+        pid=self.owner.post('/api/projects',json={'name':'Tasks'}).json()['id']
+        path='/api/projects/'+pid
+        ref=bridge.lib.anon(url)+'-'+pid
+        key=(ref,'demo',server.digest('dummy'))
+        projects={ref:dict(url=url,root='demo',key='dummy')}
+        with server.db(True) as c:
+            c.execute('UPDATE projects SET device=? WHERE id=?',(key[2],pid))
+        card=dict(id='a'*16,session='b'*16,turn='c'*16,title='Build form',stamp=time.time(),
+                  status='unknown',partial=False,steps=[],events=[])
+        views={key:SimpleNamespace(missions=[card])}
+        base=path+'/missions'
+        detail=base+'/'+card['id']
+        with patch.object(server,'LOCAL_SETUP',True), patch.object(bridge,'current',return_value=dict(projects=projects)):
+            server.archive_missions(views)
+            for route in (base,detail):
+                self.assertEqual(self.member.get(route).status_code,404)
+                self.assertEqual(self.owner.get(route,headers={'Forwarded':'for=demo'}).status_code,403)
+                with patch.dict(os.environ,OFFICE_PLAN_TITLES='0'):
+                    self.assertEqual(self.owner.get(route).status_code,403)
+                result=self.owner.get(route).raise_for_status().json()
+                self.assertEqual(self.owner.get(route,params=dict(version=result['version'])).json(),{'unchanged':True})
+            self.assertEqual(self.owner.get(base).json()['rows'][0]['title'],'Build form')
+            self.assertEqual(self.owner.get(detail).json()['turn'],card['turn'])
+            self.assertEqual(self.owner.get(base+'?offset=-1').status_code,422)
+            self.assertEqual(self.owner.get(base+'/'+'d'*16).status_code,404)
+            self.assertNotIn('Build form',self.owner.get(path).text)
+            with patch.object(mission_store,'read',side_effect=OSError):
+                self.assertEqual(self.owner.get(detail).status_code,503)
+                self.assertEqual(self.owner.get(path).status_code,200)
+            self.owner.post(path+'/revoke',json={}).raise_for_status()
+            self.assertEqual(self.owner.get(detail).status_code,404)
+            self.owner.post(path+'/delete',json={}).raise_for_status()
+            server.archive_missions(views)
+            self.assertFalse(mission_store.read(bridge.state,key,time.time())['rows'])
+
     def test_replay(self):
         pid=self.owner.post('/api/projects',json={'name':'Replay'}).json()['id']
         path='/api/projects/'+pid

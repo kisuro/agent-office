@@ -709,6 +709,7 @@ function localAccess(){
 }
 // Discard local-only content on access loss, including replies still in flight.
 function clearDetails(){
+ missions.reset();
  detailEpoch++;
  closeChat();pairs.clear();
  cacheText.clear();queueText.clear();translateLive=false;localModel=false;translationFailure=false;
@@ -732,7 +733,10 @@ function modal(title,...content){
 $('close').onclick=()=>$('modal').close();
 $('modal').onclose=()=>{
  if($('modal').open)return;
- if(openedAgent&&!openedChat)focusControl(openedAgent.origin);
+ // A queued close event can run after keyboard focus has moved on.
+ if(!openedChat&&(!missions.origin||!document.activeElement?.dataset.focus))
+  focusControl(openedAgent?.origin||missions.origin);
+ missions.origin=null;
  openedAgent=null;$('contents').replaceChildren()
 };
 function share(title,text,info){
@@ -1184,7 +1188,7 @@ $('exitZoom').onclick=exitZoom;
 window.addEventListener('fullscreenchange',()=>setExpanded(document.fullscreenElement===mapView));
 window.addEventListener('keydown',e=>{if(expanded&&e.key==='Escape')exitZoom()});
 window.addEventListener('resize',()=>{if(expanded)redrawZoom?.();else if(account?.name)render()});
-function filterRole(i){if(demo)return;roleFilter=roleFilter===i?-1:i;render()}
+function filterRole(i){if(demo)return;missions.select(false);roleFilter=roleFilter===i?-1:i;render()}
 function agentAt(x,y){
  const hits=marks.hits||[];
  const label=hits.find(({cap})=>cap&&Math.abs(x-cap[0])<cap[2]/2&&Math.abs(y-cap[1])<cap[3]/2);
@@ -1293,7 +1297,7 @@ async function refreshAgent(state){
  if(!view||view.demo||!$('modal').open||view.project!==projectId)return;
  const n=view.note;
  if(!data)return;
- if(state){
+ if(state&&!view.mission){
   const current=state.overlay.notes.flat().find(v=>v.session===n.session&&v.id===n.id&&
    (n.source!=='report'||v.ticket===n.ticket&&state.overlay.notes[view.i].includes(v)));
   showAgentState(view,current);
@@ -1322,19 +1326,19 @@ async function refreshAgent(state){
  }else view.localRows=[];
  if(openedAgent===view&&$('modal').open)drawOperations(view,activityRows(view,data),status)
 }
-function openAgent({label,i,note,index=0}){
+function openAgent({label,i,note,index=0,stage,returnTo}){
  const meta=el('div',null,'agentMeta'),focus=el('div',null,'agentFocus'),head=el('div',null,'row opHead');
  const count=el('span','0'),list=el('div',null,'opList'),message=el('div','','opHint');
  list.tabIndex=0;
  meta.append(dot(i),demo?tr('Симуляция','Simulation'):note.source==='report'?tr('Отчёт · ','Report · ')+note.ticket:
    [project()?.name,note.id&&'ID '+note.id.slice(0,6)].filter(Boolean).join(' · '));
  head.append(el('b',tr('История операций','Operation history')),count);
- const info=el('span'),origin=document.activeElement?.dataset.focus;
+ const info=el('span'),origin=returnTo||document.activeElement?.dataset.focus;
  if(demo&&playing){playing=false;render()}
  meta.append(info);
- modal(label,meta,focus,head,message,list);
+ modal(label,meta,...(stage?[stage]:[]),focus,head,message,list);
  $('modal').classList.toggle('agentWindow',true);
- const view=openedAgent={i,note,index,project:projectId,demo,step,count,message,list,focus,info,origin,localRows:[]};
+ const view=openedAgent={mission:!!stage,i,note,index,project:projectId,demo,step,count,message,list,focus,info,origin,localRows:[]};
  showAgentState(view,note);
  if(demo)drawOperations(view,activityRows(view), tr('Пример · шаг ','Example · step ')+(step+1)+tr(' из ',' of ')+demoSteps.length);
  else refreshAgent()
@@ -1853,6 +1857,7 @@ function renderReplayPosition(){
 function render(fromPoll=false){
  const before=document.activeElement;
  renderBoard(fromPoll);
+ missions.update(fromPoll);
  if(before&&!before.isConnected)focusControl(before.dataset?.focus)
 }
 function renderBoard(fromPoll){

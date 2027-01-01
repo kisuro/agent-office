@@ -9,6 +9,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import missions
 import observe
 import opencode_adapter
 import task_details
@@ -434,7 +435,7 @@ def update(s,record,timing_only=False):
         if action!='agents':s.pop('waiting_for',None)
         s.update(stamp=stamp,action=action)
 
-def read_log(p,roots,cache,now):
+def read_log(p,roots,cache,now,local=()):
     if p.is_symlink() or not p.is_file():return
     st=p.stat()
     if now-st.st_mtime>HISTORY:return
@@ -449,6 +450,7 @@ def read_log(p,roots,cache,now):
             return
         h.pop('cwd')
         s=dict(**h,pid=pid,stamp=0,phase='unknown',action='unknown')
+        if pid in local:s['_missions']={}
         if prev and prev[2] and prev[0][0]==st.st_ino and prev[0][1]<st.st_size and prev[2]['pid']==pid:
             s=prev[2].copy()
             s['operations']=list(s.get('operations',[]))
@@ -458,7 +460,14 @@ def read_log(p,roots,cache,now):
         earlier=s if f.tell()<cutoff else None
         if earlier is not None:
             s=dict(**h,pid=pid,stamp=0,phase='unknown',action='unknown')
-            for key in ('work','tokenCount','usageStamp'):
+            carry=('work','tokenCount','usageStamp')
+            if pid in local:
+                # The prefix pass may cross a turn boundary. Retain identity and
+                # sanitized projections only, not calls, raw output or operations.
+                carry+=('turn','own_turn','began','phase','stamp','_missions')
+                current=earlier['_missions'].get(earlier.get('own_turn'))
+                if current:current['partial']=True
+            for key in carry:
                 if key in earlier:s[key]=earlier[key]
         offset=f.tell()
         while offset<st.st_size:
@@ -478,8 +487,28 @@ def read_log(p,roots,cache,now):
                 rec=obj(json.loads(raw))
                 if prefix:
                     update(earlier,rec,timing_only=True)
-                    for key in ('work','tokenCount','usageStamp'):
+                    for key in carry:
                         if key in earlier:s[key]=earlier[key]
+                    if '_missions' in s and rec.get('type')=='event_msg':
+                        data=obj(rec.get('payload'))
+                        event=data.get('type')
+                        stamp=when(rec.get('timestamp'))
+                        if 0<stamp<=now+30 and (event in ('task_started','turn_started') or event in END):
+                            missions.observe(s,data,stamp,[],'',{},event in END,partial=True)
+                elif '_missions' in s:
+                    links=s.get('links',[])
+                    update(s,rec)
+                    if rec.get('type') not in ('event_msg','response_item'):continue
+                    data=obj(rec.get('payload'))
+                    stamp=when(rec.get('timestamp'))
+                    event=data.get('type')
+                    if not isinstance(event,str) or not 0<stamp<=now+30:continue
+                    fresh=[]
+                    for edge in reversed(s.get('links',[])):
+                        if links and edge is links[-1]:break
+                        fresh.append(edge)
+                    args=parse_object(data.get('arguments')) if event=='function_call' else {}
+                    missions.observe(s,data,stamp,fresh,call_id(data),args,event in END)
                 else:update(s,rec)
             except (ValueError,TypeError,RecursionError):continue
         cache[p]=(signature,offset,s)
@@ -612,10 +641,17 @@ class Scanner:
         self.connected=False
         self.details={}
         self.operations={}
+        self.missions={}
+        self.mission_projects=set()
 
     def scan(self,roots,now=None,local=()):
         now=time.time() if now is None else now
-        if roots!=self.roots:
+        enabled=set(local) if os.getenv('OFFICE_PLAN_TITLES')!='0' else set()
+        self.missions={}
+        records={pid:{} for pid in enabled}
+        oc_records={pid:{} for pid in enabled}
+        if roots!=self.roots or enabled!=self.mission_projects:
+            self.mission_projects=enabled
             self.roots=roots.copy()
             self.refresh=self.rpc_due=0
             self.cache.clear()
@@ -640,7 +676,7 @@ class Scanner:
         for path in self.paths:
             try:
                 if not path.resolve().is_relative_to(self.home/'sessions'):continue
-                s=read_log(path,roots,self.cache,now)
+                s=read_log(path,roots,self.cache,now,enabled)
             except (ValueError,TypeError,RuntimeError,OSError,RecursionError):continue
             if not s or not -30<=now-s['stamp']<HISTORY:continue
             for link in s.get('links',[]):
@@ -657,6 +693,7 @@ class Scanner:
             if not s['actor']:
                 aliases[s['pid']].setdefault((s['session'],observe.anon('/root')),set()).add(key)
             if key not in d or d[key]['stamp']<s['stamp']:
+                if s['pid'] in enabled:records[s['pid']][key]=s
                 profiles[s['pid'],key]=s['profile']
                 turns[s['pid'],key]=(s.get('began'),s.get('own_turn'))
                 if s.get('began')==s.get('first_start'):
@@ -717,7 +754,7 @@ class Scanner:
                     if 'waiting_for' in last:entry['waiting_for']=last['waiting_for']
             rows[pid][key]=entry
         if local:
-            for activity in opencode_adapter.scan(roots,local,now,self.oc_chats):
+            for activity in opencode_adapter.scan(roots,local,now,self.oc_chats,oc_records):
                 pid,key,item=activity.project,activity.key,activity.item
                 rows[pid][key]=item
                 self.opencode[pid].add(key)
@@ -767,6 +804,8 @@ class Scanner:
                 matches=aliases[pid].get((owner['session'],peer),set())
                 if len(matches)==1:return next(iter(matches))
                 return None
+            if pid in enabled:
+                self.missions[pid]=missions.project(records[pid],group,resolve,now,oc_records[pid])
             local_messages(group,self.operations[pid],self.details[pid],resolve,now)
             for item in items:
                 # The profile fingerprint stays in process, outside the ingest allowlist.

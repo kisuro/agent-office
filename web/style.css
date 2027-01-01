@@ -317,3 +317,34 @@ dialog.agentWindow{max-width:min(560px,94vw)}
  #roster{grid-template-columns:100%}
 }
 @media(prefers-reduced-motion:reduce){button{transition:none}}
+
+/* Task map in the live rail */
+.missionTabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding-bottom:15px}
+.missionTabs button{border:0;border-bottom:2px solid transparent;border-radius:7px 7px 0 0;color:var(--muted)}
+.missionTabs button[aria-pressed=true]{color:var(--text);background:var(--selected);border-color:var(--accent)}
+#missionList{max-height:72vh;overflow:auto;overflow-wrap:anywhere;scroll-padding:8px}
+.missionHint{font-size:13px;font-variant-numeric:tabular-nums;margin:5px 0 10px}
+.missionCard+.missionCard{border-top:1px solid var(--line)}
+#missionList button{overflow-wrap:anywhere;min-width:0;text-align:left;min-height:var(--compact)}
+.missionCard{padding:4px 0 9px}
+.missionTitle,.missionToggle,.missionStep,.missionOther{border:0;padding:7px 6px}
+.missionTitle{font-size:18px;letter-spacing:-.02em;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:9px;width:100%;font-weight:650}
+.missionArrow{font-size:21px;line-height:1;text-align:center;min-width:12px}
+.missionMeta{display:block;color:var(--muted);font-size:13px;font-weight:450;letter-spacing:normal;font-variant-numeric:tabular-nums;margin-top:3px;grid-column:2}
+.missionMeta.failed{color:var(--error)}
+.missionMeta.waiting{color:var(--warning-text)}
+.missionTree{margin:4px 0 0 11px;padding:0 0 0 10px;border-left:1px solid var(--line);list-style:none}
+.missionTree li{position:relative}
+.missionTree li::before{content:'';position:absolute;left:-10px;top:17px;width:9px;border-top:1px solid var(--line)}
+.missionTree .missionTree{margin:0 0 0 6px}
+.missionTree .missionTree .missionTree{margin:0;padding:0;border:0}
+.missionTree .missionTree .missionTree li::before{display:none}
+.missionRow,.missionOther{display:flex;align-items:center}
+.missionToggle{flex:none;width:var(--compact);align-self:stretch}
+.missionStep{flex:1}
+.missionStep:only-child{padding-left:calc(6px + var(--compact))}
+.missionTree li:has(> .missionRow > .missionStep:only-child)::before{width:calc(8px + var(--compact))}
+.missionOther{gap:9px;color:var(--accent);margin-top:7px;width:100%}
+.missionInfo{margin:12px 0}
+.missionInfo h3{margin:14px 0 6px;font-size:15px}
+.missionInfo .bubble{max-width:100%;background:var(--wash)}

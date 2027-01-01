@@ -148,10 +148,11 @@ def public_comment(state, source, p, stamp):
         return clean(entry['label'])[0]
 
 
-def messages(fp, size, meta, actor, peer, aliases, files):
+def messages(fp, size, meta, actor, peer, aliases, files, mission=None):
     pending, rows = {}, {}
     state = dict(meta)
     turn, task, comments = '', None, {}
+    mission_turns = set()
     for stamp, source, p in events(fp, size):
         event = p.get('type')
         if not isinstance(event, str):
@@ -159,6 +160,8 @@ def messages(fp, size, meta, actor, peer, aliases, files):
         if source == 'event_msg' and event in ('task_started', 'turn_started'):
             turn = observe.anon(p.get('turn_id')) or stamp
             task = (meta['session'], observe.anon(p.get('root_turn_id')) or turn)
+            if mission and task == mission:
+                mission_turns.update((turn, mission[1]))
             comments = dict(own_turn=turn)
             pending.clear()
             state.pop('calls', None)
@@ -167,12 +170,27 @@ def messages(fp, size, meta, actor, peer, aliases, files):
             if not p.get('turn_id') or observe.anon(p['turn_id']) == turn:
                 task = None
             continue
+        if mission:
+            # A delayed record can name an older turn even inside a newer one.
+            explicit = observe.anon(p.get('turn_id') or p.get('turnId'))
+            root = observe.anon(p.get('root_turn_id'))
+            if any(p.get(k) and not observe.anon(p[k]) for k in ('turn_id','turnId','root_turn_id')):
+                continue
+            if root and root != mission[1]:
+                continue
+            if explicit or root:
+                if (explicit or root) not in mission_turns:
+                    continue
+            elif task != mission:
+                continue
         if task and (text := public_comment(comments, source, p, stamp)):
             rows[('commentary', len(rows))] = dict(sender=actor, stamp=stamp, kind='commentary', text=text, _task=task)
             continue
         item = sessions.obj(p.get('item'))
         call = sessions.call_id(p)
-        key = (turn, call) if call else (turn, stamp, len(rows))
+        scope = mission or task
+        record_turn = mission[1] if mission else turn
+        key = (record_turn, call) if call else (record_turn, stamp, len(rows))
         args = sessions.parse_object(p.get('arguments') or p.get('input'))
         tool = sessions.token(task_details.tool_name(p.get('name')) or item.get('tool'))
         if event in ('function_call', 'custom_tool_call') and tool not in sessions.AGENT_TOOLS:
@@ -194,7 +212,7 @@ def messages(fp, size, meta, actor, peer, aliases, files):
                     p.get('prompt') if event == 'collab_agent_spawn_end' else None)
                 if not body or (body.get('encrypted') and prompt):
                     body = message_body(prompt)
-                rows[key] = dict(sender=actor, stamp=stamp, status='sent', kind='delegate', _task=task, **body)
+                rows[key] = dict(sender=actor, stamp=stamp, status='sent', kind='delegate', _task=scope, **body)
         if not dispatch:
             continue
         targets = dispatch.get('targets', [])
@@ -203,7 +221,7 @@ def messages(fp, size, meta, actor, peer, aliases, files):
             continue
         if not targets and key not in rows:
             continue
-        row = rows.setdefault(key, dict(sender=actor, stamp=stamp, text='', hidden=False, kind='message', _task=task))
+        row = rows.setdefault(key, dict(sender=actor, stamp=stamp, text='', hidden=False, kind='message', _task=scope))
         value = (args.get('message') or args.get('items')) if event in ('function_call','custom_tool_call') else (
             item.get('message') or item.get('prompt') if event in ('item_started','item_completed')
             else p.get('message') or p.get('prompt') if event.startswith('collab_agent_interaction_') else None)
@@ -214,6 +232,9 @@ def messages(fp, size, meta, actor, peer, aliases, files):
             row.update(body)
         if dispatch['status'] != 'pending' or 'status' not in row:
             row['status'] = dispatch['status']
+    if mission:
+        return [dict(row, _call=key[1] if len(key)==2 else '')
+                for key,row in rows.items() if row['_task']==mission and row.get('status')=='sent']
     return rows.values()
 
 
@@ -270,7 +291,7 @@ def read_opencode(parent, child, roots, project, version):
     return dict(rows=rows, partial=False, version=mark)
 
 
-def read(source, roots, project, a, b, version=''):
+def read(source, roots, project, a, b, version='', mission=None):
     root, files, aliases, chats = source
     for key in (a, b):
         if key in chats:
@@ -303,7 +324,8 @@ def read(source, roots, project, a, b, version=''):
                 meta = sessions.header(fp)
                 if (meta.get('actor') or meta.get('session')) != actor or sessions.project_for(meta['cwd'], roots) != project:
                     raise ValueError()
-                result.extend(messages(fp, size, meta, actor, peer, aliases, files))
+                result.extend(messages(fp, size, meta, actor, peer, aliases, files, mission))
         except (OSError, ValueError, TypeError, RecursionError, KeyError, OverflowError):
             partial = True
+    if mission:return dict(rows=result, partial=partial)
     return dict(rows=list(with_context(result)), partial=partial, version='' if partial else mark)

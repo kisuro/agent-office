@@ -400,6 +400,185 @@ class Files(unittest.TestCase):
         with patch.dict(os.environ,OFFICE_PLAN_TITLES='0'):
             self.assertIsNone(scan())
 
+    def mission_scan(self):
+        with patch.dict(os.environ, OPENCODE_DB=str(self.root/'none')):
+            snapshot=self.watch.scan(self.roots,local={'Catalog'})
+        self.assertNotRegex(json.dumps(snapshot),'Mission label|secret|step_id|_missions')
+        return self.watch.missions['Catalog']
+
+    def test_mission_turns_and_late_delivery(self):
+        self.clock=time.time()-5
+        self.write('A','pipeline_developer')
+        self.write('B','pipeline_developer')
+        self.write('other','',1)
+        p=self.write()
+        self.append(p,'user_message',message='Never retain the original request')
+        self.append(p,'plan_update',explanation='Prepare navigation',plan=[
+            dict(id='impl',step='Mission label',status='in_progress',agent_ids=['A','B']),
+            dict(id='test',parent_id='impl',step='Test',status='pending'),
+            dict(step='password=secret',status='pending')])
+        self.append(p,'collab_agent_spawn_end',new_thread_id='A',call_id='spawn',prompt='Check panel')
+        [first]=self.mission_scan()
+        self.assertNotRegex(str(first),'Never retain|secret|Check panel')
+        self.assertEqual(first['title'],'Prepare navigation')
+        self.assertEqual(len(first['steps']),3)
+        impl,test,hidden=first['steps']
+        self.assertEqual(impl['title'],'Mission label')
+        self.assertEqual(impl['id'],test['parent'])
+        self.assertEqual(hidden['title'],'')
+        self.assertEqual([x['role'] for x in impl['members']],[4,4])
+        self.assertEqual(len({x['actor'] for x in impl['members']}),2)
+        self.assertEqual([e['step'] for e in first['events'] if e['kind']=='delegate'],[''])
+        self.append(p,'task_complete',turn_id='step')
+        self.append(p,'task_started',turn_id='next')
+        self.append(p,'turn_plan_updated',plan=[dict(id='impl',step='Mission label',status='completed')])
+        for _ in range(2):
+            self.append(p,'collab_agent_spawn_end',new_thread_id='A',turn_id='step',
+                        step_id='impl',call_id='spawn',prompt='Check panel')
+            self.append(p,'collab_waiting_end',turn_id='step',call_id='received',
+                        statuses={'A':{'status':'completed'}})
+        cards=self.mission_scan()
+        self.assertEqual(len(cards),2)
+        previous=next(c for c in cards if c['id']==first['id'])
+        current=next(c for c in cards if c['id']!=first['id'])
+        self.assertLess(previous['started'],current['started'])
+        self.assertEqual([e['step'] for e in previous['events'] if e['kind']=='delegate'],[impl['id']])
+        self.assertEqual(len([e for e in previous['events'] if e['kind']=='reply']),1)
+        self.assertNotEqual(previous['status'],'done')
+        self.assertEqual(current['status'],'done')
+        self.assertEqual([e['kind'] for e in current['events']],['start'])
+        self.watch=sessions.Scanner(self.home)
+        self.assertEqual(cards,self.mission_scan())
+        self.assertNotIn('Inventory',self.watch.missions)
+        with patch.dict(os.environ,OFFICE_PLAN_TITLES='0'):
+            self.watch.scan(self.roots,local={'Catalog'})
+            self.assertFalse(self.watch.missions)
+        self.watch.scan(self.roots)
+        self.assertFalse(self.watch.missions)
+
+    def test_mission_plan_confirmation_and_revisions(self):
+        self.clock=time.time()-4
+        p=self.write()
+        plan=[dict(step='One',status='completed'),dict(step='Two',status='in_progress')]
+        self.response(p,'function_call',name='update_plan',call_id='one',arguments=json.dumps(dict(plan=plan)))
+        self.assertFalse(self.mission_scan()[0]['steps'])
+        self.response(p,'function_call_output',call_id='one',output='Plan updated')
+        [card]=self.mission_scan()
+        self.assertEqual([s['status'] for s in card['steps']],['done','working'])
+        self.append(p,'plan_update',plan=[None])
+        self.append(p,'plan_update',plan='malformed')
+        self.assertEqual(self.mission_scan(),[card])
+        self.append(p,'plan_update',plan=[dict(id='x',parent_id='y',step='One',status='in_progress'),
+                                        dict(id='y',parent_id='x',step='One',status='pending')])
+        late=self.clock
+        self.clock-=0.5
+        self.append(p,'plan_update',plan=plan)
+        self.clock=late
+        self.append(p,'turn_failed',turn_id='step')
+        [card]=self.mission_scan()
+        self.assertEqual(card['status'],'failed')
+        first,second=card['steps']
+        self.assertNotEqual(first['id'],second['id'])
+        self.assertFalse(first['parent'] or second['parent'])
+        self.assertEqual(first['status'],'unknown')
+        self.assertEqual(second['status'],'planned')
+
+    def test_mission_assignment_messages_are_on_demand(self):
+        import conversations, missions
+        from types import SimpleNamespace
+        self.clock=time.time()-4
+        p=self.write()
+        self.write('A','pipeline_qa')
+        self.append(p,'collab_agent_spawn_end',new_thread_id='A',prompt='Review panel',call_id='c')
+        self.append(p,'task_started',turn_id='next')
+        self.append(p,'collab_agent_spawn_end',new_thread_id='A',prompt='Review header',call_id='c')
+        cards=self.mission_scan()
+        self.assertEqual(len(cards),2)
+        local=SimpleNamespace(chat=conversations.index(self.watch,'Catalog'))
+        for card in cards:
+            [step]=card['steps']
+            self.assertEqual(step['source'],'assignment')
+            self.assertEqual(step['members'][0]['role'],6)
+            self.assertNotIn('Review',str(card))
+            out=missions.messages(local,self.roots,'Catalog',card)
+            expected='Review panel' if card['turn']==sessions.observe.anon('root') else 'Review header'
+            self.assertEqual([e['text'] for e in out['events'] if 'text' in e],[expected])
+            self.assertNotIn('Review',str(card))
+            self.assertNotIn('_task',str(out))
+
+    def test_mission_unavailable_recipient_and_ambiguous_request(self):
+        p=self.write()
+        self.append(p,'collab_agent_spawn_end',new_thread_id='missing',prompt='Check panel')
+        self.append(p,'collab_agent_spawn_end',new_thread_id='failed',status='failed')
+        self.append(p,'task_started')
+        self.append(p,'plan_update',plan=[dict(step='Ignore',status='completed')])
+        [card]=self.mission_scan()
+        [step]=card['steps']
+        self.assertEqual(step['source'],'assignment')
+        self.assertFalse(step['members'])
+        self.assertTrue(card['partial'])
+        self.assertNotRegex(str(card),'Check panel|Ignore')
+        self.assertNotEqual(card['status'],'done')
+
+    def test_mission_late_text_is_bound_to_original_turn(self):
+        import conversations, missions
+        from types import SimpleNamespace
+        p=self.write()
+        self.write('A','pipeline_developer')
+        for turn, label in [('step','First'),('next','Second')]:
+            if turn=='next':
+                self.append(p,'task_complete',turn_id='step')
+                self.append(p,'task_started',turn_id=turn)
+            self.append(p,'plan_update',plan=[dict(id='impl',step=label,status='in_progress')])
+        for turn, text in [('next','Review menu'),('step','Build panel')]:
+            self.append(p,'collab_agent_spawn_end',new_thread_id='A',turn_id=turn,
+                        step_id='impl',call_id='reused',prompt=text)
+        cards=self.mission_scan()
+        local=SimpleNamespace(chat=conversations.index(self.watch,'Catalog'))
+        by_title={card['title']:missions.messages(local,self.roots,'Catalog',card) for card in cards}
+        self.assertEqual(set(by_title),{'First','Second'})
+        for title, expected in [('First','Build panel'),('Second','Review menu')]:
+            self.assertEqual([e['text'] for e in by_title[title]['events'] if 'text' in e],[expected])
+
+    def test_mission_tail_preserves_request(self):
+        p=self.write()
+        self.append(p,'plan_update',plan=[dict(step='Before',status='pending')])
+        [initial]=self.mission_scan()
+        for _ in range(32):
+            self.response(p,'function_call_output',output='private output'*5600)
+        self.append(p,'plan_update',turn_id='step',root_turn_id='root',
+                    plan=[dict(step='After',status='in_progress')])
+        for cold in (False,True):
+            if cold:self.watch=sessions.Scanner(self.home)
+            [card]=self.mission_scan()
+            self.assertEqual(card['id'],initial['id'])
+            self.assertEqual(card['steps'][0]['title'],'After')
+            self.assertTrue(card['partial'])
+            self.assertNotIn('private output',str(card))
+            self.append(p,'plan_update',plan=[dict(step='After',status='completed')])
+            self.assertEqual(self.mission_scan()[0]['steps'][0]['status'],'done')
+
+    def test_mission_opencode(self):
+        import conversations, missions
+        from types import SimpleNamespace
+        path=self.opencode_fixture(self.folders[0])
+        with patch.dict(os.environ,OPENCODE_DB=str(path)),closing(sqlite3.connect(path)) as db:
+            self.oc_pair(db,self.folders[0])
+            self.watch.scan(self.roots,local={'Catalog'})
+            [card]=self.watch.missions['Catalog']
+            self.assertEqual([e['kind'] for e in card['events']],['start','delegate','send','reply'])
+            self.assertNotRegex(str(card),'Task|Done|secret|private')
+            local=SimpleNamespace(chat=conversations.index(self.watch,'Catalog'))
+            out=missions.messages(local,self.roots,'Catalog',card)
+            self.assertEqual(out['events'][1]['text'],'Task 1')
+            self.assertNotIn('secret',str(out))
+            db.execute("UPDATE session_v2 SET time_busy=time_updated WHERE id='parent'")
+            db.commit()
+            self.watch.scan(self.roots,local={'Catalog'})
+            [current]=self.watch.missions['Catalog']
+            self.assertNotEqual(card['id'],current['id'])
+            self.assertEqual([e['kind'] for e in current['events']],['start'])
+
     def test_plan_and_wait_lifecycle(self):
         p=self.write()
         self.write('A','pipeline_qa')
@@ -1341,6 +1520,14 @@ class Files(unittest.TestCase):
                 self.fail('missing live activity '+str(r))
             wait(left,{-1,5,6});wait(right,{2})
             combined=wait(portal,{-1,4})
+            cards=c.get(left+'/missions').raise_for_status().json()['rows']
+            [card]=cards
+            self.assertNotIn('events',card)
+            detail=c.get(left+'/missions/'+card['id']).raise_for_status().json()
+            self.assertEqual([s['source'] for s in detail['steps']],['assignment'])
+            self.assertEqual([e['text'] for e in detail['events'] if 'text' in e],['Проверь меню товара.'])
+            self.assertEqual(c.get(right+'/missions/'+card['id']).status_code,404)
+            self.assertEqual(c.get(left+'/missions',headers={'X-Forwarded-For':'127.0.0.1'}).status_code,403)
             oc=next(x for x in combined if not x['actor'])
             self.assertEqual((oc['sessionTitle'],oc['action']),('OpenCode','edit'))
             self.assertAlmostEqual(oc['workSeconds'],0.9,places=3)

@@ -283,6 +283,7 @@ class LocalProject:
     operations: dict
     profiles: dict
     titles: dict
+    missions: list
 
 
 local_projects={}
@@ -302,11 +303,12 @@ def collect_local(scanner,projects,roots,snaps,origin):
     for pid,operations in histories.items():
         device=hashlib.sha256(projects[pid]['key'].encode()).hexdigest()
         result[pid,roots[pid],device]=LocalProject(
-            chats[pid],scanner.details[pid],operations,scanner.profiles[pid],titles.get(pid,{}))
+            chats[pid],scanner.details[pid],operations,scanner.profiles[pid],titles.get(pid,{}),
+            getattr(scanner,'missions',{}).get(pid,[]) if os.getenv('OFFICE_PLAN_TITLES')!='0' else [])
     return result
 
 
-def run(remote=False,local_origin=None):
+def run(remote=False,local_origin=None,archive=None):
     global local_projects
     prepare()
     nextbeat={};retry={};last={};keys={}
@@ -318,6 +320,7 @@ def run(remote=False,local_origin=None):
             roots={p:v['root'] for p,v in projects.items()
                    if remote or v.get('account') or v['url']==local_origin or v['url'].startswith('http://127.0.0.1:')}
             snaps={}
+            views={}
             if roots and os.getenv('OFFICE_SESSIONS')!='0':
                 home=Path(conf.get('codex_home',str(hooks.parent)))
                 if not scanner or scanner.home!=home:scanner=sessions.Scanner(home)
@@ -326,11 +329,13 @@ def run(remote=False,local_origin=None):
                            and projects[p]['url']==local_origin}
                     snaps=scanner.scan(roots,local=local)
                     if local_origin and local_origin.startswith('http://127.0.0.1:'):
-                        local_projects=collect_local(scanner,projects,roots,snaps,local_origin)
+                        views=collect_local(scanner,projects,roots,snaps,local_origin)
+                        local_projects=views
                     status=hook_status()
                     for value in snaps.values():value['hooks']=status
                 except (ValueError,TypeError,OSError,RuntimeError,sqlite3.Error):
                     print('Не удалось прочитать состояние Codex. Хуки продолжают работать.',file=sys.stderr)
+            if archive:archive(views)
             for pid,v in projects.items():
                 if keys.get(pid)!=v['key']:
                     retry.pop(pid,None)

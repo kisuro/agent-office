@@ -129,7 +129,7 @@ async def guard(r,call_next):
 def root(): return FileResponse(WEB/'index.html')
 @app.get('/assets/{path}')
 def asset(path:str):
-    if path not in ('app.js','chat.js','style.css','room.js','room.webp','people.webp'): fail(404)
+    if path not in ('app.js','chat.js','missions.js','style.css','room.js','room.webp','people.webp'): fail(404)
     return FileResponse(WEB/path,media_type={'.js':'text/javascript','.css':'text/css','.webp':'image/webp'}[Path(path).suffix])
 def update_status():
     if not BUILD:return ''
@@ -403,6 +403,10 @@ def delete(r:Request,pid:str):
     with db(True) as c:
         own(c,user(c,r),pid)
         c.execute('DELETE FROM projects WHERE id=?',(pid,))
+        if not SECURE and os.getenv('OFFICE_CONTAINER')!='1':
+            import bridge, mission_store
+            try:mission_store.forget(bridge.state,bridge.lib.anon(LOCAL)+'-'+pid)
+            except (OSError,ValueError,sqlite3.Error):fail(503,'Local history unavailable')
     return {}
 @app.post('/exchange')
 def exchange(r:Request):
@@ -536,7 +540,7 @@ def translate(r:Request,b:Translation):
     fail(503,'Local translation unavailable')
 
 def local_history(r,pid):
-    """Authorize both history routes before looking up in-memory data."""
+    """Authorize local history before looking up details or the archive."""
     with db() as c:
         u=user(c,r)
         p=own(c,u,pid)
@@ -545,11 +549,12 @@ def local_history(r,pid):
         if not binding or not p['device']:fail(404)
         ref,roots=binding
         import bridge
-        return bridge.local_projects.get((ref,roots[ref],p['device'])),roots,ref
+        key=(ref,roots[ref],p['device'])
+        return bridge.local_projects.get(key),roots,ref,key
 
 @app.get('/api/projects/{pid}/chat/{a}/{b}')
 def chat(r:Request,pid:str,a:str,b:str,version:str=''):
-    data,roots,ref=local_history(r,pid)
+    data,roots,ref,_=local_history(r,pid)
     if not data:fail(404)
     import conversations
     return conversations.read(data.chat,roots,ref,a,b,version)
@@ -558,11 +563,73 @@ def chat(r:Request,pid:str,a:str,b:str,version:str=''):
 def operations(r:Request,pid:str,session:str,member:str):
     # History is fetched on demand. No filenames or command details in
     # /ingest, the project snapshots, remote responses or the office DB.
-    data,_,_=local_history(r,pid)
+    data,_,_,_=local_history(r,pid)
     if not data:return dict(rows=[])
     import sessions
     cutoff=now()-sessions.HISTORY
     return dict(rows=[row for row in data.operations.get((session,member),[]) if row['stamp']>cutoff])
+
+archive_unavailable=False
+mission_scan=0
+
+def live_missions(data):
+    return data.missions if data and 0<=now()-mission_scan<40 else ()
+
+
+def archive_missions(views):
+    """Keep local cards out of ingestion, even when no browser is connected."""
+    import bridge, mission_store
+    global archive_unavailable,mission_scan
+    mission_scan=now() if views else 0
+    def allowed():
+        with db() as c:
+            return {bridge.lib.anon(LOCAL)+'-'+pid:device for pid,device in c.execute(
+                'SELECT p.id,p.device FROM projects p JOIN users u ON p.uid=u.id WHERE u.admin=1 AND p.device IS NOT NULL')}
+    batches={}
+    if os.getenv('OFFICE_PLAN_TITLES')!='0':
+        batches={key:view.missions for key,view in views.items() if view.missions}
+    try:
+        mission_store.save(bridge.state,batches,now(),allowed)
+        archive_unavailable=False
+    except (OSError,ValueError,sqlite3.Error):
+        archive_unavailable=True
+
+
+def mission_response(payload,version):
+    import mission_store
+    tag=mission_store.version(payload)
+    return dict(unchanged=True) if tag==version else dict(payload,version=tag)
+
+
+@app.get('/api/projects/{pid}/missions')
+def mission_list(r:Request,pid:str,offset:int=0,version:str=''):
+    data,_,_,key=local_history(r,pid)
+    if not 0<=offset<=2**31-1 or len(version)>64:fail(422)
+    import bridge, mission_store
+    try:
+        result=mission_store.read(bridge.state,key,now(),offset,live=live_missions(data))
+    except (OSError,ValueError,sqlite3.Error):
+        fail(503,'Local history unavailable')
+    result['partial']=archive_unavailable
+    return mission_response(result,version)
+
+
+@app.get('/api/projects/{pid}/missions/{mid}')
+def mission_detail(r:Request,pid:str,mid:str,version:str=''):
+    data,roots,ref,key=local_history(r,pid)
+    if not re.fullmatch('[a-f0-9]{16,64}',mid) or len(version)>64:fail(422)
+    import bridge, mission_store
+    try:
+        card=mission_store.read(bridge.state,key,now(),mid=mid,live=live_missions(data))
+    except (OSError,ValueError,sqlite3.Error):
+        fail(503,'Local history unavailable')
+    if not card:fail(404)
+    if data and any(e['step'] and e['kind'] in ('delegate','send','reply') for e in card['events']):
+        import missions
+        try:card=missions.messages(data,roots,ref,card)
+        except (ValueError,TypeError,KeyError,OSError,RuntimeError,sqlite3.Error):card['partial']=True
+    return mission_response(card,version)
+
 
 # Continuations belong to one project, day and server process.
 REPLAY_KEY=secrets.token_bytes(32)
@@ -685,6 +752,6 @@ if __name__=='__main__':
             while not server.started:
                 if server.should_exit:return
                 time.sleep(.05)
-            bridge.run(local_origin=ORIGIN)
+            bridge.run(local_origin=ORIGIN,archive=archive_missions if not SECURE else None)
         threading.Thread(target=collect,daemon=True).start()
     server.run()

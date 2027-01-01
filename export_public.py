@@ -8,12 +8,12 @@ ROOT = Path(__file__).resolve().parent
 FILES = """
 .gitattributes start.bat start.command .dockerignore .env.example .gitignore ADAPTERS.md Caddyfile Dockerfile README.md
 bridge.py compose.yaml conversations.py events.schema.json export_public.py
-hookconfig.py identity.py observe.py opencode_adapter.py project_roles.py requirements.txt server.py
+hookconfig.py identity.py mission_store.py missions.py observe.py opencode_adapter.py project_roles.py requirements.txt server.py
 session_policy.py sessions.py
 skill/agent-office/SKILL.md start.py task_details.py updater.py
-tests/test_desktop.py tests/test_dashboard.cjs tests/test_office.py tests/test_oidc.py tests/test_room.cjs
+tests/test_desktop.py tests/test_dashboard.cjs tests/test_mission_store.py tests/test_office.py tests/test_oidc.py tests/test_room.cjs
 tests/test_sessions.py tests/test_ui.cjs tests/test_update.py
-web/app.js web/chat.js web/index.html web/people.webp web/room.js web/room.webp web/style.css
+web/app.js web/chat.js web/index.html web/missions.js web/people.webp web/room.js web/room.webp web/style.css
 """.split()
 
 
