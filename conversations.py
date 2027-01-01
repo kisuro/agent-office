@@ -3,10 +3,10 @@ from bisect import bisect_left
 import hashlib
 import json
 import os
-import re
 import stat
 import time
 
+import local_text
 import observe
 import opencode_adapter
 import sessions
@@ -36,68 +36,8 @@ def index(scanner, project):
     return indexes(scanner, [project])[project]
 
 
-# Chat is local and multiline. Keep the stricter task-card policy elsewhere.
-# In Russian even "включил" contains "ключ". Exempt common verbs only.
-_ORDINARY = re.compile(r'(?i)\b(?:в|вы|под|от|пере|ис|за|при)ключ(?:и\w*|а\w*|ен\w*|ён\w*)\b')
-_CREDENTIAL = re.compile(
-    r'(?i)secret|token|password|passwd|bearer|api[ _-]?key|парол|ключ|cookie|credential|'
-    r'authorization|private key|секрет|токен|\.env\b|\b(?:pwd|pass|auth|pin)\s*[:=]')
-_REFERENCE = re.compile(r"""(?i)\b(?:https?|ssh|ftp)://[^\s<>"'\x60]+|(?<![^\s<>"'\x60])[^\s<>"'\x60]*@[^\s<>"'\x60]+""")
-_PATH = re.compile(r"""(?<![\w.~+-])(?:[A-Za-z]:)?[\w.~+-]*(?:[/\\]+[\w.~+-]*)+(?::\d+){0,2}""")
-_OPAQUE = re.compile(r'(?<!\S)\S*(?:[A-Za-z0-9_-]{24,}|\d{10,})\S*')
-_FENCE = re.compile(r'^\s*(\x60{3,}|~{3,})')
-_MARK = '[…]'
-
-
-def _path_label(match):
-    path = match[0].rstrip('.')
-    name = task_details.files([re.sub(r'(:\d+){1,2}$', '', path)])
-    return (name or _MARK) + match[0][len(path):]
-
-
 def clean(value):
-    value = task_details.message_text(value)
-    lines, hidden, fence, pem, continuation = [], False, '', False, False
-    for raw in value.split('\n'):
-        line = raw.strip()
-        if not line:
-            continue
-        if pem or line.startswith('-----BEGIN '):
-            pem = not line.startswith('-----END ')
-            hidden = True
-            continue
-        if fence:
-            if line.startswith(fence) and not line.strip(fence[0]):
-                fence = ''
-            continue
-        marker = _FENCE.match(line)
-        if marker:
-            fence = marker[1]
-            hidden = True
-            continue
-        if continuation or raw.startswith(('    ', '\t')) or line.startswith('>'):
-            continuation = False
-            hidden = True
-            continue
-        # Mask references before testing prose. Never expose a URL query or home directory.
-        line = _REFERENCE.sub(_MARK, line).replace(chr(96), '')
-        line = line.replace(' -> ', ' → ').replace(' => ', ' ⇒ ')
-        probe = _ORDINARY.sub(' ', line)
-        if _CREDENTIAL.search(probe) or re.search(r'[=$<>\x00-\x1f]', line):
-            continuation = line.lower().endswith((':', '=', chr(92), 'bearer'))
-            hidden = True
-            continue
-        line = _OPAQUE.sub(_MARK, line)
-        line = _PATH.sub(_path_label, line)
-        if task_details.PRIVATE.search(_ORDINARY.sub(' ', line)):
-            hidden = True
-            continue
-        if _MARK in line:
-            hidden = True
-            if not re.search(r'\w', line):
-                continue
-        lines.append(line)
-    return '\n'.join(lines), hidden
+    return local_text.redact(task_details.message_text(value))
 
 
 def message_body(value):
@@ -148,7 +88,7 @@ def public_comment(state, source, p, stamp):
         return
     entry = task_details.record_comment(state, note, stamp, observe.anon(note.get('id')))
     if entry:
-        return clean(entry['label'])[0]
+        return entry['label']
 
 
 def messages(fp, size, meta, actor, peer, aliases, files, mission=None):
@@ -225,14 +165,12 @@ def messages(fp, size, meta, actor, peer, aliases, files, mission=None):
         if not targets and key not in rows:
             continue
         row = rows.setdefault(key, dict(sender=actor, stamp=stamp, text='', hidden=False, kind='message', _task=scope))
-        value = (args.get('message') or args.get('items')) if event in ('function_call','custom_tool_call') else (
-            item.get('message') or item.get('prompt') if event in ('item_started','item_completed')
-            else p.get('message') or p.get('prompt') if event.startswith('collab_agent_interaction_') else None)
-        if value and not row['text'] and not row['hidden']:
-            body = message_body(value)
-            if body['text'] or body['hidden']:
+        if not row['text'] and not row['hidden']:
+            if dispatch.get('text') or dispatch.get('hidden'):
                 row.pop('encrypted', None)
-            row.update(body)
+            for field in ('text', 'hidden', 'encrypted'):
+                if field in dispatch:
+                    row[field] = dispatch[field]
         if dispatch['status'] != 'pending' or 'status' not in row:
             row['status'] = dispatch['status']
     if mission:
@@ -321,7 +259,7 @@ def read(source, roots, project, a, b, version='', mission=None):
                 inputs.append((actor, peer, path, (st.st_dev, st.st_ino), st.st_size, st.st_mtime_ns))
             except (OSError, ValueError, RuntimeError):
                 partial = True
-    mark = hashlib.sha256(repr(('chat-v3', inputs, aliases, partial)).encode()).hexdigest()
+    mark = hashlib.sha256(repr(('chat-v4', inputs, aliases, partial)).encode()).hexdigest()
     if version == mark and not partial:
         return dict(unchanged=True)
     for actor, peer, path, identity, size, _ in inputs:

@@ -127,7 +127,7 @@ OpenCode V2 shows tool categories and available progress comments for the latest
 
 ### Reading Codex entries
 
-- **Agent message** shows up to three sentences and 360 characters of public commentary at the time it entered the log. Repeated entries with the same message ID within a turn appear once.
+- **Agent message** shows the available public comment with recognized passwords, keys and tokens masked. Repeated entries with the same message ID within a turn appear once.
 - The time on the left marks the event or operation start. A tool reply can arrive while the process is still running. An end time requires a separate completion event. The office calculates duration when call IDs match within a turn. If either boundary is missing, you see only the available information.
 - A `sed` entry may show a line range. A single-file edit may show its type and lines added or removed. Exit codes appear when logged. The office marks edits as applied only after Codex confirms them.
 
@@ -220,9 +220,9 @@ To suggest folders, the office reads paths from the Codex state database, config
 | `/v1/events` | Event metadata, participant aliases, measured totals and role labels. Connection names and role labels are visible in project history. Use non-sensitive names. |
 | `/ingest` payload | Status, action categories, events, times and durations, aliases, participant links, role index, `PIPELINE` flag, ticket such as `DEMO-123` and internal IDs. |
 
-Local details may include a filename without its path, PR number, plan step, assignment or short comment. Codex labels have a 120-character limit. An assignment can appear for up to 15 minutes in the subagent’s first turn. Recent comments and operation details can appear for up to two minutes in the current turn. History has separate limits.
+The local owner can see paths, links, email addresses, code and identifiers in messages and status updates. Tool activity labels still use filenames without paths. Map labels use short excerpts. Open history or the agent chat for the available text. An assignment can appear for up to 15 minutes in the subagent’s first turn. Recent comments and operation details can appear for up to two minutes in the current turn. History has separate limits.
 
-The collector keeps operation details in memory and reads conversations on demand. Mission Control saves filtered task maps locally for seven days. Message text, raw commands, tool output and paths stay out of the event queue and office database. Chat excludes user prompts and private reasoning. Filters may hide some or all text, but sensitive information can remain visible. Take care when sharing your screen.
+The collector keeps operation details in memory and reads conversations on demand. Mission Control saves filtered task maps locally for seven days. Message text, raw commands, tool output and paths stay out of the event queue and office database. Chat excludes user prompts and private reasoning. The local office masks recognizable passwords, keys and tokens with `[…]`. A message containing only credentials may have no visible text. Detection can miss secrets, especially unlabeled values. Check the screen before sharing it.
 
 The desktop collector keeps cost history in a separate `costs.db` beside the office database. It retains dated usage for 30 days and filtered task descriptions for up to seven days. The local collector clears descriptions when launched with `OFFICE_PLAN_TITLES=0`. Numeric comparisons remain available. Historical prices and local rate settings stay on the device. Changing the folder or connection key disconnects the old cost history.
 

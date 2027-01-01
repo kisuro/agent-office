@@ -26,12 +26,6 @@ def _id(item):
     return item['actor'] or item['session']
 
 
-def _label(text):
-    if not isinstance(text,str) or len(text)>1200 or '\n' in text:
-        return ''
-    return task_details.public_line(text)
-
-
 def _plan(rows):
     """Filter before caching, even for an unacknowledged tool request."""
     if not isinstance(rows, list) or len(rows) > MAX_STEPS:
@@ -43,7 +37,7 @@ def _plan(rows):
         text, status = row.get('step'), row.get('status')
         if not isinstance(text,str) or not isinstance(status,str):
             return None
-        title = _label(text)
+        title = task_details.public_line(text)
         state = STATUS.get(status.replace('_','').lower(), 'unknown')
         # Flat Codex plans normally have no IDs. Never match those by label.
         sid = anon(row.get('step_id') or row.get('id'))
@@ -117,7 +111,7 @@ def observe(state, payload, stamp, links, call, args, terminal, partial=False):
         plan = _plan(args.get('plan'))
         if plan is not None:
             pending = bucket['pending']
-            pending[call] = (stamp, plan, _label(args.get('explanation')))
+            pending[call] = (stamp, plan, task_details.public_line(args.get('explanation')))
             if len(pending) > 16:
                 pending.pop(next(iter(pending)))
     if event in ('function_call_output','custom_tool_call_output') and call in bucket['pending']:
@@ -129,7 +123,7 @@ def observe(state, payload, stamp, links, call, args, terminal, partial=False):
     elif event in ('plan_update','turn_plan_updated'):
         plan = _plan(payload.get('plan'))
         version = stamp
-        title = _label(payload.get('explanation'))
+        title = task_details.public_line(payload.get('explanation'))
     else:
         plan = None
     if plan is not None and version >= bucket.get('version', 0):
@@ -306,12 +300,6 @@ def messages(local_project, roots, ref, card):
         if step['source']!='assignment' or step['title']:
             continue
         event = assignments.get(step['id'], {})
-        if event.get('encrypted') or event.get('hidden') or not event.get('text'):
-            continue
-        text = event['text']
-        label = task_details.assignment(text)
-        if not label:
-            label = task_details.public_line(text.splitlines()[0])
-        if label and '[…]' not in label:
-            step['title'] = label
+        if event.get('text') and not event.get('encrypted'):
+            step['title'] = task_details.assignment(event['text'])
     return result

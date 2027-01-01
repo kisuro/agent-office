@@ -151,7 +151,7 @@ Folder discovery checks up to 100 recent unarchived sessions. For snapshots, the
 
 The collector checks up to 32 recent `assistant` messages per session and 32 `tool` parts per message. Operation categories reflect the latest turn. `time_idle` ends the turn if it is at least as recent as `time_busy`. Without a recorded end, a signal within 180 seconds yields `recent` and an older signal yields `uncertain`. Snapshots exclude signals older than 24 hours.
 
-With local details enabled, the collector looks for assistant `text` parts with phase `commentary`. Unphased text qualifies only when a tool call follows it in the same message. The collector skips `synthetic` and `ignored` parts, reasoning and explicitly marked final answers. Filtered excerpts appear in operation history. If the filter hides an entire new comment, the old label disappears.
+With local details enabled, the collector looks for assistant `text` parts with phase `commentary`. Unphased text qualifies only when a tool call follows it in the same message. The collector skips `synthetic` and `ignored` parts, reasoning and explicitly marked final answers. Operation history shows the available public text with credentials masked. If the filter hides an entire new comment, the old label disappears.
 
 Work time over the past 24 hours combines overlapping `assistant` intervals in `session_message` from `time_created` to `data.time.completed`. The collector subtracts `question` intervals from `time.ran` to `time.completed` and converts milliseconds to seconds. An unfinished interval contributes an estimate only while the signal is recent. The collector never infers missing historical boundaries from neighboring events. Unmarked pauses may count toward the total.
 
@@ -159,11 +159,13 @@ Conversation rules for format 2.7.0:
 
 - An assignment comes from `state.input.prompt` on a completed `subagent` call with a confirmed `state.metadata.sessionID`. Follow-ups also require a matching `state.input.sessionID`.
 - A reply comes from a delivered `synthetic` message with `metadata.source=subagent`, `state=completed` and an exact `childID`. The collector hides the text if it cannot recognize the reply wrapper.
-- On an owner request, the office rechecks both participants and reads messages from the past 24 hours. It hides text longer than 65,536 characters and applies the conversation filter to the rest. User prompts, tool output, private reasoning and errors cannot supply conversation text.
+- On an owner request, the office rechecks both participants and reads messages from the past 24 hours. It extracts text from records up to 262,144 characters long and applies the local credential filter. User prompts, tool output, private reasoning and errors cannot supply conversation text.
 
 ## Local details
 
 In `GET /api/projects/{pid}`, `detailMode` is `local`, `disabled` or `unavailable`. Only the owner with a valid local connection can access details. `OFFICE_PLAN_TITLES=0` disables them and closes the history and conversation endpoints.
+
+The local owner can read agent messages and progress comments with paths, links, code, email addresses and long identifiers intact. [local_text.py](local_text.py) masks recognized passwords, keys and tokens before shortening labels. Credential detection is heuristic. Delivery status remains independent of the text. An encrypted envelope or a missing log cannot supply plaintext.
 
 The collector holds details in process memory. The server includes them in the response when the connection, participant, `turn` and `stamp` match. For `active` and `recent`, possible fields include `assignment`, `step`, `progress`, `progressAt`, `activity`, `previous` and `dispatch`. A finished session may retain `chatLink`. Never include these fields in `/ingest`.
 
@@ -179,7 +181,7 @@ Indices 0 through 7 map in order to `orchestrator`, `analysis_plan`, `writer`, `
 
 ### Message delivery
 
-`dispatch` contains `sender`, `recipients`, `status` (`pending`, `sent`, `failed`), a filtered `text` excerpt and, when applicable, `hidden` and `unresolved` flags. Match recipients by ID within the project or by an unambiguous name in the session. For `send_message`, `send_input` and `followup_task`, use only the explicit message.
+`dispatch` contains `sender`, `recipients`, `status` (`pending`, `sent`, `failed`), the available masked `text` (up to 360 characters in a live caption) and, when applicable, `hidden` and `unresolved` flags. Match recipients by ID within the project or by an unambiguous name in the session. For `send_message`, `send_input` and `followup_task`, use only the explicit message.
 
 Treat a send request as pending until you verify the matching call ID or completion of the interaction. Show an incoming entry only after confirmation.
 
@@ -189,7 +191,7 @@ The built-in collector saves a separate owner-only map per observed root request
 
 - `GET /api/projects/{pid}/missions?offset=0` returns up to 50 summaries ordered by descending request start time. Advance the offset by the number of `rows` while `more` is true. Each row has an opaque `id`, root `session`, `turn`, filtered `title`, `started`, latest `stamp`, `status`, `partial` and `version`. Times use Unix seconds.
 - `GET /api/projects/{pid}/missions/{id}` adds flat `steps` and `events` arrays. A step has an optional parent link and members. An empty event `step` means the request is known but a specific step is unconfirmed. Linked messages are read on demand under the same access and filtering rules as conversations.
-- Pass the last response’s `version` to the same URL on a subsequent request to allow `unchanged=true`. A detail version accounts for available message text. A list row’s version covers only the saved projection. Treat `partial` as incomplete information.
+- Pass the last response’s `version` to the same URL on a subsequent request to allow `unchanged=true`. A detail version accounts for available message text. A list row’s version includes current labels. A matching live scan can supply local plan labels that the stricter archive filter omits. Treat `partial` as incomplete information.
 - Both routes require local owner access, an active binding and enabled details. A missing map returns 404. If local history is unavailable, the client can use the existing event feed. Remote clients use only that feed. Keep map data out of `/ingest`, the shared database, Replay and the outgoing queue.
 
 The local collector also checks for explicit plan updates and confirmed plan calls while scanning older turn boundaries before the 2 MiB tail. Other early events may still be missing. For an assignment without a plan, the detail endpoint builds a short label from the filtered delegation on demand. The label disappears when the message becomes unavailable.
@@ -215,7 +217,7 @@ Only compare matching actions. Do not combine missing arguments as if they were 
 
 For a single-file edit, `added` and `removed` describe patch size. Use only an explicit operation status to determine whether the patch applied. For a completion without a matching call, use the event’s own data, including `changes`, `parsed_cmd` or `invocation`. Never match events by time proximity. With `reply=true`, `end` marks the tool reply time.
 
-For `kind=commentary`, `label` contains up to three sentences and 360 characters of the agent’s public message. `progressAt` and `stamp` use Unix seconds. For Codex, use completed messages with an explicit `commentary` phase. Deduplicate `item_completed/AgentMessage` and `response_item/message` by message ID within a turn. Remove the previous label if the filter hides the new comment.
+For `kind=commentary`, `label` contains the available public message with credentials masked. `progressAt` and `stamp` use Unix seconds. For Codex, use completed messages with an explicit `commentary` phase. Deduplicate `item_completed/AgentMessage` and `response_item/message` by message ID within a turn. Remove the previous label if the filter hides the new comment.
 
 ### Conversations
 
