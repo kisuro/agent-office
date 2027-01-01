@@ -155,6 +155,53 @@ class Costs(unittest.TestCase):
         self.assertTrue(rows[-1]['limitsOnly'])
         self.assertEqual(rows[-1]['limits'][0]['used'],50)
 
+    def test_lagging_snapshots_keep_limits_without_recounting_typed_usage(self):
+        self.session(auth_mode='api_key')
+        self.event(1,'task_started',turn_id='T')
+
+        def counts(n):
+            return dict(total_tokens=n, input_tokens=n-2, cached_input_tokens=n-4, output_tokens=2)
+
+        def add(*parts):
+            return {k:sum(p[k] for p in parts) for k in parts[0]}
+
+        def typed(at, total, last):
+            self.event(at,'','main','token_usage_record',thread_id='main',turn_id='T',
+                       usage=last,thread_token_usage=total)
+
+        def snapshot(at, total, last):
+            self.event(at,'token_count',info=dict(total_token_usage=total,last_token_usage=last),
+                       rate_limits=dict(plan_type='pro',primary=dict(window_minutes=300,used_percent=at)))
+
+        a,b,c,d = map(counts, (100,200,30,40))
+        typed(2,a,a)
+        snapshot(3,a,a)
+        typed(4,add(a,b),b)
+        # A context update repeats the previous snapshot, then both streams
+        # advance by identical increments from different cumulative baselines.
+        snapshot(5,a,dict(total_tokens=12,input_tokens=0,cached_input_tokens=0,output_tokens=0))
+        snapshot(7,add(a,c),c)
+        before = self.scan()
+        typed(6,add(a,b,c),c)
+        typed(8,add(a,b,c,d),d)
+        snapshot(9,add(a,c,d),d)
+        self.event(10,'task_complete',turn_id='T')
+        rows = self.scan()
+        self.assertTrue({r['id'] for r in before} <= {r['id'] for r in rows})
+        self.assertEqual([r['total'] for r in rows if not r['limitsOnly']], [100,200,30,40])
+        self.assertEqual([r['limits'][0]['used'] for r in rows if r['limits']], [3,5,7,9])
+        self.assertTrue(all(r['done'] and not r['partial'] and r['billing']=='subscription' for r in rows))
+        self.assertEqual(sum(r['read'] or 0 for r in rows), 354)
+        cost_reader._cache.clear()
+        self.assertEqual(self.scan(),rows)
+        # A lower snapshot with a different increment still leaves a gap.
+        typed(11,add(a,b,c,d,c),c)
+        snapshot(12,counts(15),counts(15))
+        self.usage(13,22)
+        reset, after = self.scan()[-2:]
+        self.assertTrue(reset['partial'])
+        self.assertEqual(after['total'],7)
+
     def opencode_db(self):
         with closing(sqlite3.connect(self.db)) as db:
             db.executescript('''
