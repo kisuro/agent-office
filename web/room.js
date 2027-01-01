@@ -920,7 +920,7 @@ function namePlate(c,i,p,total,scale,role,obstacles,style){
 // Project soft silhouettes into a reusable quarter-resolution shadow map.
 // Composite once, below people and labels, so overlapping shadows stay soft.
 let shadowLayer;
-function castShadows(c,t,sky,dark,{west,east,plants,lights},wing,groups,trips){
+function castShadows(c,t,sky,dark,{west,east,plants,lights},wing,groups,trips,cat){
  if(!c.canvas?.ownerDocument)return;
  shadowLayer??=c.canvas.ownerDocument.createElement('canvas');
  const width=(west+east)/4;
@@ -951,8 +951,7 @@ function castShadows(c,t,sky,dark,{west,east,plants,lights},wing,groups,trips){
  shade(768,525,112,85,48);
  for(const group of groups)for(const p of group)shade(p.x,p.y,53,33,44);
  for(const {p} of trips)shade(p.x,p.y,53,33,44);
- const cat=catPose(t);
- shade(cat.x,cat.y,53,23,19,cat.angle);
+ shade(cat.x,cat.y,53-13*cat.curl,23+10*cat.curl,19+cat.lift,cat.angle);
  m.restore();
  c.save();c.globalAlpha=.17+.17*sky.sun+.06*dark;
  c.globalCompositeOperation='multiply';
@@ -1111,57 +1110,78 @@ function night(c,level,weather,{west,east,lights,windows}){
 }
 
 // A rounded circuit in the aisles, with a short stop on each side.
-function catPose(t){
+function catPose(t,sleep=0,returning=false){
  const u=t%9,step=clamp(u/7);
  const progress=Math.floor(t/9)+step-Math.sin(2*Math.PI*step)/(2*Math.PI);
  const a=progress*Math.PI/2,s=Math.sin(a),k=Math.cos(a);
  const stride=Math.sin(step*Math.PI)**2;
- return {x:768+312*k*(1+.38*s*s),y:510+201*s*(1+.38*k*k),
-  angle:Math.atan2(201*k*(1.38-1.14*s*s),-312*s*(1.38-1.14*k*k)),
-  stride,step:progress*22*Math.PI}
+ const x=768+312*k*(1+.38*s*s),y=510+201*s*(1+.38*k*k);
+ const heading=Math.atan2(201*k*(1.38-1.14*s*s),-312*s*(1.38-1.14*k*k));
+ // Turn, spring onto the notebook beside the plant, then tuck in.
+ const dx=800-x,dy=529-y;
+ const turn=ease(clamp(sleep/.16)),jump=ease(clamp((sleep-.16)/.38));
+ const curl=ease(clamp((sleep-.56)/.44));
+ const across=Math.atan2(dy,dx)+(returning?Math.PI:0);
+ const rotate=(a,b,f)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*f;
+ const angle=rotate(rotate(heading,across,turn),0,ease(clamp((sleep-.54)/.27)));
+ return {x:x+dx*jump,y:y+dy*jump,lift:180*jump*(1-jump),angle,curl,
+  stride:stride*(1-turn),step:progress*22*Math.PI}
 }
-function gingerCat(c,t){
- const {x,y,angle,stride,step}=catPose(t);
- const swing=Math.sin(step)*stride,look=(1-stride)*Math.sin(t*2.8);
- c.save();c.translate(x,y);c.rotate(angle);
+function gingerCat(c,t,{x,y,angle,stride,step,lift,curl}){
+ const swing=Math.sin(step)*stride,look=(1-stride)*Math.sin(t*2.8)*(1-curl);
+ const mix=(a,b)=>a+(b-a)*curl;
+ c.save();c.translate(x,y-lift);c.rotate(angle);
  function oval(x,y,w,h,color){
   c.beginPath();c.ellipse(x,y,w,h,0,0,2*Math.PI);c.fillStyle=color;c.fill()
  }
- oval(0,5,40,20,'#26150842');
+ if(!lift)oval(0,5,mix(40,36),mix(20,29),'#26150842');
  const tail=14*Math.sin(t*3.4)+10*look;
- function curl(width,color){
-  c.beginPath();c.moveTo(-19,0);c.bezierCurveTo(-44,0,-51,tail*1.6,-62,tail);
-  c.lineCap='round';c.lineWidth=width;c.strokeStyle=color;c.stroke()
+ function drawTail(){
+  const tipX=mix(-62,20),tipY=mix(tail,24)+16*Math.sin(curl*Math.PI);
+  c.beginPath();c.moveTo(mix(-19,-28),0);
+  c.bezierCurveTo(mix(-44,-36),curl*24,mix(-51,-6),mix(tail*1.6,33),tipX,tipY);
+  c.lineCap='round';c.lineWidth=mix(12,16);c.strokeStyle='#843515';c.stroke();
+  c.lineWidth=mix(9,12);c.strokeStyle='#ec7823';c.stroke();
+  orb(c,tipX,tipY,mix(5,6),'#ffe5b3')
  }
- curl(12,'#843515');curl(9,'#ec7823');orb(c,-62,tail,5,'#ffe5b3');
+ if(curl<.5)drawTail();
  for(const side of [-1,1]){
   for(const end of [-1,1]){
-   const foot=end*(18+side*9*swing);
+   const foot=end*mix(18+side*9*swing+lift*.14,8);
    oval(foot,side*14,9,5,'#ad491a');oval(foot+4,side*14,6,4,'#fff0cb')
   }
  }
  c.rotate(swing*.065);
  const fur=c.createLinearGradient(0,-18,0,18);
  fur.addColorStop(0,'#ae4514');fur.addColorStop(.38,'#ffad46');fur.addColorStop(.72,'#ec741a');fur.addColorStop(1,'#9e3c0e');
- oval(-3,0,31,18,fur);
+ const breath=curl*Math.sin(t*2.1);
+ oval(-3,-6*curl,31,18+curl*4+breath,fur);
  for(const side of [-1,1]){
   for(const x of [-19,-9,1]){
-   c.beginPath();c.moveTo(x-4,side*14);c.lineTo(x+2,side*4);c.lineTo(x+2,side*15);c.fillStyle='#a94115';c.fill()
+   const edge=side*mix(14,18)-6*curl;
+   c.beginPath();c.moveTo(x-4,edge);c.lineTo(x+2,side*4-6*curl);c.lineTo(x+2,edge+side);c.fillStyle='#a94115';c.fill()
   }
  }
- oval(15,0,8,17,'#ffedcc');
- c.translate(25+Math.abs(swing)*2,look*5);c.rotate(look*.68);
+ oval(mix(15,7),curl*5,8,17,'#ffedcc');
+ c.save();c.translate(mix(25+Math.abs(swing)*2,16),look*5+curl*3);c.rotate(look*.68+curl*1.97);
  oval(2,0,18,18,fur);
  for(const side of [-1,1]){
   c.beginPath();c.moveTo(-3,side*7);c.lineTo(-18,side*19);c.lineTo(1,side*17);
   c.closePath();c.strokeStyle='#a44612';c.lineWidth=3;c.stroke();c.fillStyle='#ffb568';c.fill();
   oval(14,side*5,7,6,'#fff2d3');
-  orb(c,10,side*10,2.5,'#382417');
+  if(curl<.7)orb(c,10,side*10,2.5,'#382417');
+  else{
+   c.beginPath();c.moveTo(6,side*5);c.quadraticCurveTo(10,side*9,6,side*13);
+   c.strokeStyle='#48241a';c.lineWidth=2.4;c.stroke()
+  }
   for(const dy of [0,6]){
    c.beginPath();c.moveTo(16,side*6);c.lineTo(21-dy,side*23);c.lineWidth=1.4;c.strokeStyle='#fff4d9';c.stroke()
   }
  }
- orb(c,21,0,2.8,'#653527');c.restore()
+ orb(c,21,0,2.8,'#653527');c.restore();
+ // Sweep the white-tipped tail around the tucked paws.
+ if(curl>=.5)drawTail();
+ c.restore()
 }
 
 const patchNames={codex:'CX',opencode:'OC',claude:'CC',api:'API'};
@@ -1271,7 +1291,9 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
   Object.assign(p,pose(i,which,t,place,origin),{guest:true});
   guests.push({i,p})
  }
- castShadows(c,sceneryTime,sky,overlay.darkness||0,scenery,wing,groups,trips);
+ const sleep=overlay.catSleep??overlay.darkness??0;
+ const cat=catPose(overlay.catClock??sceneryTime,sleep,overlay.catReturning);
+ castShadows(c,sceneryTime,sky,overlay.darkness||0,scenery,wing,groups,trips,cat);
  // Wash the room before the figures so the shafts never obscure a head.
  if(overlay.darkness!==1)daylight(c,sceneryTime,sky,overlay.darkness||0,scenery,overlay.lightTheme);
  const badges=[],placed=[],peers=new Map(),hits=[],routes=[];
@@ -1286,7 +1308,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
   if(note)deskMotion(c,photo,i,time,note.waiting?(overlay.rest?.[i]??1):0,modelFor(note,i),note);
   c.restore()
  }
- gingerCat(c,sceneryTime);
+ gingerCat(c,sceneryTime,cat);
  for(const i of visible){
   const group=groups[i],v=group[0]||poses[i];
   if(!group.length&&v.w>0)upper(c,photo,i,v,time);
