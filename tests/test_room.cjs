@@ -412,3 +412,32 @@ console.log('Weather transitions and cat circuit leave the empty office interact
  assert.equal(env.wingLayout([[notes[0][1]]]).size,1);
  console.log('Generic role desks, source badges and distinct hit targets passed')
 }
+
+// Theme changes repaint the plates, but retain labels, positions and arrow targets.
+// The west wing also needs room for a custom role above every agent's name.
+{
+ const team=Array.from({length:8},()=>[]);
+ team[4]=notes[4].map(n=>({...n,roleName:'Studio',tool:'opencode'}));
+ function draw(scale,lightTheme){
+  const captions=[];
+  const ctx=Object.create(c,{fillText:{value(text){captions.push([text,this.fillStyle])}}});
+  const scene=env.paint(ctx,{}, {},new Set([4]),'alone',1,scale<.44,false,[],
+   {notes:team,arrows:[arrows[0]],lightTheme,scale});
+  return {scene,captions}
+ }
+ for(const scale of [.145,.38,.55]){
+  const ink=draw(scale,false),ivory=draw(scale,true);
+  assert.deepEqual(ink.scene,ivory.scene);
+  assert.equal(ink.scene.routes.length,1);
+  assert.notDeepEqual(ink.captions,ivory.captions);
+  assert.deepEqual(ink.captions.map(v=>v[0]),ivory.captions.map(v=>v[0]));
+  const desks=ink.scene.hits.slice().sort((a,b)=>a.y-b.y);
+  assert.equal(desks.length,4);
+  for(const [j,desk] of desks.entries()){
+   const [,y,,h]=desk.cap;
+   assert.ok(y+h/2<=desk.y-40);
+   assert.ok(y-h/2>=(j?desks[j-1].y+54:0))
+  }
+ }
+ console.log('Both themes preserve interaction targets and stacked captions clear adjacent agents')
+}
