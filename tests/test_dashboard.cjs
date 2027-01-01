@@ -98,8 +98,8 @@ const flush=()=>new Promise(r=>setImmediate(r));
   {session:'S',actor:'R',role:5,seconds:null,tokenCount:500},
   {session:'S',actor:'D',role:4,roleName:'pipeline_developer',seconds:10.5,running:true,tokenCount:600},
   {session:'S',actor:'E',role:4,roleName:'developer',seconds:1,tokenCount:400},
-  {session:'T',actor:'F',role:4,seconds:1.5,running:true},
-  {session:'T',actor:'G',role:4,seconds:null},
+  {session:'D',actor:'F',role:4,seconds:1.5,running:true},
+  {session:'D',actor:'G',role:4,seconds:null},
   {session:'S',actor:'Q',role:6,seconds:15,tokenCount:0},
   {session:'S',actor:'',role:-1,seconds:0}
  ]);
@@ -116,14 +116,14 @@ const flush=()=>new Promise(r=>setImmediate(r));
  ctx.showWorkTimes([
   {session:'S',actor:'',role:-1,seconds:60,tokenCount:600},
   {session:'S',actor:'A',role:-1,seconds:44,tokenCount:300},
-  {session:'T',actor:'B',role:-1,roleName:'',seconds:6,tokenCount:200},
-  {session:'T',actor:'C',role:-1,roleName:'Explore',seconds:3,tokenCount:30},
-  {session:'T',actor:'D',role:-1,roleName:'Explore',seconds:2,tokenCount:20}
+  {session:'A',actor:'B',role:-1,roleName:'',seconds:6,tokenCount:200},
+  {session:'A',actor:'C',role:-1,roleName:'Explore',seconds:3,tokenCount:30},
+  {session:'A',actor:'D',role:-1,roleName:'Explore',seconds:2,tokenCount:20}
  ]);
  assert.deepEqual(timesByRole(),[['Product owner','00:01:00'],['Unknown role','00:00:50'],['Explore','00:00:05']]);
  assert.deepEqual(totalsByRole(nodes.tokenList),[['Product owner','600'],['Unknown role','500'],['Explore','50']]);
  assert.equal(vm.runInContext("times.get('S:A').seconds",ctx),44);
- assert.equal(vm.runInContext("times.get('T:B').tokenCount",ctx),200);
+ assert.equal(vm.runInContext("times.get('A:B').tokenCount",ctx),200);
  const guardian={session:'S',role:-1,roleName:'Guardian',seconds:10,tokenCount:150};
  ctx.showWorkTimes([
   {...guardian,actor:'G1',running:true},
@@ -277,7 +277,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.equal(nodes.summary.textContent,ctx.nickname({session:'PS'})+' (Product owner) → '+alias('C')+' (Developer)');
  assert.equal(card(2).children[0].children[0].children[1],'Developer №4 · '+alias('D'));
  assert.equal(nodes.roster.children[4].children.length,5);
- assert.equal(nodes.workScope.textContent,'По ролям');
+ assert.equal(nodes.workScope.textContent,'Все чаты');
  nodes.session.value='PS';nodes.session.onchange();
  assert.deepEqual(timesByRole(),[['Developer','—'],['Product owner','—']]);
  nodes.session.value='';nodes.session.onchange();
@@ -522,20 +522,29 @@ const flush=()=>new Promise(r=>setImmediate(r));
     {...hook,session:'Alpha',turn:'T'},{...hook,session:'Beta',turn:'T'},
     {...hook,session:'Alpha',turn:'first',stamp:90}
    ],snapshot:{logs:true,items:[
-    {...root,session:'Alpha',sessionTitle:'Поиск товаров'},
-    {...root,session:'Alpha',actor:'A',role:4},
-    {...root,session:'A',actor:'nested',role:6},
-    {...root,session:'Beta',sessionTitle:'Корзина'},
-    {...root,session:'Beta',actor:'B',role:4}
+    {...root,session:'Alpha',sessionTitle:'Поиск товаров',workSeconds:1550,tokenCount:600},
+    {...root,session:'Alpha',actor:'A',role:4,workSeconds:30,tokenCount:100},
+    {...root,session:'A',actor:'nested',role:6,workSeconds:10,tokenCount:50},
+    {...root,session:'Beta',sessionTitle:'Корзина',workSeconds:0,workSince:101,tokenCount:17},
+    {...root,session:'Beta',actor:'B',role:4,workSeconds:0,tokenCount:3}
    ],links:[{sender:'Alpha',receiver:'A',stamp:101,kind:'send'},
             {sender:'Beta',receiver:'B',stamp:101,kind:'send'}]}};
    render()
  }`,ctx);
  assert.deepEqual(labels(),['Все чаты','Alpha · Поиск товаров','Beta · Корзина']);
+ const assertChooseChat=()=>{
+   for(const id of ['workList','tokenList'])assert.equal(nodes[id].children.length,0);
+   for(const id of ['workHint','tokenHint'])assert.match(nodes[id].textContent,/Выберите чат/);
+   assert.equal(vm.runInContext('tickWork',ctx),null)
+ };
+ assertChooseChat();
+ assert.equal(vm.runInContext("times.get('Alpha:Alpha').seconds",ctx),1550);
  await card(3).onclick();
  assert.equal(nodes.session.value,'Alpha');
  assert.equal(nodes.sessions.children.length,4);
  assert.equal(nodes.workList.children.length,3);
+ assert.deepEqual(timesByRole(),[['Product owner','00:25:50'],['Developer','00:00:30'],['QA','00:00:10']]);
+ assert.deepEqual(totalsByRole(nodes.tokenList),[['Product owner','600'],['Developer','100'],['QA','50']]);
  assert.equal(nodes.events.children.length,2);
  assert.equal(nodes.pairs.children.length,1);
  assert.match(read(nodes.overview),/Недавний сигнал · 3/);
@@ -545,17 +554,33 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.equal(labels()[1],'Alpha · Поиск товаров');
  nodes.session.value='Beta';nodes.session.onchange();
  assert.equal(nodes.sessions.children.length,3);
+ assert.equal(nodes.workScope.textContent,'Чат Beta');
+ assert.equal(nodes.tokenScope.textContent,'Чат Beta');
+ assert.deepEqual(timesByRole(),[['Product owner','≈ 00:00:01'],['Developer','00:00:00']]);
+ assert.deepEqual(totalsByRole(nodes.tokenList),[['Product owner','17'],['Developer','3']]);
  assert.equal(nodes.workList.children.length,2);
  assert.equal(nodes.events.children.length,1);
  assert.match(read(nodes.overview),/Недавний сигнал · 2/);
  assert.doesNotMatch(read(nodes.workList)+read(nodes.events),/Alpha|Поиск товаров/);
  nodes.clearFilters.onclick();
+ assertChooseChat();
+ // A chat can appear in the log before it reports its first measurement.
+ vm.runInContext(`{
+   const original=data;
+   data={...data,rows:[{...data.rows[1],event:'SessionStart'}],
+    snapshot:{...data.snapshot,items:[data.snapshot.items[0]],links:[]}};
+   render();
+   data=original
+ }`,ctx);
+ assertChooseChat();
  // Finishing the parent alone must not hide a nested agent waiting for input.
  vm.runInContext(`for(const item of data.snapshot.items)Object.assign(item,{
    status:item.actor==='nested'?'input':'idle',action:item.actor==='nested'?'input':'done',workSeconds:12
  });render()`,ctx);
  assert.equal(nodes.sessions.children.length,4);
  assert.equal(nodes.events.children.length,2);
+ assert.equal(nodes.workScope.textContent,'Чат Alpha');
+ assert.deepEqual(totalsByRole(nodes.tokenList),[['Product owner','600'],['Developer','100'],['QA','50']]);
  assert.match(read(nodes.roster),/Ждёт ответа пользователя/);
  assert.doesNotMatch(read(nodes.events),/Beta/);
  nodes.channel.value='mac';nodes.channel.onchange();
@@ -761,20 +786,35 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.equal(nodes.sessions.hidden,true);
  assert.equal(nodes.pairs.hidden,true);
  assert.ok(nodes.roster.children.every(desk=>desk.children.length===1));
- const root={...fresh,source:'runtime',status:'active',action:'agents',workSeconds:2};
- const worker={...root,actor:'freshAgent',role:5,action:'test',workSeconds:1};
+ const root={...fresh,source:'runtime',status:'active',action:'agents',workSeconds:2,tokenCount:82};
+ const worker={...root,actor:'freshAgent',role:5,action:'test',workSeconds:1,tokenCount:11};
  feed.snapshot.items.push(root,worker);
  feed.now=128;
  await ctx.poll();
  assert.deepEqual(timesByRole(),[['Product owner','00:00:02'],['Reviewer','00:00:01']]);
+ assert.deepEqual(totalsByRole(nodes.tokenList),[['Product owner','82'],['Reviewer','11']]);
  assert.equal(nodes.sessions.children.length,3);
  nodes.session.value='S';nodes.session.onchange();
- root.turn='next';root.stamp=129;feed.now=129;
+ root.stamp=129;feed.now=129;
  feed.snapshot.items.push({...worker,session:'freshAgent',actor:'nestedAgent',role:4,stamp:129});
  await ctx.poll();
  assert.equal(nodes.session.value,'S');
  assert.match(read(nodes.workList),/00:00:32/);
  assert.doesNotMatch(read(nodes.events),/Fresh/);
+ // A new root turn in an existing chat switches both panels on the first poll.
+ nodes.channel.value='report';nodes.channel.onchange();
+ Object.assign(root,{turn:'next',stamp:129.5,workSeconds:3,tokenCount:91});
+ feed.now=129.5;
+ await ctx.poll();
+ assert.equal(nodes.session.value,'Fresh');
+ assert.equal(nodes.channel.value,'');
+ assert.deepEqual(timesByRole()[0],['Product owner','00:00:03']);
+ assert.deepEqual(totalsByRole(nodes.tokenList)[0],['Product owner','91']);
+ // The matching hook can arrive later. Do not select the same turn twice.
+ nodes.session.value='S';nodes.session.onchange();
+ feed.rows.unshift({...fresh,turn:'next',stamp:129.5});
+ await ctx.poll();
+ assert.equal(nodes.session.value,'S');
  const second={...root,session:'Second',stamp:130,workSeconds:0};
  feed.now=130;feed.snapshot.items.push(second);
  await ctx.poll();
@@ -792,6 +832,38 @@ const flush=()=>new Promise(r=>setImmediate(r));
  nodes.replayExit.onclick();await flush();
  assert.equal(nodes.session.value,'Second');
  assert.deepEqual(timesByRole(),[['Product owner','00:00:09']]);
+ // An existing chat can restart while another tool is still working.
+ const folded=['work','token'].map(fold=>{
+   const section={dataset:{fold},open:false};
+   ctx.rememberFold(section);
+   return section
+ });
+ Object.assign(second,{tool:'opencode',source:'log',role:4,turn:'another',status:'recent',action:'command',
+   stamp:132,workSeconds:9,workSince:132,tokenCount:107});
+ feed.now=133;
+ nodes.clearFilters.onclick();
+ await ctx.poll();
+ assert.equal(nodes.session.value,'Second');
+ assert.deepEqual(timesByRole(),[['Developer','≈ 00:00:10']]);
+ assert.deepEqual(totalsByRole(nodes.tokenList),[['Developer','107']]);
+ assert.ok(folded.every(section=>section.open));
+ await ctx.poll();
+ assert.equal(nodes.session.value,'Second');
+ folded[0].open=false;folded[0].ontoggle();
+ nodes.clearFilters.onclick();
+ await ctx.poll();
+ assert.equal(nodes.session.value,'');
+ assert.equal(folded[0].open,false);
+ // A prompt without a turn ID still gets a stable identity from the feed.
+ feed.rows.unshift({...fresh,turn:'',seq:50,stamp:134});
+ feed.now=134;
+ await ctx.poll();
+ assert.equal(nodes.session.value,'Fresh');
+ assert.ok(folded[0].open);
+ nodes.session.value='Second';nodes.session.onchange();
+ feed.rows.unshift({...fresh,turn:'past',seq:51,stamp:131});
+ await ctx.poll();
+ assert.equal(nodes.session.value,'Second');
  nodes.clearFilters.onclick();ctx.fetch=savedFetch;
  console.log('Fresh chat clocks, roster, event scope and manual history passed');
  let lateFeed,lateDay,signal;

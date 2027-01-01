@@ -816,6 +816,7 @@ $('theme').onclick=()=>{
  redrawZoom?.();
  try{localStorage.setItem('ao:theme',lightTheme?'light':'dark')}catch{}
 };
+const showMetricPanels=[];
 function rememberFold(section){
  const key='ao:fold:'+section.dataset.fold;
  try{
@@ -824,6 +825,8 @@ function rememberFold(section){
  }catch{}
  // Opening a section from markup or restoring it can also queue a toggle.
  let previous=section.open;
+ // Reveal the new task without overwriting the user's saved fold preference.
+ if(['work','token'].includes(section.dataset.fold))showMetricPanels.push(()=>{previous=section.open=true});
  function save(){
   if(section.open===previous)return;
   previous=section.open;
@@ -862,8 +865,8 @@ function syncLanguage(){
 }
 let account,projectId='',data=null,rev=0,roleFilter=-1,demo=false,step=0,playing=false,deadline=0,pending=null;
 const roster=new Map(),finishedStarts=new Map();
-const knownChats=new Set();
-let followedChat='',lastFeed=null;
+const knownTasks=new Set();
+let followedChat='',lastFeed=null,lastTaskStamp=0;
 const project=()=>account.projects.find(p=>p.id===projectId);
 function connectGPT(){return api('/api/oidc',{}).then(d=>location.assign(d.url))}
 $('openai').onclick=act(connectGPT);
@@ -913,7 +916,7 @@ function choose(id,restore){
  clearDetails();failedPoll=false;
  loopCutoff=0;
  rev++;projectId=id;data=null;demo=playing=false;roleFilter=-1;roster.clear();finishedStarts.clear();
- knownChats.clear();lastFeed=null;followedChat=restore?.followedChat||'';
+ knownTasks.clear();lastFeed=null;lastTaskStamp=0;followedChat=restore?.followedChat||'';
  $('session').value='';$('session').replaceChildren(new Option(tr('Все чаты','All chats'),''));$('channel').value='';
  try{localStorage.setItem('ao-'+account.name,id)}catch{}
  $('tabs').replaceChildren(...account.projects.map(p=>button(p.name,()=>choose(p.id),p.id===id?'on':'')));
@@ -1606,30 +1609,45 @@ function sessionOptions(items,rows,chatId=chatRoots(items,rows)){
  }
  return labels
 }
-function followNewChat(state,rows,chatId,ended,labels){
+function followNewTask(state,rows,chatId,ended,labels){
  const select=$('session');
- // Only a new root can change the selection. A new turn, an agent joining
- // or a known chat returning after a snapshot gap must not steal focus.
- const starts=rows.filter(e=>e.source==='mac'&&['SessionStart','UserPromptSubmit'].includes(e.event));
  let newest;
- for(const e of [...state.current,...starts]){
-  if(e.actor||chatId(e)!==e.session||knownChats.has(e.session)||ended.has(e.session))continue;
-  if(e.stamp>data.now+2||e.stamp<data.now-180||lastFeed!==null&&e.stamp<lastFeed-5)continue;
+ // A prompt and a snapshot can announce the same task on separate polls.
+ // Remember completed turns too, so late records cannot steal manual focus.
+ function observe(e,key,live){
+  if(knownTasks.has(key)||e.stamp>data.now+2)return;
+  knownTasks.add(key);
+  if(!live||ended.has(e.session)||e.stamp<lastTaskStamp||e.stamp<data.now-180||
+     lastFeed!==null&&e.stamp<lastFeed-15)return;
   if(!newest||e.stamp>newest.stamp)newest=e
  }
- // An empty thread can appear in the runtime before its first request.
- for(const e of state.sessionRows)if(e.turn||e.status!=='idle'||e.action==='done'||e.action==='stopped')knownChats.add(chatId(e));
- for(const e of rows)if(e.source==='mac'&&(e.event!=='SessionStart'||!ended.has(chatId(e))))knownChats.add(chatId(e));
+ const root=e=>!e.actor&&chatId(e)===e.session;
+ const turnKey=e=>e.session+':'+e.turn;
+ for(const e of rows){
+  if(!root(e))continue;
+  const start=e.source==='mac'&&e.event==='UserPromptSubmit'||e.source==='stream'&&e.event==='turn.started'||
+   e.source==='api'&&e.event==='start'&&state.current.some(item=>!item.actor&&item.session===e.session);
+  if(!start)continue;
+  observe(e,e.turn?turnKey(e):e.session+':start:'+(e.seq??e.stamp),true)
+ }
+ for(const e of state.sessionRows){
+  if(!root(e))continue;
+  const live=state.current.includes(e);
+  if(e.turn)observe(e,turnKey(e),live);
+  else if(live)observe(e,e.session,true);
+  // Runtime may briefly omit a turn ID. A gap alone is not a new task.
+  if(live)knownTasks.add(e.session);
+  else if(e.status==='idle')knownTasks.delete(e.session)
+ }
  const restored=lastFeed===null&&(select.value||$('channel').value||roleFilter>=0);
  lastFeed=data.now;
  const finished=followedChat&&followedChat===select.value&&ended.has(followedChat);
- // The mixed overview must stay visible when several tools report at once.
- const origins=new Set(state.current.map(e=>e.connectionId||e.tool||'codex'));
- if(origins.size>1){
-  if(!followedChat||select.value!==followedChat)return false;
-  newest=null
- }else if(!finished&&(!newest||restored))return false;
+ if(!finished&&(!newest||restored))return false;
  followedChat=restored?'':newest?.session||'';
+ if(followedChat){
+  lastTaskStamp=newest.stamp;
+  for(const reveal of showMetricPanels)reveal()
+ }
  select.value=followedChat;
  select.title=labels.get(followedChat)||'';
  resetChatFilters();
@@ -1665,9 +1683,25 @@ function updateSessions(state,rows,chatId,ended){
  select.title=labels.get(selected)||'';
  return labels
 }
-function showWorkTimes(people,cleared=false){
+// Count visible chats before measuring. A start event can precede the
+// first counters, and nested agents can have their own session IDs.
+function metricChats(items,rows=[],chatId=chatRoots(items,rows)){
+ return new Set([...items,...rows].map(chatId))
+}
+function showWorkTimes(people,cleared=false,chats=metricChats(people)){
  // Keep individual times for the session cards and operation history.
  times=new Map(people.map(e=>[demo?e.actor:memberKey(e),e]));
+ const chat=$('session').value||(chats.size===1&&chats.values().next().value);
+ $('tokenScope').textContent=$('workScope').textContent=demo?tr('Симуляция','Simulation'):
+  chat?tr('Чат ','Chat ')+chat.slice(0,6):tr('Все чаты','All chats');
+ if(chats.size>1){
+  tickWork=null;
+  $('workList').replaceChildren();
+  $('tokenList').replaceChildren();
+  $('workHint').hidden=$('tokenHint').hidden=false;
+  $('workHint').textContent=$('tokenHint').textContent=tr('Выберите чат рядом с названием проекта.','Choose a chat next to the project name.');
+  return
+ }
  const groups=new Map();
  for(const e of people){
   const owner=ownerRole(e);
@@ -1685,7 +1719,6 @@ function showWorkTimes(people,cleared=false){
   group.seconds=(group.seconds??0)+e.seconds;
   if(e.running)group.running++
  }
- $('tokenScope').textContent=$('workScope').textContent=demo?tr('Симуляция','Simulation'):tr('По ролям','By role');
  const totals=[...groups.values()];
  function ranking(list,values,format){
   values.sort((a,b)=>(b.total??-1)-(a.total??-1)||a.name.localeCompare(b.name));
@@ -2105,7 +2138,7 @@ function renderBoard(fromPoll){
  // Keep the full picker and history. Only the overview drops finished chats.
  const ended=finishedChats(projectState,data?.rows||[],chatId);
  const labels=updateSessions(projectState,data?.rows||[],chatId,ended);
- const returnToOverview=fromPoll&&online&&followNewChat(projectState,data.rows,chatId,ended,labels);
+ const returnToOverview=fromPoll&&online&&followNewTask(projectState,liveRows(data.rows),chatId,ended,labels);
  const selected=$('session').value,channel=$('channel').value;
  const matchesSession=e=>selected?chatId(e)===selected:!ended.has(chatId(e));
  const items=projectState.sessionRows.filter(matchesSession);
@@ -2130,7 +2163,8 @@ function renderBoard(fromPoll){
  showFilters();
  sessionState=new Map(state.sessionRows.map(e=>[memberKey(e),e]));
  updateLoops(projectState,state);
- showWorkTimes(workTimes(state,rows,data?.now,live&&localOnline,hookEvidence),cleared);
+ const chats=metricChats(state.sessionRows,rows,chatId);
+ showWorkTimes(workTimes(state,rows,data?.now,live&&localOnline,hookEvidence),cleared,chats);
  showOverview(state,online);
  const participantsInView=new Set(state.sessionRows.map(identity));
  const chatLinks=state.sessionRows.map(e=>e.chatLink).filter(edge=>edge&&

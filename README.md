@@ -46,7 +46,7 @@ Only the owner connected directly to the local desktop office can read agent con
 
 ## Reading the map
 
-The office follows a new chat and clears the filters. Later turns and delegated tasks stay in that chat. Choose **All chats** next to the project name to watch concurrent work. When an automatically selected chat finishes, the overview returns. CLI runs and manual reports appear in a separate group.
+When a new task starts, the office selects its chat, clears the filters and opens **Work time** and **Token usage**. This also works for a new request in an existing chat. Progress updates and delegated tasks leave your selection in place. Choose **All chats** next to the project name to watch concurrent work. When an automatically selected chat finishes, the overview returns. CLI runs and manual reports appear in a separate group.
 
 The summary below the map follows the chat and source filters. Clicking a role in **Team** filters only the log. **Clear filters** returns to the project overview.
 
