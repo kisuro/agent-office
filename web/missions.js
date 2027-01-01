@@ -389,7 +389,7 @@ const missions=(()=>{
     button(tr('Повторить','Try again'),()=>failedPoll?poll():load(s)))
   }else if(s.partial)nodes.push(hint(tr('Часть ранних событий может отсутствовать.','Some earlier events may be missing.')));
   if(!cards.length&&!s.error&&!failedPoll)nodes.push(hint(s.busy||!demo&&projectId&&!data?
-   tr('Загружаем задачи…','Loading tasks…'):tr('Пока нет задач для отображения.','No tasks to show yet.')));
+   tr('Загружаем задачи…','Loading tasks…'):tr('Пока нет доступных задач.','No tasks to show yet.')));
   const history=tr('Предыдущие задачи','Previous tasks');
   const current=new Set(),keep=new Set();
   if(selected&&s.first&&cards[0]?.id!==s.first&&cards.some(c=>c.id===s.first)&&s.open.get(s.first))s.open.set('history',true);
