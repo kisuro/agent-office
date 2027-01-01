@@ -155,14 +155,62 @@ class Costs(unittest.TestCase):
         self.assertTrue(rows[-1]['limitsOnly'])
         self.assertEqual(rows[-1]['limits'][0]['used'],50)
 
-    def test_opencode_updates(self):
-        t = int(self.start*1000)
+    def opencode_db(self):
         with closing(sqlite3.connect(self.db)) as db:
             db.executescript('''
                 CREATE TABLE session_v2(id,parent_id,directory,agent,time_updated,time_archived);
                 CREATE TABLE session_message(id,session_id,type,seq,time_updated,time_created,data);
                 CREATE TABLE session_part(session_id,message_id,type,ordinal,time_updated,data);
             ''')
+
+    def test_opencode_reused_child(self):
+        self.opencode_db()
+        t = int(self.start*1000)
+        with closing(sqlite3.connect(self.db)) as db:
+            for sid, parent in [('root',None),('child','root')]:
+                db.execute("INSERT INTO session_v2 VALUES (?,?,?,'qa',?,NULL)",
+                           (sid,parent,self.roots['A'],t))
+                for i in (1,2):
+                    data = dict(parentID='req'+str(i), tokens=dict(total=10*i))
+                    db.execute("INSERT INTO session_message VALUES (?,?,'assistant',?,?,?,?)",
+                               (sid+str(i),sid,i,t+i,t+i,json.dumps(data)))
+
+            def link(mid, metadata, target, at=t):
+                state = dict(status='completed',metadata=metadata,input=target)
+                db.execute("INSERT INTO session_part VALUES ('root',?,'tool',1,?,?)",
+                           (mid,at,json.dumps(dict(name='subagent',state=state))))
+                db.commit()
+
+            child = dict(sessionID='child')
+            link('root1',child,{})
+            original = self.scan()
+            root = cost_reader.anon('opencode:root')
+            first = next(r['task'] for r in original if r['agent']==root and r['total']==10)
+            self.assertTrue(first)
+            self.assertEqual(sum(r['total'] for r in original if r['task']==first),40)
+            for mid, metadata, target in [('root2',child,child),('root2',{},child),
+                                          ('root2',dict(sessionID='other'),child),
+                                          ('root2',child,dict(sessionID='other')),('missing',child,{})]:
+                with self.subTest(mid=mid,metadata=metadata,target=target):
+                    db.execute("DELETE FROM session_part WHERE message_id!='root1'")
+                    link(mid,metadata,target)
+                    rows = self.scan()
+                    self.assertEqual({r['chat'] for r in rows},{root})
+                    self.assertEqual({r['id'] for r in original},{r['id'] for r in rows})
+                    self.assertEqual(sum(r['total'] for r in rows),60)
+                    self.assertEqual(sum(r['total'] for r in rows if r['task']==first),10)
+                    self.assertEqual(sum(r['total'] for r in rows if not r['task']),30)
+                    self.assertTrue(all(not r['task'] for r in rows if r['agent']!=root))
+            # A send cannot establish a delegation when the original has aged out.
+            db.execute('DELETE FROM session_part')
+            link('root1',child,{},t-7*86400*1000)
+            link('root2',child,child)
+            self.assertTrue(all(not r['task'] for r in self.scan() if r['agent']!=root))
+
+    def test_opencode_updates(self):
+        self.opencode_db()
+        t = int(self.start*1000)
+        with closing(sqlite3.connect(self.db)) as db:
             db.execute("INSERT INTO session_v2 VALUES ('s',NULL,?,'qa',?,NULL)", (self.roots['A'],t))
             data = dict(model=dict(id='test/model',providerID='openrouter'),time=dict(completed=t),
                         tokens=dict(input=100,output=20,reasoning=10,cache=dict(read=20,write=2)))

@@ -310,17 +310,26 @@ def _open_rows(db, roots, local, now):
     delegations = {}
     for sid, (pid, parent, role) in members.items():
         if not parent:
-            for child, request in db.execute("""SELECT json_extract(p.data,'$.state.metadata.sessionID'),
-                      json_extract(m.data,'$.parentID')
-                    FROM session_part p JOIN session_message m
-                      ON m.id=p.message_id AND m.session_id=p.session_id
-                    WHERE p.session_id=? AND p.type='tool' AND m.type='assistant'
-                      AND p.time_updated>=? AND json_valid(p.data) AND json_valid(m.data)
+            for child, target, request in db.execute("""SELECT json_extract(p.data,'$.state.metadata.sessionID'),
+                      json_extract(p.data,'$.state.input.sessionID'),
+                      CASE WHEN json_valid(m.data) THEN json_extract(m.data,'$.parentID') END
+                    FROM session_part p LEFT JOIN session_message m
+                      ON m.id=p.message_id AND m.session_id=p.session_id AND m.type='assistant'
+                    WHERE p.session_id=? AND p.type='tool'
+                      AND p.time_updated BETWEEN ? AND ? AND json_valid(p.data)
                       AND json_extract(p.data,'$.name')='subagent'
-                      AND json_extract(p.data,'$.state.status')='completed'
-                      AND json_extract(p.data,'$.state.input.sessionID') IS NULL""", (sid,(now-WEEK)*1000)):
-                if child in members and members[child][:2] == (pid, sid):
-                    delegations.setdefault(child, set()).add(anon(request))
+                      AND json_extract(p.data,'$.state.status')='completed'""",
+                    (sid,(now-WEEK)*1000,(now+30)*1000)):
+                # Only one confirmed creation can link an entire child session.
+                # A follow-up cannot establish that link, even when the original
+                # creation has left the scan window. Conflicts affect both IDs.
+                for candidate in {child, target}:
+                    if candidate not in members or members[candidate][:2] != (pid, sid):
+                        continue
+                    if candidate in delegations or target is not None:
+                        delegations[candidate] = ''
+                    else:
+                        delegations[candidate] = anon(request)
     for sid, (pid, parent, role) in members.items():
         # V2 assistant steps may have no request ID. Never use time_busy as a substitute.
         chat = sid
@@ -361,9 +370,7 @@ def _open_rows(db, roots, local, now):
             counts = (total, _count(usage.get('input')), _count(cache.get('read')),
                       _count(cache.get('write')), output+reasoning if None not in (output, reasoning) else None)
             agent = anon('opencode:'+sid)
-            task = anon(request) if sid == chat and not members[sid][1] else ''
-            if len(delegations.get(sid, ())) == 1:
-                task = next(iter(delegations[sid]))
+            task = anon(request) if not members[sid][1] else delegations.get(sid, '')
             root = anon('opencode:'+chat)
             yield pid, dict(id=anon(f'opencode:{agent}:{mid}'), stamp=stamp/1000, source='opencode',
                             chat=root, task=anon(root+task) if task else '',
