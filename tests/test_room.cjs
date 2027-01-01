@@ -117,6 +117,11 @@ console.log('Office canvas, two-way motion, group positions and additional kitch
  calls.length=gradients.length=0;
  env.paint(context,{}, {},new Set(),'alone',1,false,false,[],{darkness:1},0);
  assert.equal(layer.width,1536/4);
+ // The cat and the table share the night pass. Only labels stay bright.
+ const cat=calls.findIndex(([op,x,y])=>op==='translate'&&x===800&&y===529);
+ const dim=calls.findIndex(([op,x,y,w,h])=>op==='fillRect'&&x===0&&y===0&&w===1536&&h===1024);
+ assert.ok(cat>=0&&cat<dim);
+ assert.ok(!calls.slice(dim).some(([op])=>op==='drawImage'));
  assert.ok(gradients.every(([x])=>x>=0&&x<1536))
 }
 console.log('Shared daylight, night, moving shadows and labels across temporary rooms passed');
@@ -386,6 +391,30 @@ for(let i=0;i<=360;i++){
  assert.ok(x>440&&x<1100&&y>300&&y<730);
  assert.ok(Math.hypot(x-768,y-510)>190)
 }
+for(const t of [0,4,9,13,18,22,27,31]){
+ const jump=env.catPose(t,.35),landing=env.catPose(t,.55),asleep=env.catPose(t,1);
+ assert.ok(jump.lift>40);
+ assert.equal(landing.curl,0);
+ for(const p of [landing,asleep]){
+  assert.equal(p.x,800);assert.equal(p.y,529);
+  assert.equal(p.lift,0);assert.equal(p.stride,0)
+ }
+ assert.equal(asleep.curl,1);
+ const back=env.catPose(t,.35,true);
+ assert.ok(Math.cos(jump.angle-back.angle)<-.99);
+ assert.deepEqual(env.catPose(t,0,true),env.catPose(t))
+}
+function sleepingFrame(t){
+ calls.length=0;
+ const {hits,routes}=env.paint(c,{}, {},new Set(),'alone',1,false,false,[],{darkness:1,sceneryTime:t});
+ assert.equal(hits.length+routes.length,0);
+ const start=calls.findIndex(([op,x,y])=>op==='translate'&&x===800&&y===529);
+ assert.ok(start>=0);
+ return calls.slice(start).filter(([op])=>op==='ellipse'||op==='quadraticCurveTo'||op==='bezierCurveTo')
+}
+const asleep=sleepingFrame(0);
+assert.deepEqual(asleep,sleepingFrame(0));
+assert.notDeepEqual(asleep,sleepingFrame(.75));
 console.log('Weather transitions and cat circuit leave the empty office interactive state unchanged');
 
 {

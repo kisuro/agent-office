@@ -1055,6 +1055,7 @@ $('manage').onclick=act(manage);
 const bg=new Image(),photo=new Image(),canvas=$('room'),ctx=canvas.getContext('2d');
 let frame,redrawZoom,marks=[],lastScene='',mainOnMap=false,darkness=0;
 let sceneryPausedAt=null,sceneryDelay=0;
+let catSleep=0,catClock=0,catReturning=false;
 let motionKey='',journeys=new Map(),resting=new Map(),meetingKey='',meetingStart=0,guests=null;
 const departures=new Map();
 let wing=new Map(),deskWalks=new Map();
@@ -1178,6 +1179,9 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
  const from=darkness,to=overlay.lightsOff?1:0;
  const fade=from===to||still&&!exiting.length?0:to?950:400;
  const fadeStart=to?Math.max(start,close):start;
+ const sleepFrom=catSleep;
+ if(!sleepFrom)catReturning=false;
+ if(sleepFrom===1)catReturning=true;
  const away=overlay.away||[];
  planDesks(overlay.notes,start,still);
  planJourneys(away,overlay.notes,start,still);
@@ -1189,8 +1193,12 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
   const progress=fade?clamp((t-fadeStart)/fade):1;
   const leaving=t<close;
   // Keep the cat and weather moving at a lower frame rate in an empty office.
-  if(x<1||t-previous>(busy||leaving||progress<1?40:90)||still){
+  if(x<1||t-previous>(busy||leaving||progress<1||catSleep!==to?40:90)||still){
    darkness=from+(to-from)*ease(progress);
+   // Pause the aisle circuit from takeoff to landing, even across scene refreshes.
+   const elapsed=Math.max(0,t-fadeStart);
+   catSleep=still&&!leaving?to:clamp(sleepFrom+elapsed/(to?2100:-1250));
+   if(!catSleep&&!still)catClock+=(t-Math.max(start,previous))/1000;
    previous=t;
    const rest=Object.fromEntries([...resting].map(([i,since])=>[i,still?1:ease(clamp((t-since)/740))]));
    const trips=[],returning=new Set(),arrived={};
@@ -1233,7 +1241,7 @@ function scene(visible,which,stamp,main=false,counts=[],overlay={notes:[],arrows
    displayWidth ||= expanded?Math.min(canvas.clientWidth,canvas.clientHeight*width/canvas.height):canvas.clientWidth;
    const scale=displayWidth/width;
    const sceneryTime=Math.max(0,(sceneryPausedAt??t)-sceneryDelay)/1000;
-   marks=paint(ctx,bg,photo,desks,which,x,scale<.44,main,counts,{...overlay,lightTheme,west,wing,walkers,scale,guests,notes,away:trips,rest,darkness,arrived,departures:outgoing,door,sceneryTime},still?0:t/1000);
+   marks=paint(ctx,bg,photo,desks,which,x,scale<.44,main,counts,{...overlay,lightTheme,west,wing,walkers,scale,guests,notes,away:trips,rest,darkness,arrived,departures:outgoing,door,sceneryTime,catSleep,catClock,catReturning},still?0:t/1000);
    if(!leaving)departures.clear()
   }
   if(!still||x<1||progress<1||leaving)frame=requestAnimationFrame(draw)
