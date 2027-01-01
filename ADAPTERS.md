@@ -108,6 +108,18 @@ Set `items[].tokenCount` to the participant’s total token usage as an integer 
 
 For Codex, the collector uses the last valid `info.total_token_usage.total_tokens` from the session’s `token_count` events. For OpenCode V2, it sums `tokens` from `assistant` and `compaction` messages updated in the past 24 hours. When `total` is missing, it adds `input`, `output`, `reasoning`, `cache.read` and `cache.write`.
 
+### Local cost history
+
+The desktop bridge samples the local sources separately about every 15 seconds. The collector reads dated Codex counter changes and OpenCode V2 assistant and compaction messages. Recovery is limited to recently discoverable sessions and up to seven days of source data. The live `tokenCount` snapshot is unchanged. Hooks, CLI reports and cloud-only sessions cannot provide this breakdown. Keep cost rows, task descriptions and billing data out of `/ingest` and the event queue.
+
+Only the signed-in desktop owner on a direct loopback connection can use these routes. HTTPS mode and standalone collectors do not expose them. Writes require the usual origin and `X-Office` headers.
+
+- `GET /api/costs` returns the owner namespace, `now`, `details`, linked `projects`, `records`, current `rates`, last successful catalog update `updated` and `refreshFailed`. Times use Unix seconds. Records are scoped to each current project, root and device pairing.
+- A row has source, project ID `pid`, opaque event, chat, task and agent IDs, role, time `stamp`, model, provider, billing, usage and an optional filtered description. An empty task ID means the link could not be established. A stable event ID replaces an earlier version within its binding and source. `limitsOnly` rows carry subscription windows without adding consumption.
+- `input` excludes cache reads and writes. `read`, `write` and `output` are distinct components. `total` includes them. Unknown counts and costs are null. A partial interval or inconsistent component sum cannot be priced. A priced record carries its USD estimate `cost`, `rateSource` and effective `rateStamp`.
+- `POST /api/costs/rate` takes `provider`, `model` and at least one of `input`, `read`, `write`, `output` in USD per million tokens. Omitted or null prices remain unknown. Optional `confirmApi` defaults to false and applies only to unknown billing for this exact provider and model. Send just the provider, model and `remove: true` to stop overriding. Both operations return `{"ok":true}`.
+- Automatic prices come from the public OpenRouter v1 models endpoint. They apply only to OpenRouter requests from the time of a successful check for up to 48 hours, unless replaced sooner. A failed refresh preserves the last valid catalog. Dynamic routers, separate request fees, unsupported tiers and missing prices for used components cannot provide a reliable fixed estimate.
+
 ## Codex sessions
 
 On Unix, the collector queries [Codex App Server](https://developers.openai.com/codex/app-server/) if `app-server-control/app-server-control.sock` is available under `CODEX_HOME`. It uses `thread/loaded/list` and `thread/read` with `includeTurns=false` without resuming sessions. The collector polls up to 256 loaded sessions. Another Codex process may have a different set of loaded sessions.

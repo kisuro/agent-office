@@ -3,7 +3,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#242529"><title>Agent Office</title>
 <link rel="stylesheet" href="/assets/style.css">
-<script defer src="/assets/room.js"></script><script defer src="/assets/chat.js"></script><script defer src="/assets/missions.js"></script><script defer src="/assets/app.js"></script></head>
+<script defer src="/assets/room.js"></script><script defer src="/assets/chat.js"></script><script defer src="/assets/missions.js"></script><script defer src="/assets/cost_math.js"></script><script defer src="/assets/costs.js"></script><script defer src="/assets/app.js"></script></head>
 <body>
 <header><div class="wrap bar">
 <div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" fill="#eac487" aria-hidden="true"><rect x="1" y="1" width="13" height="13" rx="4"/><rect x="17" y="1" width="13" height="13" rx="4"/><rect x="1" y="17" width="13" height="13" rx="4"/><circle cx="23.5" cy="23.5" r="6.5" fill="#c6c7ce"/></svg>Agent Office</div>
@@ -101,9 +101,12 @@
 <summary class="row" aria-labelledby="tokenHeading"><h2 id="tokenHeading"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><ellipse cx="12" cy="6" rx="9" ry="4"/><path d="M3 6v12c0 5 18 5 18 0V6M3 12c0 5 18 5 18 0"/></svg><span data-ru="Расход токенов">Token usage</span></h2><span class="hint" id="tokenScope"></span></summary>
 <div id="tokenList"></div>
 <p id="tokenHint"></p>
+<div id="costEntry" hidden><div id="costWarning" hidden></div>
+<button id="costOpen" data-ru="Открыть расходы">View costs</button></div>
 </details>
 </section>
 </div></div>
 </main>
+<dialog id="costDialog" aria-labelledby="costTitle"></dialog>
 <dialog id="modal" aria-labelledby="modalTitle"><div class="row"><h2 id="modalTitle"></h2><button id="close" aria-label="Close" data-ru-aria-label="Закрыть" data-en-aria-label="Close">✕</button></div><div id="contents"></div></dialog>
 <div id="toast" role="status" hidden></div></body></html>

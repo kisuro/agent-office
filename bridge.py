@@ -308,9 +308,29 @@ def collect_local(scanner,projects,roots,snaps,origin):
     return result
 
 
-def run(remote=False,local_origin=None,archive=None):
+def watch_costs(home, origin):
+    """Keep local usage reads off the live scanner's delivery path."""
+    import cost_store
+    while True:
+        try:
+            conf=current()
+            projects=conf['projects']
+            roots={ref:p['root'] for ref,p in projects.items()}
+            bindings={ref:cost_store.binding(ref,roots[ref],hashlib.sha256(p['key'].encode()).hexdigest())
+                      for ref,p in projects.items() if p['url']==origin}
+            cost_store.collect(home,Path(conf.get('codex_home',str(hooks.parent))),roots,bindings)
+        except Exception:
+            # Never include paths or records in launcher output.
+            print('Local usage scan unavailable.',file=sys.stderr)
+        time.sleep(15)
+
+
+def run(remote=False,local_origin=None,archive=None,cost_home=None):
     global local_projects
     prepare()
+    if cost_home and local_origin and local_origin.startswith('http://127.0.0.1:'):
+        import threading
+        threading.Thread(target=watch_costs,args=(cost_home,local_origin),daemon=True).start()
     nextbeat={};retry={};last={};keys={}
     scanner=None
     while True:

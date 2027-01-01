@@ -709,6 +709,11 @@ function localAccess(){
 }
 // Discard local-only content on access loss, including replies still in flight.
 function clearDetails(){
+ window.costMonitor?.clear();
+ clearLiveDetails()
+}
+// Cost history stays available when only the live heartbeat expires.
+function clearLiveDetails(){
  missions.reset();
  detailEpoch++;
  closeChat();pairs.clear();
@@ -1875,6 +1880,7 @@ function renderBoard(fromPoll){
  $('replayOpen').hidden=demo||!projectId;
  $('replayConsole').hidden=!replay;
  $('liveFoot').hidden=$('liveRail').hidden=!!replay;
+ window.costMonitor?.sync(!!account?.local&&!!account.name&&!demo&&!replay&&!failedPoll);
  if(replay)return renderReplay();
  $('replayRail').hidden=true;
  if(demo){
@@ -2044,7 +2050,8 @@ async function poll(){
     for(const key of ['dispatch','assignment','step','progress','progressAt','activity','previous','teamStep','sessionTitle','chatLink'])delete e[key]
    }
   }
-  if((data?.paired&&!update.paired)||(localAccess()&&update.detailMode!=='local')||(offline&&data?.snapshot))clearDetails();
+  if((data?.paired&&!update.paired)||(localAccess()&&update.detailMode!=='local'))clearDetails();
+  else if(offline&&data?.snapshot)clearLiveDetails();
   data=update;failedPoll=false;clockUpdated=Date.now();project().paired=data.paired;
   $('manage').textContent=data.paired?tr('Подключение','Connection'):tr('Выбрать папку','Choose folder');render(true)
  }catch{
@@ -2073,7 +2080,7 @@ setInterval(()=>{
  const elapsed=(Date.now()-clockUpdated)/1000;
  // Expire the last observed heartbeat even when a pending request stalls.
  if(data?.paired&&data.beat&&data.now-data.beat+elapsed>=40){
-  clearDetails();data.snapshot=null;data.beat=null;render();return
+  clearLiveDetails();data.snapshot=null;data.beat=null;render();return
  }
  if(elapsed<0||elapsed>3)return;
  tickWork?.(elapsed)

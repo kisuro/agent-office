@@ -68,6 +68,18 @@ The default theme is dark. Use the sun or moon to switch themes. Your browser re
 
 **Token usage** ranks roles by recorded tokens. The longest bar represents the highest total. Codex reports a session total. OpenCode V2 includes usage recorded in the past 24 hours, including cache reads and writes. A dash means usage is unavailable.
 
+### AI costs
+
+Open **View costs** in the local desktop office to see usage by day, project, chat, task, model and agent. Each task includes the subagents that the source links to that request. Usage with no reliable task link still counts toward the known chat or project. Cache reads and writes appear separately when available. Coverage depends on the local files available during collection. Cloud-only sessions and missing records can leave gaps.
+
+Set a daily token budget, a USD budget or both for all projects and for individual projects. The day follows local time. Alerts at 80% and 100% of a budget, unusual tasks and ten-minute spikes leave agents running. You can adjust the thresholds and change which completed tasks count as similar. Budgets, thresholds and comparison choices are saved in this browser.
+
+**Estimates** require a matching provider, model, billing method, token breakdown and rate at the time of use. When data is incomplete, the office shows only the portion it can price and marks the remaining budget as unknown. Subscription windows appear separately when reported. They cannot be inferred from tokens.
+
+**Rates** use USD per million tokens. A manual rate takes priority until you remove it. Only confirm API billing if that provider and model use API billing whenever the source omits the payment method. A confirmed subscription remains separate. Rate changes apply to future usage.
+
+While the local office is monitoring costs for connected projects, the server checks the [public OpenRouter catalog](https://openrouter.ai/docs/guides/overview/models) up to once a day. It requests the same full catalog for everyone, without project details, model selections or account keys. OpenRouter receives a normal HTTPS request, including your network address. Set `OFFICE_COST_REFRESH=0` before launch to disable these requests. Only matching fixed OpenRouter prices are supported automatically. Use manual rates for other providers. No prices are backdated.
+
 ### Finding an agent
 
 The office assigns a fictional name based on the agent or main session ID. It stays the same across reloads and filter changes. Initials distinguish agents with the same name. Group numbers may change as agents join or leave. A main Codex session without a role appears as **Product owner**.
@@ -191,6 +203,8 @@ To suggest folders, the office reads paths from the Codex state database, config
 Local details may include a filename without its path, PR number, plan step, assignment or short comment. Codex labels have a 120-character limit. An assignment can appear for up to 15 minutes in the subagent’s first turn. Recent comments and operation details can appear for up to two minutes in the current turn. History has separate limits.
 
 The collector keeps operation details in memory and reads conversations on demand. Mission Control saves filtered task maps locally for seven days. Message text, raw commands, tool output and paths stay out of the event queue and office database. Chat excludes user prompts and private reasoning. Filters may hide some or all text, but sensitive information can remain visible. Take care when sharing your screen.
+
+The desktop collector keeps cost history in a separate `costs.db` beside the office database. It retains dated usage for 30 days and filtered task descriptions for up to seven days. The local collector clears descriptions when launched with `OFFICE_PLAN_TITLES=0`. Numeric comparisons remain available. Historical prices and local rate settings stay on the device. Changing the folder or connection key disconnects the old cost history.
 
 ### Limiting collection
 
