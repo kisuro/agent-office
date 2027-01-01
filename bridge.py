@@ -308,6 +308,19 @@ def local_link(url,pid,name,root,key,account=False):
     conf['codex_home']=str(hooks.parent)
     safe_write(settings,packed(conf))
 
+def forget(ref,expected=None):
+    conf=current()
+    entry=conf['projects'].get(ref)
+    if not entry:return
+    key_hash=hashlib.sha256(entry['key'].encode()).hexdigest()
+    if expected and (entry['url'],key_hash)!=expected:return
+    prepare()
+    del conf['projects'][ref]
+    safe_write(settings,packed(conf))
+    local_projects.pop((ref,entry['root'],key_hash),None)
+    with contextlib.closing(lib.database(state)) as db,db:
+        db.execute('DELETE FROM queue WHERE pid=?',(ref,))
+
 def flush(pid,v,snapshot=None):
     with contextlib.closing(lib.database(state)) as db:
         records=db.execute('SELECT seq,data FROM queue WHERE pid=? ORDER BY seq LIMIT 80',(pid,)).fetchall()
@@ -472,11 +485,7 @@ def main():
         return
     p=select(a.project)
     if a.action=='stream':return stream(p)
-    if a.action=='forget':
-        data=current();del data['projects'][p]
-        safe_write(settings,packed(data))
-        with contextlib.closing(lib.database(state)) as db,db:db.execute('DELETE FROM queue WHERE pid=?',(p,))
-        return
+    if a.action=='forget':return forget(p)
     if not re.fullmatch('[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}',a.ticket) or (a.event!='waiting' and bool(a.target)!=(a.event in ('handoff','fix'))):
         raise ValueError('Нужен ID вида DEMO-123. Для handoff и fix укажите получателя.')
     lib.append(state,p,'report',lib.anon(a.ticket),'','',lib.NAMES.index(a.role),a.event,a.ticket,0,lib.NAMES.index(a.target) if a.target else -1)

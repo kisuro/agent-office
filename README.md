@@ -149,7 +149,7 @@ In versions with **Agent Replay** next to **Simulation**, choose a date in your 
 
 Replay covers all chats, including finished ones, regardless of live filters. It uses saved Codex hook, CLI, role report and API events. Claude Code hooks supply local signals only. Session snapshots, messages and operation details are unavailable. The server keeps seven days, so the oldest date and today can be incomplete. Reload the date to include late arrivals.
 
-The summary counts the whole selection, including events you haven’t played yet. Failures are `fail` reports and CLI `error` or `turn.failed` events. Transfers are `handoff` and `fix` reports between different roles. Ticket counts include only direct `fix` reports from Reviewer to Developer. QA returns are excluded. A report alone cannot establish that work resumed.
+The summary counts the whole selection, including events you haven’t played yet. Failures are `fail` reports and CLI `error` or `turn.failed` events. Transfers include `handoff` and `fix` reports between different roles and each API delegation, send or reply. Ticket counts include only direct `fix` reports from Reviewer to Developer. QA returns are excluded. A report alone cannot establish that work resumed.
 
 ## Custom agent roles
 
@@ -236,7 +236,7 @@ The local collector keeps filtered task and step labels, status, timestamps and 
 
 The server keeps events for seven days and removes older records during database cleanup. The client prunes its queue when adding events. The live view retrieves up to 1,000 events and shows up to 100 after filtering. Replay loads up to 1,000 events per page. During normal operation, the browser polls every 2.3 seconds and the collector checks its queue every 1.5 seconds. An unreachable destination may delay other deliveries. Any client with a valid key can submit events for its project.
 
-- To disconnect a specific API writer, use **Connection → Sources → Disconnect**. To stop the legacy collector for a project, choose **Connection → Revoke collector key**. The server event log remains available. Deleting the project removes its server log and leaves project files intact.
+- To disconnect a specific API writer, use **Connection → Sources → Disconnect**. To stop the legacy collector for a project, choose **Connection → Revoke collector key**. Revoking the collector key or deleting the project also unlinks its local folder and clears its pending queue. The server event log remains available. Deleting the project removes its server log and leaves project files intact.
 - To remove a local connection and its queue, run `python3 bridge.py forget Catalog`. For duplicate names, use the ID from `python3 bridge.py list`. The listing contains local paths and server addresses.
 - To stop collection entirely, disconnect API writers, remove optional Claude Code hooks, revoke project keys, disconnect the computer in your profile and stop the collector. Run `python3 bridge.py remove` and confirm removal of all local connections, queued events and office hooks. Restart local Codex sessions. Server history and backups remain.
 

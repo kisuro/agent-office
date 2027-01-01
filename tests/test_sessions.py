@@ -1659,4 +1659,19 @@ class Files(unittest.TestCase):
             c.post(left+'/revoke',json={}).raise_for_status()
             self.assertEqual(c.get(left+suffix).status_code,404)
             self.assertIsNone(c.get(left).json()['snapshot'])
+            # Removing the local binding stops both scanner and hook collection.
+            import claude_hook
+            state=self.root/'.local/share/agent-office-bridge'
+            def capture():
+                claude_hook.capture(state,dict(session_id='parent',hook_event_name='UserPromptSubmit',
+                                               cwd=str(self.folders[0])))
+            capture()
+            self.assertFalse((state/'claude.sqlite3').exists())
+            relinked=c.post('/api/local/projects',json={'folder':fix['folder'],'name':'Relinked'}).raise_for_status().json()
+            capture()
+            c.post('/api/projects/'+relinked['id']+'/delete',json={}).raise_for_status()
+            capture()
+            with closing(sqlite3.connect(state/'claude.sqlite3')) as signals:
+                self.assertEqual(signals.execute('SELECT count(*) FROM signals').fetchone()[0],1)
+            self.assertTrue(c.get(right).json()['folder']['exists'])
 if __name__=='__main__':unittest.main()

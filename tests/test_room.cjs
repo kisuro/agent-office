@@ -377,6 +377,15 @@ console.log('Weather transitions and cat circuit leave the empty office interact
  const marks=env.paint(c,{}, {},new Set([0]),'alone',1,false,true,[],{notes,wing,scale:.5});
  assert.equal(marks.hits.filter(h=>h.label.includes('Explore')&&h.x<0).length,2);
  for(const text of ['CX','CC','API'])assert.ok(calls.some(v=>v[0]==='fillText'&&v[1]===text));
+ const shapes=new Set();
+ for(const tool of ['codex','opencode','claude','api']){
+  calls.length=0;
+  env.sourcePatch(c,{x:10,y:15},tool,.12);
+  assert.ok(calls.some(v=>v[0]==='fill'));
+  assert.ok(!calls.some(v=>v[0]==='fillText'));
+  shapes.add(JSON.stringify(calls))
+ }
+ assert.equal(shapes.size,4);
  assert.equal(env.wingLayout([[notes[0][1]]]).size,1);
  console.log('Generic role desks, source badges and distinct hit targets passed')
 }

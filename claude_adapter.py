@@ -112,6 +112,7 @@ class Signal:
     turn: str=''
     profile: str=''
     request: str=''
+    message: str=''
     count: int | None=None
     child: str=''
     complete: bool=False
@@ -132,8 +133,8 @@ def events(row,sid,details):
             return
     if not isinstance(message.get('content'),list):return
     if row.get('type')=='assistant' and message.get('role')=='assistant':
-        request=identifier(row.get('requestId')) or identifier(message.get('id'))
-        yield Signal(at,'work',request=observe.anon(request),count=tokens(message.get('usage')))
+        yield Signal(at,'work',request=observe.anon(identifier(row.get('requestId'))),
+                     message=observe.anon(identifier(message.get('id'))),count=tokens(message.get('usage')))
         for block in message['content']:
             if not isinstance(block,dict) or block.get('type')!='tool_use':continue
             call=observe.anon(identifier(block.get('id')))
@@ -221,10 +222,18 @@ def summarize(session,actor,signals,now):
     elapsed=0
     started=None
     signals.sort(key=lambda e:e.stamp)
+    # A response can span blocks, some without requestId. Resolve aliases
+    # before counting so it doesn't matter which block arrived first.
+    requests={s.message:s.request for s in signals if s.request and s.message}
     for s in signals:
         if s.action!='delegate' and s.profile:role=s.profile
-        if s.turn:turn=s.turn
-        if s.request and s.count is not None:counts[s.request]=s.count
+        if s.turn and s.turn!=turn:
+            # No stop for the previous request: the gap isn't measured work.
+            started=None
+            turn=s.turn
+        request=s.request or requests.get(s.message)
+        if s.count is not None and (request or s.message):
+            counts[request or 'message:'+s.message]=s.count
         if s.began and started is None:
             started=s.stamp
         if s.action in ('done','stopped','approval','input') and started is not None:

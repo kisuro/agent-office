@@ -408,17 +408,23 @@ def pair(r:Request,pid:str):
         own(c,user(c,r),pid)
         c.execute('UPDATE projects SET pair=?,until=? WHERE id=?',(digest(code),now()+600,pid))
     return dict(code=ORIGIN+'#'+code)
+def disconnect_local(p):
+    if SECURE or os.getenv('OFFICE_CONTAINER')=='1' or not p['device']:return
+    import bridge
+    try:bridge.forget(bridge.lib.anon(LOCAL)+'-'+p['id'],(LOCAL,p['device']))
+    except (OSError,ValueError,KeyError,sqlite3.Error):fail(503,'Local connection unavailable')
+
 @app.post('/api/projects/{pid}/revoke')
 def revoke(r:Request,pid:str):
     with db(True) as c:
-        own(c,user(c,r),pid)
+        disconnect_local(own(c,user(c,r),pid))
         c.execute('UPDATE projects SET device=NULL,beat=NULL,pair=NULL WHERE id=?',(pid,))
         c.execute('DELETE FROM snapshots WHERE pid=?',(pid,))
     return {}
 @app.post('/api/projects/{pid}/delete')
 def delete(r:Request,pid:str):
     with db(True) as c:
-        own(c,user(c,r),pid)
+        disconnect_local(own(c,user(c,r),pid))
         c.execute('DELETE FROM projects WHERE id=?',(pid,))
         if not SECURE and os.getenv('OFFICE_CONTAINER')!='1':
             import bridge, mission_store

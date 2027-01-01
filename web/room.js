@@ -1065,13 +1065,27 @@ const patchNames={codex:'CX',opencode:'OC',claude:'CC',api:'API'};
 function sourcePatch(c,p,tool,scale){
  const text=patchNames[tool];
  if(!text)return;
- const small=scale<.33;
+ const small=scale<.36;
  c.save();
  const angle=(p.angle||0)*Math.PI/180;
  const dx=14*Math.cos(angle)-33*Math.sin(angle);
  const dy=14*Math.sin(angle)+33*Math.cos(angle);
- c.translate(p.x+dx,p.y+dy);
- const width=small?25:Math.min(39,Math.max(28,21/(scale||1)));
+ const offset=small?(dx<0?-1:1)*Math.max(Math.abs(dx),4.5/scale):dx;
+ c.translate(p.x+offset,p.y+dy);
+ if(small){
+  // Readable silhouettes at map scale. The opposite shoulder carries the number.
+  const r=Math.max(11,4.5/scale);
+  c.beginPath();
+  if(tool==='codex')c.arc(0,0,r,0,Math.PI*2);
+  else if(tool==='opencode')c.rect(-r,-r,2*r,2*r);
+  else if(tool==='claude'){c.moveTo(0,-r*1.25);c.lineTo(r*1.15,r);c.lineTo(-r*1.15,r)}
+  else{c.moveTo(0,-r*1.3);c.lineTo(r*1.2,0);c.lineTo(0,r*1.3);c.lineTo(-r*1.2,0)}
+  c.closePath();
+  c.lineWidth=1.5/scale;c.strokeStyle=graphite;c.stroke();
+  c.fillStyle='#f2f2f3';c.fill();
+  c.restore();return
+ }
+ const width=Math.min(39,Math.max(28,21/(scale||1)));
  const h=Math.round(width*.63);
  rect(c,-width/2,-h/2,width,h,5,'#f2f2f3',graphite);
  c.fillStyle=graphite;

@@ -5,7 +5,7 @@ function localizeEvents(){
 sources={api:'API',mac:'Codex',report:tr('Отчёт','Report'),stream:'CLI'};
 descriptions={update:tr('Обновление','Update'),delegate:tr('Поручение','Assignment'),send:tr('Сообщение','Message'),reply:tr('Ответ','Reply'),SessionStart:tr('Начало сеанса','Session started'),UserPromptSubmit:tr('Запрос отправлен','Request sent'),Stop:tr('Сигнал остановки','Stop signal'),SessionEnd:tr('Сеанс закрыт','Session closed'),Interrupt:tr('Прерывание','Interrupted'),SubagentStart:tr('Старт','Start'),SubagentStop:tr('Сигнал остановки','Stop signal'),'thread.started':tr('Новый поток','New thread'),'turn.started':tr('Начало шага','Turn started'),'turn.completed':tr('Шаг завершён','Turn completed'),'turn.failed':tr('Ошибка шага','Turn failed'),'item.started':tr('Начало действия','Action started'),'item.completed':tr('Действие завершено','Action completed'),error:tr('Ошибка','Error'),start:tr('В работе','Working'),done:tr('Завершено','Completed'),waiting:tr('Ожидание','Waiting'),pass:'PASS',fail:'FAIL',fix:tr('Исправления →','Fixes →'),handoff:tr('Передача →','Handoff →')};
 demoSteps=[
- ['plan',tr('План и критерии приёмки','Plan and acceptance criteria'),[0,1]],['prep',tr('Тексты и макет','Copy and design'),[1,2,3]],['design',tr('Семь агентов из трёх инструментов','Seven agents across three tools'),[0,1,2,3,4,5,6]],
+ ['plan',tr('План и критерии приёмки','Plan and acceptance criteria'),[0,1]],['prep',tr('Тексты и макет','Copy and design'),[1,2,3]],['design',tr('Семь агентов из трёх инструментов','Seven agents across three tools'),[0,1,2,3,4]],
  ['alone',tr('Четыре разработчика за одним столом','Four developers sharing one desk'),[4]],['reports',tr('Review и QA параллельно','Parallel review and QA'),[0,1,2,3,4,5,6,7]],['wait',tr('Review готов · ждём QA','Review complete · waiting for QA'),[0,5,6]],
  ['issue',tr('QA обнаружил ошибку','QA found a bug'),[0,6]],['fix',tr('Возврат на исправление','Returned for fixes'),[0,4]],['alone',tr('Вторая версия','Second version'),[4]],
  ['review',tr('Повторные Review и QA','Review and QA rerun'),[4,5,6]],['reports',tr('Обе проверки пройдены','Both checks passed'),[0,5,6]],['release',tr('Передача в Release','Handoff to Release'),[0,7]],
@@ -374,7 +374,11 @@ function demoWork(step){
  for(const [i,group] of work.notes.entries())for(const note of group){
   note.tool=i===7?'api':[1,5,6].includes(i)?'claude':i===4?'opencode':'codex';
   if(i===7)note.connectionName='CI';
-  if(step===2&&[5,6].includes(i))note.roleName='Explore'
+  if(i===0&&step===4)note.owner=true
+ }
+ if(step===2)for(const i of [5,6]){
+  const note=work.notes[i].pop();
+  work.notes[0].push({...note,roleName:'Explore',generic:true})
  }
  return work
 }
@@ -416,7 +420,7 @@ function demoOverlay(step){
  const work=demoWork(step),away=new Map();
  if(step===demoSteps.length-1)return {...work,away:[],finale:true};
  for(let k=0;k<step;k++)demoWork(k).notes.forEach((group,i)=>{
-  group.forEach(({id,nickname,tool,roleName,connectionName},index)=>away.set(id,{i,id,nickname,index,tool,roleName,connectionName}))
+  group.forEach(({id,nickname,tool,roleName,connectionName,owner},index)=>away.set(id,{i,id,nickname,index,tool,roleName,connectionName,owner}))
  });
  for(const n of work.notes.flat())away.delete(n.id);
  return {...work,away:[...away.values()]}
@@ -573,9 +577,9 @@ function workTimes(state,rows,now,online,hookEvidence){
 function demoTimes(step){
  const people=new Map();
  for(let n=0;n<=step;n++)demoWork(n).notes.forEach((group,role)=>{
-  for(const {id,waiting,roleName} of group){
+  for(const {id,waiting,roleName,owner} of group){
    if(!people.has(id))people.set(id,{actor:id,role,session:'demo',seconds:0,tokenCount:0});
-   people.get(id).roleName=roleName;
+   Object.assign(people.get(id),{role,roleName:owner?'Product owner':roleName});
    if(!waiting){
     people.get(id).seconds+=4.5;
     people.get(id).tokenCount+=320+((role+1)*137+n*83)%780
@@ -1260,8 +1264,8 @@ function activityRows(view,board){
  if(view.demo){
   const result=[];
   for(let k=0;k<=view.step;k++){
-   const group=demoWork(k).notes[i];
-   const item=n.id?group.find(member=>member.id===n.id):group[view.index];
+   const notes=demoWork(k).notes;
+   const item=n.id?notes.flat().find(member=>member.id===n.id):notes[i][view.index];
    if(item)result.unshift({stamp:k*4.5,label:item.text,kind:'event'})
   }
   return result
@@ -1490,7 +1494,10 @@ function sessionOptions(items,rows,chatId=chatRoots(items,rows)){
    const space=title.lastIndexOf(' ',55);
    title=title.slice(0,space>30?space:55)+'…'
   }
-  if(event?.source==='api'||main?.tool&&main.tool!=='codex')title=[sourceLabel(main||event),title].filter(Boolean).join(' · ');
+  if(event?.source==='api'||main?.tool&&main.tool!=='codex'){
+   const source=sourceLabel(main||event);
+   if(title!==source)title=[source,title].filter(Boolean).join(' · ')
+  }
   if(external)title=[event.source==='stream'?'CLI':roles[event.role],descriptions[event.event],roles[event.target]].filter(Boolean).join(' · ');
   if(!title){
    const time=stamp&&new Date(stamp*1000).toLocaleString(en?'en-GB':'ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
@@ -2118,9 +2125,9 @@ function renderBoard(fromPoll){
    hint=tr('Откройте «Подключение» → «Источники», чтобы проверить связь.','Open Connection → Sources to check the connection.')
   }
   const offline=apiSources.filter(c=>!c.disabled&&c.beat&&data.now-c.beat>=40);
-  if(offline.length)hint+=' '+tr('Нет связи · ','Offline · ')+offline.map(c=>c.name).join(', ')
+  if(offline.length)hint+=' · '+tr('Нет связи · ','Offline · ')+offline.map(c=>c.name).join(', ')
  }
- if(snap?.truncated)hint+=' '+tr('На карте поместились не все агенты.','Some agents don’t fit on the map.');
+ if(snap?.truncated)hint+=' · '+tr('На карте поместились не все агенты.','Some agents don’t fit on the map.');
  box.replaceChildren(el('b',headline),hint);
  if(online&&data?.folder&&(wrong||missing||!selected&&!cleared&&!snap?.items.length))box.append(el('br'),button(wrong||missing?tr('Сменить папку','Change folder'):tr('Проверить папку','Check folder'),manage));
  if(!projectId)box.append(el('br'),button(tr('Подключить первый проект','Connect first project'),()=>$('add').onclick(),'primary'));

@@ -111,6 +111,21 @@ class Claude(unittest.TestCase):
         self.roots={'shop':str(self.home/'other')}
         self.assertFalse(self.scan()['items'])
 
+    def test_split_response_and_incomplete_turn(self):
+        message=dict(id='msg_A',role='assistant',content=[],usage=dict(input_tokens=700,output_tokens=100))
+        self.write(message=message)
+        self.write(requestId='req_A',message=message)
+        self.write(message=message)
+        self.write(requestId='req_A',message=dict(message,id=''))
+        self.assertEqual(self.scan()['items'][0]['tokenCount'],800)
+        import claude_adapter as adapter
+        signals=[adapter.Signal(100,'request',turn='A',began=True),
+                 adapter.Signal(3700,'request',turn='B',began=True),
+                 adapter.Signal(3710,'done',turn='B')]
+        self.assertEqual(adapter.summarize('demo','',signals,3710)[0]['workSeconds'],10)
+        signals.pop(1)
+        self.assertNotIn('workSeconds',adapter.summarize('demo','',signals,3710)[0])
+
     def test_malformed_and_partial_lines(self):
         path=self.write(message=dict(role='assistant',content=[]))
         with path.open('ab') as f:f.write(b'{bad}\n'+json.dumps(dict(sessionId='demo',

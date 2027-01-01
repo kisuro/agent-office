@@ -82,7 +82,7 @@ async function showSources(project,focusId=''){
    el('p',tr('Офис автоматически читает доступные журналы подключённого проекта. Чтобы добавить хуки, выполните команду в папке Agent Office. Проверьте изменения перед подтверждением.',
     'The office reads available logs for the connected project automatically. To add hooks, run this command in the Agent Office folder. Review the changes before confirming.')),
    el('code',cli('python3 bridge.py claude-hooks')),
-   el('p',tr('Удалить хуки Agent Office','Remove Agent Office hooks')),
+   el('p',tr('Удалить хуки Agent Office для Claude Code','Remove Agent Office hooks for Claude Code')),
    el('code',cli('python3 bridge.py claude-hooks --remove')));
   pane.append(help)
  }

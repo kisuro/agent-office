@@ -403,6 +403,7 @@ console.log('Hooks retain their event scope without restarting matching paused c
  assert.equal(env.replayBoard(replay,4,105).active.length,1);
  assert.equal(env.replayBoard(replay,1,100).active.length,2);
  assert.equal(env.demoOverlay(2).notes.flat().length,7);
- assert.equal(env.demoOverlay(2).notes.flat().filter(n=>n.roleName==='Explore').length,2);
+ assert.equal(env.demoOverlay(2).notes[0].filter(n=>n.generic&&n.roleName==='Explore').length,2);
+ assert.ok(env.demoOverlay(4).notes[0][0].owner);
  console.log('Mixed participants, API exchange replay and unmeasured work passed')
 }
