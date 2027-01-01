@@ -192,6 +192,19 @@ The built-in collector saves a separate owner-only map per observed root request
 
 The bridge archive expires records by source timestamp after seven days. Reading a map never extends its lifetime. A restart can restore saved steps even when the underlying chat files have disappeared. It cannot reconstruct missing events from stale agent state.
 
+### Loop warnings
+
+The local project response can add `loop` to an active or recent participant with matching local details. This field is absent from the ingested snapshot, event log, task archive and Replay. Turning off local details also disables detection.
+
+- `level` is `yellow` after three attempts in 900 seconds or `red` after five consecutive matching failures. `kind` is `edit_check`, `command`, `read`, `search` or `tool`.
+- `attempts` includes the first attempt. `sameErrorCount` counts consecutive confirmed matches. Missing diagnostics break the streak. A changed error starts a new series.
+- `startedAt` and `lastAt` are Unix seconds at the start of the first attempt and end of the last. `durationSeconds` is the elapsed whole seconds.
+- Optional `tokens` covers the session during that interval. Codex requires valid cumulative samples at both boundaries without a counter reset. OpenCode V2 requires complete usage for the messages in the interval. Partial or overlapping measurements omit the field.
+
+For Codex, pair tool calls by ID within the participant's own turn. For OpenCode V2, use the session, busy period, message ID and part ordinal. Look for structured input, a terminal tool state and explicit start and completion times. An updated row alone does not establish completion. Detection depends on the fields present in the installed format and the bounded local history available to the collector.
+
+Only compare matching actions. Do not combine missing arguments as if they were identical. Raw results, arguments and diagnostic fingerprints must stay out of the warning, outgoing queue and databases.
+
 ### Operation history
 
 `GET /api/projects/{pid}/operations/{session}/{member}` accepts a session alias and participant key. Call IDs stay inside the collector. Each entry in `rows` has `stamp`, `label` and `kind` (`event`, `call`, `result`, `commentary`). Optional fields include `end`, `reply`, `code`, `outcome`, `added` and `removed`.

@@ -20,7 +20,7 @@ const ctx=vm.createContext({document:{documentElement:new Element('html'),queryS
   URLSearchParams,location:{hash:''},Image:class {},AbortController,Option:class{
    constructor(text,value){this.textContent=text;this.value=value}
   },localStorage:{getItem(){},setItem(){}},
-  clearTimeout,setTimeout,innerWidth:390,setInterval(){},
+  clearTimeout,setTimeout,performance,innerWidth:390,setInterval(fn,ms){if(ms===1000)listeners.heartbeat=fn},
   fetch:async url=>({ok:true,status:200,json:async()=>url==='/api/me'?{projects,name:'owner',admin:1,local:true}:url.endsWith('diagnostics')?{office:true,exists:true,previous:'O',path:'/demo/AgentOffice',matched:0,recent:327,errors:0}:url==='/api/local/folders'?[{id:'L',name:'catalog',path:'/demo/catalog'},{id:'D',name:'Inventory',path:'/demo/Inventory'}]:url.endsWith('one')?{paired:true,snapshot:{runtime:true,hooks:'mixed',items:[{...event,status:'active',source:'runtime',action:'command'}]},beat:101,now:102,rows:[event,{...event,role:6,actor:'Q'}]}:{paired:false,now:103,rows:[]}})});
 for(const f of ['room.js','chat.js','missions.js','sources.js','app.js'])vm.runInContext(fs.readFileSync(web+f,'utf8'),ctx);
 const alias=actor=>ctx.nickname({actor});
@@ -212,8 +212,8 @@ const flush=()=>new Promise(r=>setImmediate(r));
  await nodes.sessions.children[2].children[1].onclick();await flush();
  assert.equal(nodes.modal.open,true);assert.match(nodes.modalTitle.textContent,/Developer №4/);
  assert.equal(requests[0],'/api/projects/one/operations/PS/D');
- assert.equal(nodes.contents.children[2].children[1].textContent,'2');
- const ops=nodes.contents.children[4];
+ assert.equal(nodes.contents.children.find(n=>n.className==='row opHead').children[1].textContent,'2');
+ const ops=nodes.contents.children.find(n=>n.className==='opList');
  assert.equal(ops.children[1].children[1].children[0].textContent,'Чтение · List.tsx');
  assert.match(ops.children[1].children[1].children[1].textContent,/Ответ в .*1 с/);
  assert.equal(ops.children[2].children[1].children[1].textContent,'Зафиксировано начало');
@@ -232,7 +232,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
  await flush();
  assert.equal(card(2).children[1].children[1],finding);
  assert.match(card(2).children[1].children[0].textContent,/Агент · \d\d:\d\d:\d\d/);
- assert.equal(nodes.contents.children[1].children[0].textContent,finding);
+ assert.equal(nodes.contents.children.find(n=>n.className==='agentFocus').children[0].textContent,finding);
  assert.equal(ops.children[1].children[1].children[0].textContent,'Сообщение агента');
  assert.equal(ops.children[1].children[1].children[1].textContent,finding+'. Разделю эти состояния.');
  assert.equal(ops.children[2].children[1].children[0].textContent,'Изменение файла · orders.ts · +4 −1');
@@ -253,6 +253,32 @@ const flush=()=>new Promise(r=>setImmediate(r));
  nodes.close.onclick();
  ctx.fetch=savedFetch;
  const read=n=>typeof n==='string'?n:[n?.textContent,...(n?.children||[]).map(read)].join(' ');
+ {
+  const loop={level:'red',kind:'edit_check',attempts:6,sameErrorCount:5,durationSeconds:75,startedAt:26,lastAt:101,tokens:18400};
+  ctx.loop=loop;
+  ctx.fetch=async()=>({ok:true,status:200,json:async()=>({rows:[]})});
+  vm.runInContext('data.snapshot.items[1].loop=loop;render()',ctx);
+  const members=nodes.roster.children[4].children.slice(1);
+  assert.match(members[3].ariaLabel,/Повторяется одна ошибка/);
+  assert.ok(members.slice(0,3).every(n=>!n.ariaLabel.includes('ошибка')));
+  const since=vm.runInContext("loopSignals.get('PS:D').since",ctx);
+  members[3].onclick();await flush();
+  const box=nodes.contents.children.find(n=>n.className==='agentLoop');
+  assert.match(read(box),/Правка и проверка · 6 попыток за 1 мин 15 с.*5 раз подряд.*18\s400 токенов/);
+  ctx.render();await flush();
+  assert.equal(vm.runInContext("loopSignals.get('PS:D').since",ctx),since);
+  Object.assign(loop,{level:'yellow',kind:'read',attempts:3,sameErrorCount:0});delete loop.tokens;
+  ctx.render();await flush();
+  assert.match(read(box),/Возможное зацикливание.*Чтение файла · 3 попытки/);
+  assert.doesNotMatch(read(box),/токенов|подряд/);
+  vm.runInContext("data.snapshot.items[1].action='input';render()",ctx);await flush();
+  assert.ok(box.hidden);
+  assert.equal(box.children.length,0);
+  vm.runInContext("data.snapshot.items[1].action='result';data.detailMode='disabled';render()",ctx);await flush();
+  assert.ok(box.hidden);
+  nodes.close.onclick();ctx.fetch=savedFetch;
+  vm.runInContext("delete data.snapshot.items[1].loop;data.detailMode='local';render()",ctx);
+ }
  const path={edge:{a:0,b:4,sender:'PS',receiver:'D'},points:[{x:100,y:100},{x:500,y:100}]};
  assert.equal(ctx.routeAt(101,107,[path],9),path.edge);
  assert.equal(ctx.routeAt(101,110,[path],9),undefined);
@@ -944,5 +970,52 @@ const flush=()=>new Promise(r=>setImmediate(r));
  showDevelopers(['D3']);
  assert.equal(nodes.room.width,1536);assert.equal(queued,null);
  console.log('Temporary west office, stable desks, pointer targeting, kitchen and return passed');
+ {
+  const loop={level:'yellow',kind:'tool',attempts:3,sameErrorCount:0,durationSeconds:40,startedAt:960,lastAt:1000,tokens:0};
+  const item={role:4,session:'T',actor:'D',source:'log',status:'recent',action:'result',stamp:1000,loop};
+  const feed={paired:true,detailMode:'local',rows:[],beat:1001,now:1001,snapshot:{items:[item],logs:true}};
+  ctx.fetch=async url=>response(url.includes('/operations/')?{rows:[]}:feed);
+  ctx.choose('one');await flush();await flush();
+  const warning=()=>locate('D')?.warning;
+  clearedCosts=0;
+  ctx.window.costMonitor={clear(){clearedCosts++},sync(){}};
+  assert.ok(warning());
+  const person=ctx.agentAt(...warning());
+  assert.equal(person.note.id,'D');
+  ctx.openAgent(person);await flush();
+  assert.ok(nodes.modal.open);
+  feed.now=1042;
+  await ctx.poll();
+  assert.ok(!warning()&&!nodes.modal.open);
+  feed.beat=1042;
+  await ctx.poll();
+  assert.ok(!warning());
+  item.stamp=loop.lastAt=feed.now=1043;
+  await ctx.poll();
+  assert.ok(warning());
+  item.action='approval';await ctx.poll();
+  assert.ok(!warning());
+  item.action='result';await ctx.poll();
+  assert.ok(!warning());
+  item.stamp=loop.lastAt=feed.now=1045;
+  await ctx.poll();assert.ok(warning());
+  // A stalled poll expires live details without clearing the cost history.
+  vm.runInContext('clockUpdated=Date.now()-41000',ctx);
+  listeners.heartbeat();
+  assert.ok(!warning());
+  assert.equal(clearedCosts,0);
+  feed.now=feed.beat=1087;
+  await ctx.poll();assert.ok(!warning());
+  item.stamp=loop.lastAt=feed.now=1088;
+  await ctx.poll();assert.ok(warning());
+  feed.now=feed.beat=item.stamp=1300;
+  await ctx.poll();assert.ok(!warning());
+  loop.lastAt=1300;feed.detailMode='disabled';
+  await ctx.poll();assert.ok(!warning());
+  assert.equal(vm.runInContext('data.snapshot.items[0].loop',ctx),undefined);
+  assert.equal(clearedCosts,1);
+  delete ctx.window.costMonitor;
+  console.log('Loop warning follows exact participant, pause, reconnect and access boundaries')
+ }
  console.log('Dashboard, task details and automatic reload passed')
 })().catch(err=>{console.error(err);process.exitCode=1});

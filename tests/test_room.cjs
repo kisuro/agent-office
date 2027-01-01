@@ -35,6 +35,29 @@ function frame(t,small=false){
 }
 assert.notDeepEqual(frame(0),frame(1));
 frame(3,true);
+{
+ const note=notes[4][1];
+ Object.assign(note,{loopLevel:'red',loopSince:1000});
+ assert.equal(env.fidget(note,0),0);
+ assert.notEqual(env.fidget(note,1.1),0);
+ assert.equal(env.fidget(note,2),0);
+ for(const scale of [.15,.38,.62]){
+  for(const level of ['red','yellow']){
+   note.loopLevel=level;
+   calls.length=0;
+   const {hits}=env.paint(c,{}, {},visible,'alone',1,scale<.44,true,[],{notes,arrows,scale},1.1);
+   const warned=hits.filter(h=>h.warning);
+   assert.equal(warned.length,1);
+   assert.equal(warned[0].note.id,'D2');
+   assert.ok(calls.some(([f,text])=>f==='fillText'&&text===(level==='red'?'!!':'!')));
+   const [x,y,w,h]=warned[0].warning;
+   assert.ok(w*scale>=14);
+   for(const {cap:[cx,cy,cw,ch]} of hits)assert.ok(Math.abs(x-cx)>=(w+cw)/2||Math.abs(y-cy)>=(h+ch)/2)
+  }
+ }
+ assert.equal(env.fidget(note,1.1),0);
+ delete note.loopLevel;delete note.loopSince
+}
 const slots=new Set();
 const largeTeam=Array.from({length:25},(_,slot)=>({i:slot%8,slot,id:'member'+slot}));
 for(const {i,slot} of largeTeam){

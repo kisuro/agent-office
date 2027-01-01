@@ -8,10 +8,10 @@ ROOT = Path(__file__).resolve().parent
 FILES = """
 .gitattributes start.bat start.command .dockerignore .env.example .gitignore ADAPTERS.md API.md Caddyfile Dockerfile README.md
 bridge.py claude_adapter.py claude_hook.py cost_store.py cost_reader.py compose.yaml conversations.py events.schema.json export_public.py
-hookconfig.py identity.py mission_store.py missions.py observe.py opencode_adapter.py project_roles.py requirements.txt server.py
+hookconfig.py identity.py loop_detector.py mission_store.py missions.py observe.py opencode_adapter.py project_roles.py requirements.txt server.py
 session_policy.py sessions.py source_api.py
 skill/agent-office/SKILL.md start.py task_details.py updater.py
-tests/test_claude.py tests/test_desktop.py tests/test_dashboard.cjs tests/test_mission_store.py tests/test_office.py tests/test_oidc.py tests/test_room.cjs
+tests/test_claude.py tests/test_desktop.py tests/test_dashboard.cjs tests/test_loop_detector.py tests/test_mission_store.py tests/test_office.py tests/test_oidc.py tests/test_room.cjs
 tests/test_sessions.py tests/test_ui.cjs tests/test_update.py
 tests/test_cost_store.py tests/test_cost_reader.py tests/test_cost_ui.cjs
 web/app.js web/chat.js web/costs.js web/cost_math.js web/index.html web/missions.js web/people.webp web/room.js web/room.webp web/sources.js web/style.css

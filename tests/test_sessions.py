@@ -1434,6 +1434,167 @@ class Files(unittest.TestCase):
             self.assertEqual(read(),dict(rows=[],partial=True))
             self.assertFalse(self.watch.scan(self.roots,local=set(self.roots))['Catalog']['links'])
 
+    def loop_detail(self, key='parent', now=None):
+        board=self.watch.scan(self.roots,now,local={'Catalog'})
+        self.assertNotIn("'loop'",str((board,self.watch.operations,self.watch.missions)))
+        detail=self.watch.details['Catalog'].get(sessions.observe.anon(key))
+        if detail:return detail[2].get('loop')
+
+    @patch.dict(os.environ,OPENCODE_DB='disabled')
+    def test_codex_loop(self):
+        self.clock=time.time()-950
+        path=self.write()
+        def attempt(i,at,code=1):
+            self.clock=at
+            self.append(path,'exec_command_begin',call_id=str(i),command='pytest tests/test_sample.py')
+            self.response(path,'function_call_output',call_id=str(i),output='Process running with session ID 54')
+            self.append(path,'exec_command_end',call_id=str(i),exit_code=code,stderr='AssertionError: private_marker')
+            self.response(path,'function_call_output',call_id=str(i),output='duplicate')
+        start=self.clock
+        for i in range(6):
+            attempt(i,start+168*i)
+            result=self.loop_detail(now=self.clock)
+            if i<2:self.assertIsNone(result)
+            else:
+                self.assertEqual(result['attempts'],i+1)
+                self.assertEqual(result['level'],'red' if i>=4 else 'yellow')
+                self.assertNotIn('tokens',result)
+        self.assertEqual(result['durationSeconds'],840)
+        self.watch=sessions.Scanner(self.home)
+        self.assertEqual(self.loop_detail(now=self.clock),result)
+        self.assertNotIn('private_marker',str((self.watch.details,self.watch.cache)))
+        self.append(path,'exec_approval_request')
+        self.assertIsNone(self.loop_detail(now=self.clock))
+        self.append(path,'agent_message',message='Resuming')
+        self.assertIsNone(self.loop_detail(now=self.clock))
+        attempt(6,start+910)
+        self.assertEqual(self.loop_detail(now=self.clock)['attempts'],6)
+        attempt(7,start+912,0)
+        self.assertIsNone(self.loop_detail(now=self.clock))
+        for i in range(3):attempt(8+i,start+913+i)
+        self.assertEqual(self.loop_detail(now=self.clock)['level'],'yellow')
+        self.append(path,'task_complete')
+        self.assertIsNone(self.loop_detail(now=self.clock))
+        self.append(path,'task_started',turn_id='another')
+        attempt(12,start+920)
+        self.assertIsNone(self.loop_detail(now=self.clock))
+
+    @patch.dict(os.environ,OPENCODE_DB='disabled')
+    def test_codex_loop_command_completion_supersedes_reply(self):
+        self.clock=time.time()-60
+        path=self.write()
+        def attempt(i,code):
+            call=str(i)
+            self.append(path,'exec_command_begin',call_id=call,command='pytest tests/test_sample.py')
+            self.response(path,'function_call_output',call_id=call,output='opaque reply')
+            self.append(path,'exec_command_end',call_id=call,exit_code=code,
+                        stderr='AssertionError: expected 2' if code else '')
+            self.response(path,'function_call_output',call_id=call,output='duplicate')
+        for i in range(3):attempt(i,0)
+        self.assertIsNone(self.loop_detail())
+        for i in range(3,8):attempt(i,1)
+        warning=self.loop_detail()
+        self.assertEqual((warning['level'],warning['attempts'],warning['sameErrorCount']),('red',5,5))
+        attempt(8,0)
+        self.assertIsNone(self.loop_detail())
+
+    @patch.dict(os.environ,OPENCODE_DB='disabled')
+    def test_codex_loop_categories(self):
+        self.clock=time.time()-60
+        path=self.write()
+        for name,args,kind in [('exec_command',{'cmd':'cat file.py'},'read'),
+                               ('exec_command',{'cmd':'rg target src'},'search'),
+                               ('lookup',{'id':7},'tool'),
+                               ('exec_command',{'cmd':'pytest -q'},'edit_check')]:
+            for i in range(3):
+                if kind=='edit_check':
+                    self.append(path,'patch_apply_begin',call_id='edit'+str(i),changes={'file.py':{'type':'update'}})
+                    self.append(path,'patch_apply_end',call_id='edit'+str(i),success=True)
+                key=kind+str(i)
+                self.response(path,'function_call',name=name,arguments=json.dumps(args),call_id=key)
+                self.response(path,'function_call_output',call_id=key,output='same result')
+            self.assertEqual(self.loop_detail()['kind'],kind)
+        with patch.dict(os.environ,OFFICE_PLAN_TITLES='0'):
+            self.assertIsNone(self.loop_detail())
+            self.assertNotIn('_detector',str(self.watch.cache))
+        self.watch.scan(self.roots)
+        self.assertNotIn('_detector',str(self.watch.cache))
+
+    @patch.dict(os.environ,OPENCODE_DB='disabled')
+    def test_codex_loop_tokens(self):
+        self.clock=time.time()-60
+        path=self.write()
+        def sample(n):
+            self.append(path,'token_count',info={'total_token_usage':{'total_tokens':n}})
+        sample(120)
+        self.clock-=.01  # The first call and initial total share a timestamp.
+        for i in range(3):
+            self.response(path,'function_call',name='lookup',arguments='{}',call_id=str(i))
+            self.response(path,'function_call_output',call_id=str(i),output='same result')
+        self.clock-=.01
+        sample(420)
+        self.assertEqual(self.loop_detail()['tokens'],300)
+        self.clock-=.01
+        sample(5)
+        self.assertNotIn('tokens',self.loop_detail())
+
+    def test_opencode_loop_generic_exit_code(self):
+        path=self.opencode_fixture(self.folders[0])
+        with patch.dict(os.environ,OPENCODE_DB=str(path)),closing(sqlite3.connect(path)) as db:
+            t=db.execute('SELECT time_updated FROM session_v2').fetchone()[0]
+            db.execute("DELETE FROM session_part")
+            for i in range(5):
+                at=t-850+i*10
+                data=dict(name='shell',time=dict(ran=at,completed=at+5),state=dict(
+                    status='error',input=dict(command='pytest'),error='Command failed with exit code 1'))
+                db.execute("INSERT INTO session_part VALUES ('parent','m','tool',?,?,?)",
+                           (i,at+5,json.dumps(data)))
+            db.commit()
+            warning=self.loop_detail('opencode:parent')
+            self.assertEqual((warning['level'],warning['attempts'],warning['sameErrorCount']),('yellow',5,0))
+
+    def test_opencode_loop(self):
+        path=self.opencode_fixture(self.folders[0])
+        with patch.dict(os.environ,OPENCODE_DB=str(path)),closing(sqlite3.connect(path)) as db:
+            t=db.execute('SELECT time_updated FROM session_v2').fetchone()[0]
+            key='opencode:parent'
+            def detail():
+                db.commit()
+                return self.loop_detail(key)
+            def insert(i,name,args,exit=None,status='completed'):
+                at=t-850+i*10
+                data=dict(name=name,time=dict(ran=at,completed=at+5),state=dict(
+                    status=status,input=args,content=[dict(type='text',text='AssertionError: private_marker')],
+                    metadata=dict(exit=exit)))
+                db.execute("INSERT INTO session_part VALUES ('parent','m','tool',?,?,?)",
+                           (i,at+5,json.dumps(data)))
+            db.execute("DELETE FROM session_part")
+            for i in range(6):insert(i,'shell',dict(command='pytest'),1)
+            db.execute('UPDATE session_message SET time_created=?,time_updated=?,data=?',
+                       (t-850,t-795,json.dumps(dict(time=dict(completed=t-795),tokens=dict(total=213)))))
+            result=detail()
+            self.assertEqual((result['level'],result['attempts'],result['tokens']),('red',6,213))
+            self.assertEqual(detail(),result)
+            self.assertNotIn('private_marker',str((self.watch.details,self.watch.operations)))
+            db.execute("UPDATE session_message SET data='{}'")
+            self.assertNotIn('tokens',detail())
+            insert(6,'question',{})
+            self.assertIsNone(detail())
+            for ix,(name,args,kind) in enumerate([('read',dict(filePath='file.py'),'read'),
+                     ('grep',dict(pattern='word'),'search'),('lookup',dict(id=7),'tool')]):
+                for i in range(3):insert(7+3*ix+i,name,args)
+                self.assertEqual(detail()['kind'],kind)
+            for i in range(3):
+                insert(16+2*i,'edit',dict(filePath='file.py'))
+                insert(17+2*i,'bash',dict(command='pytest'),1)
+            self.assertEqual(detail()['kind'],'edit_check')
+            insert(22,'bash',dict(command='pytest'),status='running')
+            self.assertIsNone(detail())
+            db.execute("UPDATE session_part SET data=json_set(data,'$.state.status','completed','$.state.metadata.exit',0) WHERE ordinal=22")
+            self.assertIsNone(detail())
+            with patch.dict(os.environ,OFFICE_PLAN_TITLES='0'):
+                self.assertIsNone(detail())
+
     def test_local_and_remote(self):
         # The assertions below check order across separate files. Windows wall
         # clock ticks may otherwise give delegation and the following send identical times.
@@ -1449,7 +1610,10 @@ class Files(unittest.TestCase):
         index.write_text(json.dumps(dict(id='parent',thread_name='Товары в каталоге'))+'\n')
         self.append(parent,'collab_agent_spawn_end',new_thread_id='R',prompt='Проверь меню товара.')
         self.append(qa,'collab_agent_interaction_end',sender_thread_id='A',receiver_thread_id='R',prompt='Сверь панель инструментов.')
-        self.write('writer','copy_editor',1)
+        writer=self.write('writer','copy_editor',1)
+        for i in range(5):
+            self.append(writer,'exec_command_begin',call_id=str(i),command='pytest')
+            self.append(writer,'exec_command_end',call_id=str(i),exit_code=1,stdout='AssertionError: secret')
         (self.folders[1]/'AGENTS.md').write_text(
             '| Role | Profile |\n|---|---|\n| Planning | analysis_plan |\n| Copy desk | copy_editor |\n')
         party=self.root/'DemoShop'
@@ -1575,7 +1739,10 @@ class Files(unittest.TestCase):
             self.assertEqual(c.get(right).json()['folder']['deskLabels'],{'1':'Planning','2':'Copy desk'})
             self.assertNotIn('deskLabels',c.get(left).text)
             remote=c.get(right,headers={'X-Forwarded-For':'127.0.0.1'}).json()
-            self.assertNotRegex(str(remote),'deskLabels|Copy desk|copy_editor|roleName')
+            self.assertNotRegex(str(remote),'deskLabels|Copy desk|copy_editor|roleName|loop|secret')
+            local_item=c.get(right).json()['snapshot']['items'][0]
+            self.assertEqual(local_item['loop']['level'],'red')
+            self.assertNotIn('secret',str(local_item))
             self.assertEqual(remote['snapshot']['items'][0]['role'],-1)
             result=c.get(left).json()['snapshot']
             self.assertEqual(next(x for x in result['items'] if not x['actor'])['sessionTitle'],'Товары в каталоге')
@@ -1609,7 +1776,7 @@ class Files(unittest.TestCase):
             self.assertNotRegex(c.get(left,headers={'X-Forwarded-For':'127.0.0.1'}).text,
                                 'Verify the product|List.tsx|assignment|меню товара|Проверяю правки|progress|activity|dispatch|Сверь|sessionTitle|Товары в каталоге')
             with closing(sqlite3.connect(self.root/'.local/share/agent-office-server/office.db')) as db:
-                self.assertNotRegex(str(db.execute('SELECT payload FROM snapshots').fetchall()),'Verify the product|List.tsx|assignment|меню товара|progress|activity|chatLink|Task 1|Done|secret')
+                self.assertNotRegex(str(db.execute('SELECT payload FROM snapshots').fetchall()),'Verify the product|List.tsx|assignment|меню товара|progress|activity|chatLink|Task 1|Done|secret|sameErrorCount')
             stop(running[-1])
             # The persisted snapshot can predate the restarted collector and
             # its in-memory operation history. Wait for a fresh scan.

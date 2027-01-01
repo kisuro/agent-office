@@ -100,7 +100,7 @@ function upper(c,photo,i,p,t=0,face=i){
   rect(c,-10,dy-22,20,36,9,'#292425');rect(c,-9,dy-24,18,13,6,'#392c25');
   rect(c,-12,dy-8,24,31,9,'#333339');c.restore()
  }
- c.translate(leg*2,-3*leg*leg-gesture*3);c.rotate(-leg*.085);
+ c.translate(leg*2+fidget(p.n,t),-3*leg*leg-gesture*3);c.rotate(-leg*.085);
  jacket(c,i,0);
  for(let sign of [-1,1]){
   const reach=gesture*(sign===1?22:6);
@@ -260,7 +260,13 @@ function monitorMotion(c,[x,y,w,h,slope],t){
  }
  c.restore()
 }
-function deskMotion(c,photo,i,t,sleep,face){
+// Two brief shoulder shifts at the start of a red warning. Still scenes use t=0.
+function fidget(note,t){
+ if(!t||note?.loopLevel!=='red'||!Number.isFinite(note.loopSince))return 0;
+ const u=(t-note.loopSince/1000)/.85;
+ return u>0&&u<1?3*Math.sin(4*Math.PI*u)*Math.sin(Math.PI*u):0
+}
+function deskMotion(c,photo,i,t,sleep,face,note){
  const [x,y,color]=people[i],phase=t+i*1.73+face*.53,breath=Math.sin(phase*2.15);
  // Pause between bursts of typing to lean back and glance across the desk.
  const glance=t?(1-sleep)*ease(clamp((Math.sin(phase*.81)-.65)*3)):0;
@@ -274,6 +280,7 @@ function deskMotion(c,photo,i,t,sleep,face){
  c.drawImage(photo,x-50,y+rim-3,100,48,-50,rim-3,100,48);
  c.restore();
  const lean=sleep*(33+breath*1.8)-glance*7+breath*1.2;
+ c.translate(fidget(note,t),0);
  c.save();c.translate(0,17);jacket(c,i,lean);c.restore();
  for(let side of [-1,1]){
   const [a,b]=wrists[i][side===1?1:0];
@@ -761,7 +768,7 @@ function coworker(c,photo,i,p,t,face){
  c.save();c.translate(x,y);c.rotate(angle);c.scale(size,size);
  c.shadowBlur=13;c.shadowOffsetY=7;c.shadowColor='#190b06a6';
  for(const side of [-1,1])rect(c,side*16-10,23,20,34,10,'#251e1d');
- c.shadowColor='transparent';jacket(c,i,sleep?20:tilt);
+ c.shadowColor='transparent';c.translate(fidget(n,t),0);jacket(c,i,sleep?20:tilt);
  for(const side of [-1,1]){
   const point=side===1&&!sleep?Math.max(0,Math.sin(phase*.61))*18:0;
   const hx=side*(sleep?4:29),hy=-34-point+tilt;
@@ -1095,6 +1102,31 @@ function sourcePatch(c,p,tool,scale){
  c.restore()
 }
 
+function loopMarker(c,hit,scale,occupied,west,east){
+ const red=hit.note.loopLevel==='red';
+ const size=Math.max(26,Math.min(100,Math.round((scale<.44?15:21)/scale)));
+ const r=size/2,d=hit.r*.7+r+4;
+ // Prefer the side above the shoulder. Keep clear of the caption and face markers.
+ const offsets=[[d,-d*.6],[-d,-d*.6],[d,0],[-d,0],[0,-d],[d*1.5,0],[-d*1.5,0],[0,d]];
+ let x=hit.x,y=hit.y,best=Infinity;
+ for(const [dx,dy] of offsets){
+  const cx=hit.x+dx,cy=hit.y+dy;
+  if(cx-r<-west||cx+r>east||cy-r<0||cy+r>1024)continue;
+  let score=0;
+  for(const [a,b,w,h] of occupied){
+   score+=Math.max(0,w/2+r+2-Math.abs(cx-a))*Math.max(0,h/2+r+2-Math.abs(cy-b))
+  }
+  if(score<best){best=score;x=cx;y=cy}
+  if(!score)break
+ }
+ c.save();c.translate(x,y);c.scale(size/32,size/32);
+ c.beginPath();c.moveTo(0,-15);c.lineTo(16,13);c.lineTo(-16,13);c.closePath();
+ c.lineJoin='round';c.lineWidth=2.5;c.strokeStyle=graphite;c.fillStyle=red?'#ff7968':'#ffcc42';
+ c.fill();c.stroke();
+ c.fillStyle=graphite;setFont(c,18);c.textAlign='center';c.textBaseline='middle';
+ c.fillText(red?'!!':'!',0,4);c.restore();
+ return [x,y,size+4,size+4]
+}
 function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=false,counts=[],overlay={},time=0){
  const notes=overlay.notes||[],arrows=overlay.arrows||[];
  const modelFor=overlay.modelFor||((note,i)=>i);
@@ -1151,7 +1183,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
   const note=groups[i][0]?.n||trips.find(a=>a.p===v);
   if(!note)c.drawImage(photo,x,y,w,h,x,y,w,h);
   if(visible.has(i)&&!v.w)monitors[i].forEach((screen,j)=>monitorMotion(c,screen,time+i*1.73+j*.48));
-  if(note)deskMotion(c,photo,i,time,note.waiting?(overlay.rest?.[i]??1):0,modelFor(note,i));
+  if(note)deskMotion(c,photo,i,time,note.waiting?(overlay.rest?.[i]??1):0,modelFor(note,i),note);
   c.restore()
  }
  gingerCat(c,sceneryTime);
@@ -1182,6 +1214,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  }
  if(overlay.darkness!==1)daylight(c,sceneryTime,sky,overlay.darkness||0,scenery);
  if(overlay.darkness>0)night(c,overlay.darkness,sky,scenery);
+ const numberBounds=[];
  for(const i of visible)for(const p of groups[i])sourcePatch(c,p,p.n.tool,overlay.scale);
  for(const trip of trips)if(!trip.exiting)sourcePatch(c,trip.p,trip.tool,overlay.scale);
  for(const i of visible)if(groups[i].length>1){
@@ -1190,7 +1223,9 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
    const angle=(p.angle||0)*Math.PI/180;
    const patchX=14*Math.cos(angle)-33*Math.sin(angle);
    const side=patchX>=0?-1:1;
-   marker(c,p.x+side*35*p.size,p.y+23*p.size,i,p.j+1,(mini?26:compact?20:16)*p.size)
+   const x=p.x+side*35*p.size,y=p.y+23*p.size,r=(mini?26:compact?20:16)*p.size;
+   marker(c,x,y,i,p.j+1,r);
+   numberBounds.push([x,y,2*r+4,2*r+4])
   }
   c.restore()
  }
@@ -1222,6 +1257,11 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
      :balloon(c,i,p,[p.n],compact,role,total,time,occupied,total>1?p.j+1:0);
    p.hit.cap=box;
    badges[i]??=box;placed.push(box);occupied.push(box)
+ }
+ occupied.push(...numberBounds);
+ for(const hit of hits)if(hit.note.loopLevel){
+  hit.warning=loopMarker(c,hit,overlay.scale||.6,occupied,west,fullWidth);
+  occupied.push(hit.warning);placed.push(hit.warning)
  }
  const participants=arrows.length?groups.flat():[];
  for(const edge of arrows){

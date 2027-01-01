@@ -97,6 +97,16 @@ When the task ends, the team leaves through the door at the bottom. The lights g
 
 In Simulation, step 3 shows seven agents from different tools. Step 4 shows four developers at work. Step 5 shows ten agents at desks and one in the kitchen. Steps 6 and 10 show waiting.
 
+## Loop Detector
+
+A yellow warning appears above an agent after three attempts at the same action in 15 minutes. Red means five attempts in a row failed with the same identifiable error. An exit code alone is not enough for red. Open the agent card to see what repeated, how often and for how long. When available, the token count covers the whole session during that interval, including unrelated work.
+
+The local collector checks Codex and OpenCode V2 records for repeated edits followed by the same check, commands, file reads, searches and tool calls. The detector skips known waits. A changed result or error starts a new series. A passing check ends it. When a result is missing, repeated calls with matching arguments can still trigger yellow. A warning is a reason to check on the agent. It never interrupts the work.
+
+Switching activities, waiting or losing contact hides the warning. The next completed attempt in the same task counts earlier attempts still in the 15-minute window. A new task starts fresh. Missing or incomplete records can prevent detection.
+
+Warnings appear only for the local owner with operation details enabled. The collector compares temporary fingerprints in memory. It does not send the fingerprints or warnings to a remote office, add them to the activity log or store them in Mission Control.
+
 ## Mission Control
 
 Select **Task** beside **Activity log** to follow a request. On narrow screens the two controls appear below the office. Select a chat to see its current request and available history. In **All chats**, expand multiple tasks to compare them.

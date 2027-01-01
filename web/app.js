@@ -767,6 +767,7 @@ function clearDetails(){
 // Cost history stays available when only the live heartbeat expires.
 function clearLiveDetails(){
  missions.reset();
+ loopSignals.clear();
  detailEpoch++;
  closeChat();pairs.clear();
  cacheText.clear();queueText.clear();translateLive=false;localModel=false;translationFailure=false;
@@ -890,6 +891,7 @@ function choose(id,restore){
  if($('modal').open)$('modal').close();
  cancelReplay();
  clearDetails();failedPoll=false;
+ loopCutoff=0;
  rev++;projectId=id;data=null;demo=playing=false;roleFilter=-1;roster.clear();finishedStarts.clear();
  knownChats.clear();lastFeed=null;followedChat=restore?.followedChat||'';
  $('session').value='';$('session').replaceChildren(new Option(tr('Все чаты','All chats'),''));$('channel').value='';
@@ -1254,6 +1256,8 @@ window.addEventListener('resize',()=>{if(expanded)redrawZoom?.();else if(account
 function filterRole(i){if(demo)return;missions.select(false);roleFilter=roleFilter===i?-1:i;render()}
 function agentAt(x,y){
  const hits=marks.hits||[];
+ const signal=hits.find(({warning:w})=>w&&Math.abs(x-w[0])<w[2]/2&&Math.abs(y-w[1])<w[3]/2);
+ if(signal)return signal;
  const label=hits.find(({cap})=>cap&&Math.abs(x-cap[0])<cap[2]/2&&Math.abs(y-cap[1])<cap[3]/2);
  if(label)return label;
  return hits.filter(h=>Math.hypot(x-h.x,y-h.y)<h.r).sort((a,b)=>
@@ -1340,6 +1344,69 @@ function workLabel(e){
  return e?.seconds==null?'':tr('Время работы · ','Work time · ')+(e.running?'≈ ':'')+workDuration(e.seconds)
 }
 let times=new Map(),sessionState=new Map();
+let loopSignals=new Map(),loopCutoff=0;
+function updateLoops(projectState,state){
+ const next=new Map();
+ // Track transitions before filtering so a resize or chat selection won't replay the fidget.
+ if(localAccess())for(const item of projectState.current){
+  const loop=item.loop;
+  const key=memberKey(item),previous=loopSignals.get(key);
+  if(['approval','input'].includes(item.status)||['approval','input','agents'].includes(item.action)){
+   next.set(key,{pausedAt:data.now});
+   continue
+  }
+  if(previous?.pausedAt&&(!loop||loop.lastAt<=previous.pausedAt)){
+   next.set(key,previous);
+   continue
+  }
+  if(!loop||!['active','recent'].includes(item.status)||!['log','runtime'].includes(item.source))continue;
+  if(!['yellow','red'].includes(loop.level)||!['edit_check','command','read','search','tool'].includes(loop.kind)||
+     !Number.isSafeInteger(loop.attempts)||loop.attempts<3||!Number.isFinite(loop.durationSeconds)||
+     loop.durationSeconds<0||loop.durationSeconds>900||!Number.isFinite(loop.lastAt)||
+     loop.lastAt<=loopCutoff||loop.lastAt>data.now+30||data.now-loop.lastAt>=180)continue;
+  if(loop.level==='red'&&(!Number.isSafeInteger(loop.sameErrorCount)||loop.sameErrorCount<5||loop.sameErrorCount>loop.attempts))continue;
+  const continuing=previous?.turn===item.turn&&previous?.since!=null;
+  const since=loop.level==='red'?(continuing?previous.since:performance.now()):null;
+  next.set(key,{loop,turn:item.turn,since})
+ }
+ loopSignals=next;
+ for(const note of state.overlay.notes.flat()){
+  const signal=next.get(note.session+':'+note.id);
+  if(signal?.loop&&!note.waiting&&['log','runtime'].includes(note.source)){
+   note.loopLevel=signal.loop.level;
+   note.loopSince=signal.since
+  }
+ }
+}
+function loopTitle(level){
+ return level==='red'?tr('Повторяется одна ошибка','Same error keeps recurring'):tr('Возможное зацикливание','Possible loop')
+}
+function showLoop(view,loop){
+ const key=loop?JSON.stringify([en,loop]):'';
+ if(view.loopKey===key)return;
+ view.loopKey=key;
+ const box=view.warning;
+ box.hidden=!loop;
+ if(!loop){box.replaceChildren();return}
+ const {level,kind,attempts,sameErrorCount,tokens,durationSeconds}=loop;
+ const label={edit_check:tr('Правка и проверка','Edit and check'),command:tr('Команда','Command'),
+   read:tr('Чтение файла','File read'),search:tr('Поиск','Search'),tool:tr('Вызов инструмента','Tool call')}[kind];
+ const rules=new Intl.PluralRules('ru');
+ const form=(n,one,few,many)=>({one,few}[rules.select(n)]||many);
+ const number=n=>n.toLocaleString(en?'en-GB':'ru-RU');
+ const count=number(attempts)+' '+tr(form(attempts,'попытка','попытки','попыток')+' за ','attempts in ');
+ const parts=[el('b',loopTitle(level)),el('div',label+' · '+count+duration(durationSeconds))];
+ if(level==='red'){
+  const n=number(sameErrorCount);
+  parts.push(el('div',tr('Одна и та же ошибка возникла '+n+' '+form(sameErrorCount,'раз','раза','раз')+' подряд.',
+    'The last '+n+' attempts failed with the same error.')))
+ }
+ if(Number.isSafeInteger(tokens)&&tokens>=0)parts.push(el('small',
+   tr('Расход за это время по всему сеансу','Session usage during this period')+' · '+number(tokens)+' '+
+   tr(form(tokens,'токен','токена','токенов'),tokens===1?'token':'tokens')));
+ box.dataset.level=level;
+ box.replaceChildren(...parts)
+}
 function showAgentState(view,note){
  const key=view.demo?view.note.id:view.note.session+':'+view.note.id;
  const item=sessionState.get(key);
@@ -1349,6 +1416,7 @@ function showAgentState(view,note){
  const tokens=count==null?'—':count.toLocaleString(en?'en-US':'ru-RU')+(measured.tokenPartial?tr(' (неполные данные)',' (partial)'):'');
  const signal=item?.stamp?tr('Последний сигнал · ','Last signal · ')+new Date(item.stamp*1000).toLocaleTimeString(en?'en-GB':'ru-RU'):'';
  view.info.textContent=[status&&describeStatus(status),workLabel(measured),tr('Токены · ','Tokens · ')+tokens,signal].filter(Boolean).join(' · ');
+ if(view.warning)showLoop(view,note&&!note.waiting&&['log','runtime'].includes(note.source)&&loopSignals.get(key)?.loop);
 
  const nodes=[];
  if(note?.dispatch&&!note.waiting)nodes.push(el('b',note.dispatch.route),el('div',note.dispatch.body),el('div',note.dispatch.status));
@@ -1402,10 +1470,12 @@ function openAgent({label,i,note,index=0,stage,returnTo}){
  head.append(el('b',tr('История операций','Operation history')),count);
  const info=el('span'),origin=returnTo||document.activeElement?.dataset.focus;
  if(demo&&playing){playing=false;render()}
+ const warning=demo||stage?null:el('div',null,'agentLoop');
+ if(warning){warning.role='status';warning.ariaAtomic='true'}
  meta.append(el('span',sourceLabel(note),'agentSource'),info);
- modal(label,meta,...(stage?[stage]:[]),focus,head,message,list);
+ modal(label,meta,...[stage,warning].filter(Boolean),focus,head,message,list);
  $('modal').classList.toggle('agentWindow',true);
- const view=openedAgent={mission:!!stage,i,note,index,project:projectId,demo,step,count,message,list,focus,info,origin,localRows:[]};
+ const view=openedAgent={mission:!!stage,i,note,index,project:projectId,demo,step,count,message,list,focus,info,warning,origin,localRows:[]};
  showAgentState(view,note);
  if(demo)drawOperations(view,activityRows(view), tr('Пример · шаг ','Example · step ')+(step+1)+tr(' из ',' of ')+demoSteps.length);
  else refreshAgent()
@@ -1664,6 +1734,7 @@ function showTeam(visible,notes,latest=new Map(),cleared=false){
    person.append(el('span',provider,'personSource'));
    person.append(el('span',summary));
    person.ariaLabel=[person.title,provider,summary].filter(Boolean).join(' · ');
+   if(note.loopLevel)person.ariaLabel+=' · '+loopTitle(note.loopLevel);
    card.append(person)
   });
   return card
@@ -2029,6 +2100,7 @@ function renderBoard(fromPoll){
   &&!isOfficeMismatch(project(),data?.folder)&&data?.folder?.exists!==false;
  showFilters();
  sessionState=new Map(state.sessionRows.map(e=>[memberKey(e),e]));
+ updateLoops(projectState,state);
  showWorkTimes(workTimes(state,rows,data?.now,live&&localOnline,hookEvidence),cleared);
  showOverview(state,online);
  const participantsInView=new Set(state.sessionRows.map(identity));
@@ -2150,13 +2222,13 @@ async function poll(){
   const update=await api('/api/projects/'+projectId,undefined,request);
   if(rev!==id||demo||epoch!==detailEpoch)return;
   const offline=!collectorOnline(update);
-  if(offline)keepApiOnly(update);
+  if(offline){loopCutoff=update.now;keepApiOnly(update)}
   // A nonlocal feed should never carry these fields. Don't display them even
   // if an older server or cached response accidentally includes them.
   for(const e of update.snapshot?.items||[]){
    if(e.source==='api'||!account.local||update.detailMode!=='local'){
     if(e.source!=='api')delete e.roleName;
-    for(const key of ['dispatch','assignment','step','progress','progressAt','activity','previous','teamStep','sessionTitle','chatLink'])delete e[key]
+    for(const key of ['dispatch','assignment','step','progress','progressAt','activity','previous','teamStep','sessionTitle','chatLink','loop'])delete e[key]
    }
   }
   if((data?.paired&&!update.paired)||(localAccess()&&update.detailMode!=='local'))clearDetails();
@@ -2164,7 +2236,10 @@ async function poll(){
   data=update;failedPoll=false;clockUpdated=Date.now();project().paired=data.paired;
   render(true)
  }catch{
-  if(rev===id&&!demo&&epoch===detailEpoch){clearDetails();data=null;failedPoll=true;render()}
+  if(rev===id&&!demo&&epoch===detailEpoch){
+   if(data)loopCutoff=data.now;
+   clearDetails();data=null;failedPoll=true;render()
+  }
  }
  finally{if(pending===request){pending=null;if(rev!==id&&!demo)poll()}}
 }
@@ -2190,6 +2265,7 @@ setInterval(()=>{
  // Expire the last observed heartbeat even when a pending request stalls.
  let expired=false;
  if(data?.paired&&data.beat&&data.now-data.beat+elapsed>=40){
+  loopCutoff=data.now+elapsed;
   clearLiveDetails();keepApiOnly(data);data.beat=null;expired=true
  }
  for(const source of data?.apiSources||[]){
