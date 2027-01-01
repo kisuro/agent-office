@@ -1643,10 +1643,11 @@ function showWorkTimes(people,cleared=false){
  const groups=new Map();
  for(const e of people){
   const owner=ownerRole(e);
-  // Unmapped agents have no known role in common.
-  const key=e.roleName?'profile:'+e.roleName:e.role>=0?e.role:owner?'owner':memberKey(e);
+  // Mapped profiles share a role. In Simulation the index can be a borrowed desk.
+  const profile=(e.role<0||demo)&&e.roleName;
+  const key=profile?'profile:'+profile:owner?'owner':e.role;
   if(!groups.has(key))groups.set(key,{
-   name:e.roleName||roles[e.role]||(owner?'Product owner':nickname(e)||memberName(e)),
+   name:profile||roles[e.role]||(owner?'Product owner':tr('Роль не указана','Unknown role')),
    color:owner?0:e.role,seconds:null,running:0,missing:0,tokens:null,missingTokens:0
   });
   const group=groups.get(key);

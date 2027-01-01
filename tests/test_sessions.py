@@ -54,6 +54,41 @@ class Files(unittest.TestCase):
             self.assertEqual(sessions.identity(meta)['role'],-1)
             self.assertEqual(sessions.observe.role_index('pipeline_qa'),6)
 
+    def test_guardian_local_role(self):
+        source={'subagent':{'other':'guardian'}}
+        meta=dict(id='helper',parent_thread_id='parent',source=source,cwd=self.roots['Catalog'])
+        path=self.logs/'rollout-helper.jsonl'
+        path.write_text(json.dumps(dict(type='session_meta',payload=meta))+'\n')
+        self.append(path,'task_started',turn_id='one')
+        self.append(path,'token_count',info={'total_token_usage':{'total_tokens':250}})
+        self.append(path,'task_complete',turn_id='one')
+        key=sessions.observe.anon('helper')
+        board=self.watch.scan(self.roots,local={'Catalog'})
+        item=board['Catalog']['items'][0]
+        self.assertEqual((item['actor'],item['role'],item['tokenCount']),(key,-1,250))
+        self.assertEqual(self.watch.details['Catalog'][key][2]['roleName'],'Guardian')
+        self.assertNotIn('Guardian',json.dumps(board))
+        self.assertFalse(self.watch.profiles['Catalog'])
+        self.watch.scan(self.roots,local=set())
+        self.assertNotIn('roleName',str(self.watch.details))
+        explicit=sessions.identity(dict(meta,agentRole='pipeline_qa'))
+        self.assertEqual((explicit['role'],explicit['role_name']),(6,'pipeline_qa'))
+        unknown=sessions.identity(dict(meta,source={'subagent':{'other':'unrecognized'}}))
+        self.assertEqual(unknown['role_name'],'')
+
+    def test_guardian_runtime_preserves_log_profile(self):
+        self.write('helper','Explore')
+        live=dict(id='helper',parentThreadId='parent',cwd=self.roots['Catalog'],
+                  source={'subAgent':{'other':'guardian'}},status={'type':'active'})
+        sock=self.home/'app-server-control/app-server-control.sock'
+        sock.parent.mkdir()
+        sock.touch()
+        with patch.object(Path,'is_socket',return_value=True),patch.object(sessions,'rpc_threads',return_value=[live]):
+            board=self.watch.scan(self.roots,local={'Catalog'})
+        self.assertTrue(board['Catalog']['runtime'])
+        key=sessions.observe.anon('helper')
+        self.assertEqual(self.watch.details['Catalog'][key][2]['roleName'],'Explore')
+
     def test_project_desks(self):
         project=self.folders[0]
         (project/'AGENTS.md').write_text(
