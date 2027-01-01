@@ -57,10 +57,12 @@ def identity(v):
     parent=v.get('parentThreadId') or v.get('parent_thread_id') or spawn.get('parent_thread_id') or spawn.get('parentThreadId')
     role=v.get('agentRole') or v.get('agent_role') or spawn.get('agent_role') or spawn.get('agentRole')
     idx=observe.role_index(role)
+    # Guardian is a local display label, not a declared project profile.
+    name='Guardian' if not role and sub.get('other')=='guardian' else claude_adapter.role_name(role)
     aid=observe.anon(v.get('id'))
     if not aid:raise ValueError('Missing Codex thread ID')
     return dict(session=observe.anon(parent) or aid,actor=aid if parent or sub or idx>=0 else '',
-                role=idx,profile=observe.anon(role),role_name=claude_adapter.role_name(role),turn='',ticket='',pipeline=False)
+                role=idx,profile=observe.anon(role),role_name=name,turn='',ticket='',pipeline=False)
 
 def recent_paths(home):
     # Bound discovery to the active sessions tree. Never follow symlinks or paths supplied in records.
@@ -844,7 +846,7 @@ class Scanner:
                 self.live={}
             self.rpc_due=now+(4 if self.connected else 10)
         for (pid,key),(value,profile,name) in self.live.items():
-            if name:names[pid,key]=name
+            if name and (profile or not profiles.get((pid,key))):names[pid,key]=name
             if profile:profiles[pid,key]=profile
             entry=value.copy()
             last=rows[pid].get(key)

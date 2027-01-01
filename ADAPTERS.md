@@ -171,6 +171,8 @@ For the main Codex session, `sessionTitle` comes from the latest filtered `threa
 
 ### Roles
 
+When Codex omits the agent role and reports `source.subagent.other = "guardian"`, the local office displays **Guardian**. Work time and token usage each show one total for all Guardians in the current selection. The label stays in local details.
+
 Indices 0 through 7 map in order to `orchestrator`, `analysis_plan`, `writer`, `designer`, `developer`, `reviewer`, `qa` and `release`. Use `-1` for an unknown role. The collector matches exact names with or without the `pipeline_` prefix and normalizes hyphens to underscores. Personal mappings live in `~/.local/share/agent-office-bridge/roles.json`. Never infer roles from conversation topics.
 
 `folder.deskLabels` contains labels from [project role declarations](README.md#custom-agent-roles). The main desk is reserved. Additional profiles take available desks 1 through 7 in declaration order. Participants without a reserved desk use a generic character. Assigning a named project desk still requires an exact session profile. A filtered original `roleName` can accompany local details. API writers supply their own non-sensitive role slugs. Local labels and assignments stay out of the office database.

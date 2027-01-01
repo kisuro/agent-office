@@ -49,11 +49,12 @@ const flush=()=>new Promise(r=>setImmediate(r));
  await nodes.exitZoom.onclick();
  assert.equal(ctx.document.fullscreenElement,null);
  assert.equal(vm.runInContext('expanded',ctx),false);
- const timesByRole=()=>nodes.workList.children.map(row=>[row.children[0].children[1].textContent,row.children[2].textContent]);
+ const totalsByRole=list=>list.children.map(row=>[row.children[0].children[1].textContent,row.children[2].textContent]);
+ const timesByRole=()=>totalsByRole(nodes.workList);
  ctx.showWorkTimes([
   {session:'S',actor:'R',role:5,seconds:null,tokenCount:500},
-  {session:'S',actor:'D',role:4,seconds:10.5,running:true,tokenCount:600},
-  {session:'S',actor:'E',role:4,seconds:1,tokenCount:400},
+  {session:'S',actor:'D',role:4,roleName:'pipeline_developer',seconds:10.5,running:true,tokenCount:600},
+  {session:'S',actor:'E',role:4,roleName:'developer',seconds:1,tokenCount:400},
   {session:'T',actor:'F',role:4,seconds:1.5,running:true},
   {session:'T',actor:'G',role:4,seconds:null},
   {session:'S',actor:'Q',role:6,seconds:15,tokenCount:0},
@@ -68,6 +69,27 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.deepEqual(timesByRole()[0],['Developer','≈ 00:00:17']);
  assert.equal(nodes.workList.children[0].children[1].children[0].style.width,'100%');
  assert.equal(vm.runInContext("times.get('S:D').seconds",ctx),10.5);
+ // Missing roles share a summary row, while named profiles and individual histories stay distinct.
+ ctx.showWorkTimes([
+  {session:'S',actor:'',role:-1,seconds:60,tokenCount:600},
+  {session:'S',actor:'A',role:-1,seconds:44,tokenCount:300},
+  {session:'T',actor:'B',role:-1,roleName:'',seconds:6,tokenCount:200},
+  {session:'T',actor:'C',role:-1,roleName:'Explore',seconds:3,tokenCount:30},
+  {session:'T',actor:'D',role:-1,roleName:'Explore',seconds:2,tokenCount:20}
+ ]);
+ assert.deepEqual(timesByRole(),[['Product owner','00:01:00'],['Unknown role','00:00:50'],['Explore','00:00:05']]);
+ assert.deepEqual(totalsByRole(nodes.tokenList),[['Product owner','600'],['Unknown role','500'],['Explore','50']]);
+ assert.equal(vm.runInContext("times.get('S:A').seconds",ctx),44);
+ assert.equal(vm.runInContext("times.get('T:B').tokenCount",ctx),200);
+ const guardian={session:'S',role:-1,roleName:'Guardian',seconds:10,tokenCount:150};
+ ctx.showWorkTimes([
+  {...guardian,actor:'G1',running:true},
+  {...guardian,actor:'G2',seconds:25,tokenCount:200},
+  {...guardian,actor:'U',roleName:''}
+ ]);
+ vm.runInContext('tickWork(2)',ctx);
+ assert.deepEqual(timesByRole(),[['Guardian','≈ 00:00:37'],['Unknown role','00:00:10']]);
+ assert.deepEqual(totalsByRole(nodes.tokenList),[['Guardian','350'],['Unknown role','150']]);
  ctx.render();
  assert.equal(ctx.systemMessage('Логин занят'),'Username already taken.');
  // Task history is scoped by request, not the last reply or role.
@@ -181,6 +203,8 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.equal(nodes.workList.children.length,2);
  for(let i=0;i<13;i++){
    assert.doesNotMatch(nodes.summary.textContent,/[а-яё]/i);
+   if(i===2)assert.ok(timesByRole().some(([name])=>name==='Explore'));
+   if(i===4)assert.ok(timesByRole().some(([name])=>name==='Product owner'));
    nodes.next.onclick();
  }
  nodes.demo.onclick();await flush();await flush();
