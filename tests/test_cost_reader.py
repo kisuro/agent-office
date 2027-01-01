@@ -68,6 +68,25 @@ class Costs(unittest.TestCase):
         cost_reader._cache.clear()
         self.assertEqual(self.scan(),rows)
 
+    def test_late_samples_follow_turn_context(self):
+        self.session()
+        self.event(1,'task_started',turn_id='A')
+        self.event(2,'',kind='turn_context',turn_id='A',model='model-A',service_tier='priority')
+        self.usage(3,10)
+        self.event(4,'task_complete',turn_id='A')
+        self.event(5,'task_started',turn_id='B')
+        self.event(6,'',kind='turn_context',turn_id='B',model='model-B')
+        self.usage(7,40)
+        self.scan()
+        self.usage(3.5,20,turn_id='A')
+        self.usage(3.75,25)
+        a,b,c,d = self.scan()
+        self.assertEqual([x['total'] for x in (a,b,c,d)], [10,10,5,15])
+        for x in (a,b,c):
+            self.assertEqual((x['model'], x['task'], x['unsupported']), ('model-A',a['task'],True))
+        self.assertEqual((d['model'], d['unsupported']), ('model-B',False))
+        self.assertNotEqual(a['task'], d['task'])
+
     def test_unknown_baseline_and_midnight(self):
         self.session(created=-86400)
         self.usage(1,20)

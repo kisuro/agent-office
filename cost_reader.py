@@ -85,8 +85,7 @@ class _Session:
     created: float
     provider: str
     billing: str
-    unsupported: bool = False
-    model: str = ''
+    contexts: list = field(default_factory=list)
     turn: str = ''
     first: str = ''
     roots: dict = field(default_factory=dict)
@@ -105,15 +104,12 @@ class _Session:
         event = p.get('type')
         if kind == 'turn_context' or (kind == 'event_msg' and event in ('task_started', 'turn_started')):
             turn = anon(p.get('turn_id')) or (self.turn if kind == 'turn_context' else '')
-            if turn != self.turn:
-                self.unsupported = False
-                self.model = ''
             self.turn = turn
             self.first = self.first or turn
             if turn and p.get('root_turn_id'):
                 self.roots[turn] = anon(p['root_turn_id'])
-            self.model = _name(p.get('model')) or self.model
-            self.unsupported |= p.get('service_tier') not in (None, 'standard', 'default')
+            self.contexts.append((stamp, len(self.points), turn, _name(p.get('model')),
+                                  p.get('service_tier') not in (None, 'standard', 'default')))
             return
         if kind not in ('event_msg', 'token_usage_record'):
             return
@@ -135,8 +131,9 @@ class _Session:
             if event in sessions.END:
                 if event in ('task_complete', 'turn_complete', 'turn_completed'):
                     self.finished.add(turn)
+                self.contexts.append((stamp, len(self.points), turn, None, False))
                 if self.turn == turn:
-                    self.turn = self.model = ''
+                    self.turn = ''
             if event == 'collab_agent_spawn_end' and not p.get('error'):
                 child = anon(p.get('new_thread_id'))
                 status = p.get('status')
@@ -156,9 +153,10 @@ class _Session:
         if rates.get('plan_type') in ('free', 'go', 'plus', 'pro', 'team', 'business', 'enterprise', 'edu', 'prolite'):
             mode = 'subscription'
         windows = list(_windows(rates)) if mode == 'subscription' else []
-        unsupported = self.unsupported or p.get('service_tier') not in (None, 'standard', 'default')
+        unsupported = p.get('service_tier') not in (None, 'standard', 'default')
         if counts[0] is not None or windows:
-            self.points.append((stamp, counts, last, turn, _name(p.get('model')) or self.model, mode, windows, unsupported))
+            self.points.append((stamp, counts, last, anon(p.get('turn_id')), _name(p.get('model')),
+                                mode, windows, unsupported))
 
     def records(self, family, now):
         root = self
@@ -175,7 +173,29 @@ class _Session:
         # Newer logs may write a typed usage record followed by a cumulative
         # snapshot carrying the plan. Never monetize an explicitly bundled response.
         bundled = {p[1][0] for p in self.points if p[5] == 'subscription'}
-        for stamp, counts, last, turn, model, mode, windows, unsupported in sorted(self.points, key=lambda x:x[0]):
+        # Resolve context in event order, even when usage was appended after
+        # another turn started. File order breaks ties at the same timestamp.
+        contexts = iter(sorted(self.contexts, key=lambda c: c[:2]))
+        context = next(contexts, None)
+        active = ''
+        models = {}
+        for index, point in sorted(enumerate(self.points), key=lambda x:x[1][0]):
+            stamp, counts, last, turn, model, mode, windows, unsupported = point
+            while context and context[:2] <= (stamp, index):
+                _, _, key, name, tier = context
+                if name is None:
+                    if key == active:
+                        active = ''
+                else:
+                    active = key
+                    prior, blocked = models.get(key, ('', False))
+                    models[key] = (name or prior, tier or blocked)
+                context = next(contexts, None)
+            turn = turn or active
+            if turn:
+                inferred, blocked = models.get(turn, ('', False))
+                model = model or inferred
+                unsupported |= blocked
             total = counts[0]
             if total is not None and total in bundled:
                 mode = 'subscription'

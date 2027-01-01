@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const cost=require('../web/cost_math.js');
 const now=43230,day={start:43200,end:129600};
 function row(task,total=1000,extra={}){
- return {task,total,stamp:now,pid:'A',source:'codex',chat:'C',agent:'dev',role:4,description:'Write tests',
+ return {task,total,stamp:now,pid:'A',source:'codex',chat:'C',agent:'C',role:4,description:'Write tests',
   actions:['edit'],cost:1,done:true,...extra}
 }
 const prefs={budgets:{'':{cost:20},A:{cost:5}},choices:{}};
@@ -26,6 +26,14 @@ assert.deepEqual(alerts([row('a',100,{cost:4})]).map(a=>a.level),[80]);
 assert.deepEqual(alerts([row('a',100,{cost:4,stamp:day.start-1})]),[]);
 prefs.rules={warn:50,high:75};
 assert.deepEqual(alerts([row('a',100,{cost:4})]).map(a=>a.level),[75]);
+prefs.budgets={'':{cost:1}};
+prefs.rules={};
+const decimals=Array.from({length:10},()=>row('',10,{cost:0.1}));
+assert.equal(cost.summary(decimals).cost,1);
+assert.deepEqual(alerts(decimals).map(a=>a.level),[100]);
+assert.equal(cost.percentage(0.29,1),29);
+assert.equal(cost.sum([1,-.9]),.1);
+assert.equal(cost.summary([row('',0,{cost:1e-8}),row('',0,{cost:.2})]).cost,.20000001);
 prefs.budgets={};
 prefs.rules={};
 const history=Array.from({length:10},(_,i)=>row('',1000,{stamp:now-(i+1)*600}));
@@ -54,10 +62,18 @@ assert.deepEqual(alerts(list).map(a=>a.kind),['task']);
 assert.equal(alerts(list.slice(1)).length,0);
 const choice={[cost.taskId(unrelated)]:true,[cost.taskId(baseline[4])]:false};
 assert.equal(cost.compare(focus,tasks,JSON.parse(JSON.stringify(choice))).total.median,9000);
+const child=row('child',1,{agent:'helper',description:'Subtask'});
+const parent=row('child',1,{description:'Main request'});
+assert.equal(cost.tasks([child]).get(cost.taskId(child)).description,'');
+assert.equal(cost.tasks([child,parent]).get(cost.taskId(child)).description,'Main request');
 const hidden=cost.tasks(list.map(r=>({...r,description:''})));
 assert.equal(cost.compare(hidden.get(focus.id),hidden).peers[0].reason,'activity');
 const sub=row('sub',0,{billing:'subscription',limits:[{name:'plan',minutes:300,used:10},{name:'plan',minutes:10080,used:45}]});
 const latest={...sub,stamp:now+1,pid:'B',limits:[{name:'plan',minutes:300,used:20,reset:now+3}]};
 assert.deepEqual(cost.limits([latest,sub],now).map(w=>w.used),[20,45]);
 assert.deepEqual(cost.limits([latest,sub],now+3).map(w=>w.used),[45]);
+assert.deepEqual(cost.limits([sub],now+300*60).map(w=>w.used),[45]);
+assert.deepEqual(cost.limits([sub],now+10*86400),[]);
+assert(cost.currentRate({manual:false,stamp:now},now+48*3600-1));
+assert(!cost.currentRate({manual:false,stamp:now},now+48*3600));
 console.log('Cost coverage, budgets, spikes, subagents, comparisons and subscription windows passed');

@@ -45,7 +45,7 @@ window.costMonitor=(()=>{
  function alertText(a){
   const prefix=projectName(a.pid)+' · '+names()[a.unit]+' · ';
   if(a.kind==='budget')return prefix+(a.partial?tr('не менее ','at least '):'')+
-   number(Math.floor(a.value/a.limit*100))+'% '+tr('бюджета','of budget')+' ('+value(a.value,a.unit)+')';
+   number(math.percentage(a.value,a.limit))+'% '+tr('бюджета','of budget')+' ('+value(a.value,a.unit)+')';
   return prefix+(a.kind==='spike'?tr('За 10 мин','In 10 min'):tr('Задача ','Task ')+short(a.task.last.task))+
    ' · '+value(a.value,a.unit)+tr(' при медиане ',' vs. median ')+value(a.base,a.unit)
  }
@@ -153,7 +153,7 @@ window.costMonitor=(()=>{
     const track=el('progress');track.max=limit;track.value=Math.min(n,limit);
     track.setAttribute('aria-label',names()[unit]+(partial?' · '+incomplete():''));
     box.append(track);
-    if(!partial)box.append(el('p',n>limit?tr('Бюджет превышен','Budget exceeded'):tr('Остаток ','Remaining ')+value(limit-n,unit)))
+    if(!partial)box.append(el('p',n>limit?tr('Бюджет превышен','Budget exceeded'):tr('Остаток ','Remaining ')+value(math.sum([limit,-n]),unit)))
    }
    if(partial)box.append(el('p',unit==='cost'&&limit?tr('Часть расходов оценить не удалось. Остаток бюджета неизвестен.','Some usage has no cost estimate. The remaining budget is unknown.'):incomplete(),'costNotice'));
    body.push(box)
@@ -228,7 +228,8 @@ window.costMonitor=(()=>{
    body.push(line(el('b',names()[unit]),el('span',value(task.values[unit],unit)+(task.values.missing[unit]?' · '+incomplete():'')+
     tr(' · медиана ',' · median ')+value(median,unit)+' ('+count+')')))
   }
-  if(!comparison.peers.some(p=>p.selected))body.push(el('p',tr('Совпадений пока нет. Выберите задачи для сравнения.','No matches yet. Choose tasks to compare.')));
+  if(!comparison.peers.length)body.push(el('p',tr('Пока нет других завершённых задач для сравнения.','No other completed tasks to compare yet.')));
+  else if(!comparison.peers.some(p=>p.selected))body.push(el('p',tr('Совпадений пока нет. Выберите задачи для сравнения.','No matches yet. Choose tasks to compare.')));
   if(units.some(u=>comparison[u].count<5))body.push(el('p',tr('Для предупреждения нужно пять сопоставимых задач по каждому показателю.','Alerts require five comparable tasks per metric.')));
   const peers=comparison.peers.sort((a,b)=>Number(b.selected)-Number(a.selected)||b.peer.last.stamp-a.peer.last.stamp);
   for(const {peer,reason,selected:included} of peers){
@@ -368,13 +369,15 @@ window.costMonitor=(()=>{
   find('costUpdated').textContent=(report.refreshFailed?tr('Не удалось обновить тарифы. ','Couldn’t update rates. '):'')+
    (report.updated?'OpenRouter · '+tr('Последняя проверка ','Last checked ')+time(report.updated):tr('Официальные тарифы недоступны.','Official rates unavailable.'));
   find('costPrices').replaceChildren(...matches.map(r=>{
-   const title=(r.manual?tr('Ваш тариф · приоритет','Your rate · takes priority'):tr('Официальный тариф','Official rate'))+' · '+time(r.stamp);
+   const title=(r.manual?tr('Ваш тариф · приоритет','Your rate · takes priority'):
+    math.currentRate(r,report.now)?tr('Официальный тариф','Official rate'):
+     tr('Срок действия официального тарифа истёк','Official rate expired'))+' · '+time(r.stamp);
    const p=el('div',title);
    p.append(el('p',fields.map(f=>names()[f]+' '+value(r[f],'cost')).join(' · ')));
    return p
   }));
   find('costRestore').hidden=!matches.some(r=>r.manual);
-  find('costRestore').textContent=matches.some(r=>!r.manual)?tr('Вернуться к официальному тарифу','Use official rate'):tr('Удалить свой тариф','Remove custom rate')
+  find('costRestore').textContent=matches.some(r=>math.currentRate(r,report.now))?tr('Вернуться к официальному тарифу','Use official rate'):tr('Удалить свой тариф','Remove custom rate')
  }
  return {clear,sync}
 })();

@@ -3,15 +3,41 @@
 const CostMath=(()=>{
  const defaults={warn:80,high:100,task:2,spike:3};
  const units=['total','cost'];
+ // Keep decimal prices exact through accumulation and threshold checks.
+ function decimal(n){
+  const [base,e='0']=String(n).split('e'),[whole,part='']=base.split('.');
+  return [BigInt(whole+part),Number(e)-part.length]
+ }
+ function sum(values){
+  let total=0n,scale=0;
+  for(const n of values){
+   const [amount,e]=decimal(n);
+   if(e<scale){total*=10n**BigInt(scale-e);scale=e}
+   total+=amount*10n**BigInt(e-scale)
+  }
+  return Number(total+'e'+scale)
+ }
+ function percentage(used,limit){
+  const [u,a]=decimal(used),[v,b]=decimal(limit);
+  return Number(u*100n*10n**BigInt(Math.max(0,a-b))/(v*10n**BigInt(Math.max(0,b-a))))
+ }
+ function reached(value,base,multiple,divisor=1){
+  const [v,a]=decimal(value),[b,e]=decimal(base),[m,f]=decimal(multiple);
+  return v*BigInt(divisor)*10n**BigInt(Math.max(0,a-e-f))>=b*m*10n**BigInt(Math.max(0,e+f-a))
+ }
  function summary(rows){
   const sums={},missing={};
   for(const field of [...units,'input','read','write','output']){
    sums[field]=null;
+   const prices=[];
    missing[field]=false;
    for(const row of rows){
-    if(row[field]!=null)sums[field]=(sums[field]??0)+row[field];
+    if(row[field]!=null){
+     if(field==='cost')prices.push(row[field]);else sums[field]=(sums[field]??0)+row[field]
+    }
     if(row.partial||row[field]==null)missing[field]=true
    }
+   if(prices.length)sums[field]=sum(prices)
   }
   return {...sums,missing}
  }
@@ -31,7 +57,7 @@ const CostMath=(()=>{
    if(!id)continue;
    items.sort((a,b)=>a.stamp-b.stamp);
    const latest=new Map(items.map(r=>[r.agent,r]));
-   const last=items.at(-1),description=items.find(r=>r.description)?.description||'';
+   const last=items.at(-1),description=items.find(r=>r.agent===r.chat&&r.description)?.description||'';
    result.set(id,{id,items,last,description,done:[...latest.values()].every(r=>r.done),
     values:summary(items),roles:new Set(items.map(r=>r.role).filter(r=>r>=0)),
     actions:new Set(items.flatMap(r=>r.actions||[])),words:keywords(description)})
@@ -41,7 +67,7 @@ const CostMath=(()=>{
  function median(values){
   if(!values.length)return null;
   const sorted=values.slice().sort((a,b)=>a-b),mid=Math.floor(values.length/2);
-  return values.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])/2
+  return values.length%2?sorted[mid]:sum([sorted[mid-1],sorted[mid]])/2
  }
  // Local keyword matching only. Fall back to the work pattern if text was filtered.
  function keywords(text){
@@ -90,11 +116,11 @@ const CostMath=(()=>{
    for(const unit of units){
     const limit=settings.budgets[pid]?.[unit],value=usage[unit];
     if(limit&&value!=null){
-     const level=[rules.high,rules.warn].find(n=>value>=limit*n/100);
+     const level=[rules.high,rules.warn].find(n=>reached(value,limit,n,100));
      if(level)result.push({kind:'budget',pid,unit,value,limit,level,partial:usage.missing[unit],key:[day.start,pid,unit,level]})
     }
     const base=spike.base[unit];
-    if(base>0&&!spike.usage.missing[unit]&&spike.usage[unit]>=rules.spike*base)
+    if(base>0&&!spike.usage.missing[unit]&&reached(spike.usage[unit],base,rules.spike))
      result.push({kind:'spike',pid,unit,value:spike.usage[unit],base,key:['spike',spike.current,pid,unit]})
    }
   }
@@ -103,7 +129,7 @@ const CostMath=(()=>{
    const comparison=compare(task,pool,settings.choices[task.id]);
    for(const unit of units){
     const {count,median:base}=comparison[unit];
-    if(count>=5&&base>0&&!task.values.missing[unit]&&task.values[unit]>=rules.task*base)
+    if(count>=5&&base>0&&!task.values.missing[unit]&&reached(task.values[unit],base,rules.task))
      result.push({kind:'task',pid:task.last.pid,task,unit,value:task.values[unit],base,key:['task',task.id,unit]})
    }
   }
@@ -119,8 +145,9 @@ const CostMath=(()=>{
      latest.set(key,{...limit,stamp:r.stamp,provider:r.provider||r.source})
    }
   }
-  return [...latest.values()].filter(l=>l.reset==null||l.reset>now)
+  return [...latest.values()].filter(l=>(l.reset??l.stamp+l.minutes*60)>now)
  }
- return {defaults,group,summary,tasks,taskId,compare,alerts,limits}
+ function currentRate(rate,now){return !rate.manual&&rate.stamp<=now&&now<rate.stamp+48*3600}
+ return {defaults,percentage,sum,currentRate,group,summary,tasks,taskId,compare,alerts,limits}
 })();
 if(typeof module!=='undefined')module.exports=CostMath;
