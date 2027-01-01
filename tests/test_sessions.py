@@ -520,6 +520,44 @@ class Files(unittest.TestCase):
         self.assertNotRegex(str(card),'Check panel|Ignore')
         self.assertNotEqual(card['status'],'done')
 
+    def test_mission_late_text_is_bound_to_original_turn(self):
+        import conversations, missions
+        from types import SimpleNamespace
+        p=self.write()
+        self.write('A','pipeline_developer')
+        for turn, label in [('step','First'),('next','Second')]:
+            if turn=='next':
+                self.append(p,'task_complete',turn_id='step')
+                self.append(p,'task_started',turn_id=turn)
+            self.append(p,'plan_update',plan=[dict(id='impl',step=label,status='in_progress')])
+        for turn, text in [('next','Review menu'),('step','Build panel')]:
+            self.append(p,'collab_agent_spawn_end',new_thread_id='A',turn_id=turn,
+                        step_id='impl',call_id='reused',prompt=text)
+        cards=self.mission_scan()
+        local=SimpleNamespace(chat=conversations.index(self.watch,'Catalog'))
+        by_title={card['title']:missions.messages(local,self.roots,'Catalog',card) for card in cards}
+        self.assertEqual(set(by_title),{'First','Second'})
+        for title, expected in [('First','Build panel'),('Second','Review menu')]:
+            self.assertEqual([e['text'] for e in by_title[title]['events'] if 'text' in e],[expected])
+
+    def test_mission_tail_preserves_request(self):
+        p=self.write()
+        self.append(p,'plan_update',plan=[dict(step='Before',status='pending')])
+        [initial]=self.mission_scan()
+        for _ in range(32):
+            self.response(p,'function_call_output',output='private output'*5600)
+        self.append(p,'plan_update',turn_id='step',root_turn_id='root',
+                    plan=[dict(step='After',status='in_progress')])
+        for cold in (False,True):
+            if cold:self.watch=sessions.Scanner(self.home)
+            [card]=self.mission_scan()
+            self.assertEqual(card['id'],initial['id'])
+            self.assertEqual(card['steps'][0]['title'],'After')
+            self.assertTrue(card['partial'])
+            self.assertNotIn('private output',str(card))
+            self.append(p,'plan_update',plan=[dict(step='After',status='completed')])
+            self.assertEqual(self.mission_scan()[0]['steps'][0]['status'],'done')
+
     def test_mission_opencode(self):
         import conversations, missions
         from types import SimpleNamespace

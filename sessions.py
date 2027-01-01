@@ -460,10 +460,14 @@ def read_log(p,roots,cache,now,local=()):
         earlier=s if f.tell()<cutoff else None
         if earlier is not None:
             s=dict(**h,pid=pid,stamp=0,phase='unknown',action='unknown')
+            carry=('work','tokenCount','usageStamp')
             if pid in local:
-                s['_missions']={}
-                s['_partial']=True
-            for key in ('work','tokenCount','usageStamp'):
+                # The prefix pass may cross a turn boundary. Retain identity and
+                # sanitized projections only, not calls, raw output or operations.
+                carry+=('turn','own_turn','began','phase','stamp','_missions')
+                current=earlier['_missions'].get(earlier.get('own_turn'))
+                if current:current['partial']=True
+            for key in carry:
                 if key in earlier:s[key]=earlier[key]
         offset=f.tell()
         while offset<st.st_size:
@@ -483,8 +487,14 @@ def read_log(p,roots,cache,now,local=()):
                 rec=obj(json.loads(raw))
                 if prefix:
                     update(earlier,rec,timing_only=True)
-                    for key in ('work','tokenCount','usageStamp'):
+                    for key in carry:
                         if key in earlier:s[key]=earlier[key]
+                    if '_missions' in s and rec.get('type')=='event_msg':
+                        data=obj(rec.get('payload'))
+                        event=data.get('type')
+                        stamp=when(rec.get('timestamp'))
+                        if 0<stamp<=now+30 and (event in ('task_started','turn_started') or event in END):
+                            missions.observe(s,data,stamp,[],'',{},event in END,partial=True)
                 elif '_missions' in s:
                     links=s.get('links',[])
                     update(s,rec)

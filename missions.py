@@ -75,7 +75,7 @@ def _record(bucket, kind, sender, receiver, stamp, call='', step=''):
     bucket['stamp'] = max(stamp, bucket['stamp'])
 
 
-def observe(state, payload, stamp, links, call, args, terminal):
+def observe(state, payload, stamp, links, call, args, terminal, partial=False):
     """Fold one parsed log record. Explicit turn references win over file order."""
     event = payload['type']
     turns = state['_missions']
@@ -90,7 +90,7 @@ def observe(state, payload, stamp, links, call, args, terminal):
         if state['own_turn'] not in turns and len(turns) >= MAX_TURNS:
             turns.pop(next(iter(turns)))
         bucket = turns.setdefault(state['own_turn'], _new(state['turn'], stamp))
-        bucket['partial'] = bool(state.get('_partial'))
+        bucket['partial'] |= partial
         _record(bucket, 'start', who, '', stamp)
         return
     bucket = turns.get(ref or state.get('own_turn'))
