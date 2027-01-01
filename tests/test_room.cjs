@@ -442,6 +442,27 @@ console.log('Weather transitions and cat circuit leave the empty office interact
  console.log('Generic role desks, source badges and distinct hit targets passed')
 }
 
+{
+ const guardian={id:'g1',generic:true,roleName:'Guardian',tool:'codex',text:'Checking'};
+ const group=Array.from({length:8},()=>[]);
+ group[0]=[guardian,{...guardian,id:'g2',waiting:true},
+  {...guardian,id:'other',tool:'api'},{...guardian,id:'peer',roleName:'Explore',nickname:'Guardian'}];
+ const cap=env.guardCap;
+ let count=0;
+ env.guardCap=ctx=>{count++;cap(ctx)};
+ const scene=env.paint(c,{}, {},new Set([0]),'alone',1,true,false,[],{notes:group,scale:.2},0);
+ assert.equal(count,2);
+ assert.equal(scene.hits.length,4);
+ for(const elapsed of [.01,1,12]){
+  count=0;
+  const away=[{...guardian,i:0,slot:0,elapsed}];
+  env.paint(c,{}, {},new Set(),'alone',1,false,false,[],{away},2);
+  assert.ok(count>0,'Guardian keeps the cap on the way to the kitchen')
+ }
+ env.guardCap=cap;
+ console.log('Codex Guardian uniform at shared desks, in transit and on break passed')
+}
+
 // Theme changes repaint the plates, but retain labels, positions and arrow targets.
 // The west wing also needs room for a custom role above every agent's name.
 {
