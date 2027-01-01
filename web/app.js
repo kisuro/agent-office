@@ -816,6 +816,24 @@ $('theme').onclick=()=>{
  redrawZoom?.();
  try{localStorage.setItem('ao:theme',lightTheme?'light':'dark')}catch{}
 };
+function rememberFold(section){
+ const key='ao:fold:'+section.dataset.fold;
+ try{
+  const saved=localStorage.getItem(key);
+  if(saved==='open'||saved==='closed')section.open=saved==='open'
+ }catch{}
+ // Opening a section from markup or restoring it can also queue a toggle.
+ let previous=section.open;
+ function save(){
+  if(section.open===previous)return;
+  previous=section.open;
+  try{localStorage.setItem(key,section.open?'open':'closed')}catch{}
+ }
+ section.ontoggle=save;
+ window.addEventListener('pagehide',save); // A reload can precede the queued toggle.
+}
+for(const section of document.querySelectorAll('details[data-fold]'))rememberFold(section);
+missions.restoreTab();
 function syncLanguage(){
  localizeEvents();
  if(!document.documentElement)return;
