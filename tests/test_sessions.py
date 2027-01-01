@@ -185,13 +185,14 @@ class Files(unittest.TestCase):
         self.assertEqual(v['rows'][1]['sender'],first)
         self.assertEqual(v['rows'][2]['status'],'failed')
         self.assertTrue(v['rows'][-1]['hidden'])
-        self.assertNotRegex(str(v),'Секретный|Отдельная|Другой|private')
+        self.assertEqual(v['rows'][-1]['text'],'Секретный пароль […]')
+        self.assertNotRegex(str(v),'Отдельная|Другой|private')
         self.assertEqual(chat(root,first,v['version']),{'unchanged':True})
         self.assertEqual(chat(first,root)['rows'],v['rows'])
         self.assertEqual(chat(root,other)['rows'],[])
         self.assertEqual(chat(first,second)['rows'],[])
         send(a,'parent','reply','Включил поиск в src/view.ts:14.\npassword=sample\nНовый ответ.')
-        self.assertEqual(chat(root,first,v['version'])['rows'][-1]['text'],'Включил поиск в view.ts.\nНовый ответ.')
+        self.assertEqual(chat(root,first,v['version'])['rows'][-1]['text'],'Включил поиск в src/view.ts:14.\nНовый ответ.')
         self.assertEqual(chat(root,second)['rows'][0]['text'],'Отдельная переписка.')
         self.append(a,'collab_agent_interaction_end',receiver_thread_id='parent',prompt='Всё готово.')
         self.assertEqual(chat(root,first)['rows'][-1]['text'],'Всё готово.')
@@ -285,21 +286,58 @@ class Files(unittest.TestCase):
     def test_chat_redaction(self):
         from conversations import clean
         for line in ['Включил кнопку.', 'Подключи проверку.', 'Исключение исправлено.',
-                     'PR #123 готов. ' * 130]:
-            self.assertEqual(clean(line), (line.strip(), False))
-        self.assertEqual(clean('Проверь src/ui/App.tsx:24 и C:\\Users\\demo\\test.py'),
-                         ('Проверь App.tsx и test.py', False))
-        self.assertEqual(clean([{'type':'input_text','text':'Review https://example.org/?token=hidden'},
+                     'PR #123 готов. ' * 130, 'Review -> QA', 'Check commit ' + 'a'*40,
+                     r'Проверь src/ui/App.tsx:24 и C:\Users\demo\test.py', 'Пиши demo@example.org.',
+                     '    sample', '~~~python\nif x < 42: y = {"cost": "$5"}\n~~~', '> status: 12345678901',
+                     'Проверь пароль и ключ.', 'Check password reset and token usage.', 'Token count: 1000',
+                     'Token expired, retrying', 'Токен доступа обновлён.', 'Token usage=10',
+                     'Open https://example.org/a?view=full&n=5 and check .env']:
+            self.assertEqual(clean(line), (line.rstrip(), False))
+        self.assertEqual(clean([{'type':'input_text','text':'Review https://example.org/?token=hidden&ok=1'},
                                 {'type':'text','text':'Then check search.'}]),
-                         ('Review […]\nThen check search.', True))
-        self.assertEqual(clean('Check commit ' + 'a'*40 + ' on main'), ('Check commit […] on main', True))
-        self.assertEqual(clean('Review -> QA'), ('Review → QA', False))
+                         ('Review https://example.org/?token=[…]&ok=1\nThen check search.', True))
         for private in ['Пароль: sample', 'API_KEY=sample', 'ключ доступа: sample',
-                        'password:\nsample', 'Authorization: Bearer sample', '    sample',
-                        '~~~python\nsample\n~~~', '-----BEGIN PRIVATE KEY-----\nsample\n-----END PRIVATE KEY-----']:
+                        'password:\nsample', 'Authorization: Bearer sample', 'DB_PASSWORD="sample value"',
+                        '-----BEGIN PRIVATE KEY-----\nsample\n-----END PRIVATE KEY-----']:
             self.assertEqual(clean(private), ('', True))
             self.assertEqual(clean('До.\n'+private+'\nПосле.'), ('До.\nПосле.', True))
-        self.assertEqual(clean('Пиши demo@example.org после проверки.'), ('Пиши […] после проверки.', True))
+        for private in ['password=sample', 'Bearer sample', 'токен доступа: sample', '--token sample',
+                        'https://user:sample@example.org/path', 'https://example.org/#invite=sample',
+                        '{"apiKey":"sample with spaces","status":"sent"}', 'Authorization: Basic sample',
+                        'Authorization: token sample', 'Bearer\nsample',
+                        'sk-proj-sample123456789', 'ghp_sample123456789', 'Cookie: session=sample']:
+            text,hidden=clean('Before '+private+'\nAfter')
+            self.assertTrue(hidden,private)
+            self.assertNotIn('sample',text)
+            self.assertIn('Before',text)
+            self.assertIn('After',text)
+
+    def test_local_text_scope_and_delivery(self):
+        main=self.write()
+        self.write('A','pipeline_qa')
+        other=self.write('other',folder=1)
+        self.append(other,'agent_message',phase='commentary',message='RemoteOnly /web/page')
+        self.append(other,'plan_update',plan=[dict(step='RemoteOnly',status='in_progress')])
+        self.append(other,'collab_agent_spawn_end',new_thread_id='B',prompt='RemoteOnly')
+        body='Check /web/app.js:10\n'+'One. Two. Three. Four. '*25+'\nurl?token=sample&ok=1'
+        masked=body.replace('sample','[…]')
+        self.append(main,'agent_message',phase='commentary',message=body)
+        self.response(main,'function_call',name='send_message',call_id='msg',
+                      arguments=json.dumps(dict(target='A',message=body)))
+        self.response(main,'function_call_output',call_id='msg',output='{"status":"sent"}')
+        snapshot=self.watch.scan(self.roots,local={'Catalog'})
+        root=sessions.observe.anon('parent')
+        rows=self.watch.operations['Catalog'][root,root]
+        self.assertEqual(rows[1]['label'],masked)
+        self.assertEqual(rows[0]['dispatch']['text'],masked)
+        self.assertTrue(rows[0]['dispatch']['hidden'])
+        self.assertEqual(rows[0]['dispatch']['status'],'sent')
+        self.assertNotRegex(str(self.watch.cache.values()),'RemoteOnly|sample')
+        self.assertNotRegex(str(snapshot),'RemoteOnly|sample|web/app|dispatch')
+        self.assertFalse(self.watch.operations['Inventory'])
+        self.watch.scan(self.roots,local=set())
+        self.assertFalse(self.watch.operations['Catalog'])
+        self.assertNotIn('web/app',str(self.watch.cache.values()))
 
     def test_two_way_exchange_and_expiry(self):
         main=self.write()
@@ -384,15 +422,14 @@ class Files(unittest.TestCase):
                       arguments=json.dumps(dict(target='/root',message='Готово. Токен доступа скрыт.')))
         self.response(a,'function_call_output',call_id='return',output='{"status":"sent"}')
         rows=scan()
-        self.assertEqual(rows[root,root][0]['dispatch']['text'],'Готово.')
+        self.assertEqual(rows[root,root][0]['dispatch']['text'],'Готово. Токен доступа скрыт.')
         self.assertEqual(rows[root,root][0]['dispatch']['recipients'],[dict(role=-1,session=root,actor='')])
-        self.assertNotIn('Токен',str(self.watch.cache))
         self.append(main,'collab_agent_interaction_end',receiver_thread_id='C',prompt='Проверь пароль.')
         rows=scan()
-        self.assertTrue(rows[root,root][0]['dispatch']['hidden'])
+        self.assertEqual(rows[root,root][0]['dispatch']['text'],'Проверь пароль.')
+        self.assertFalse(rows[root,root][0]['dispatch']['hidden'])
         self.assertTrue(rows[root,root][0]['dispatch']['unresolved'])
         self.assertNotIn('dispatch',str(self.watch.operations['Inventory']))
-        self.assertNotIn('пароль',str(self.watch.cache))
         with patch.dict(os.environ,OFFICE_PLAN_TITLES='0'):
             self.watch=sessions.Scanner(self.home)
             self.assertFalse(scan())
@@ -669,7 +706,7 @@ class Files(unittest.TestCase):
             plan('Keep me private')
             self.assertFalse(self.watch.details['Catalog'])
         plan('Review password=secret')
-        self.assertFalse(self.watch.details['Catalog'])
+        self.assertEqual(self.watch.details['Catalog'][main][2]['step'],'Review password=[…]')
         self.response(p,'function_call',name='exec_command',arguments='{"cmd":"npm test"}')
         item=next(e for e in self.watch.scan(self.roots)['Catalog']['items'] if not e['actor'])
         self.assertEqual(item['action'],'test')
@@ -753,9 +790,9 @@ class Files(unittest.TestCase):
         details=self.watch.details['Catalog']
         self.assertEqual(details[a][2],{'assignment':'Проверь фильтры каталога'})
         self.assertEqual(details[b][2],{'assignment':'Протестируй меню списка'})
-        self.assertNotIn(sessions.observe.anon('D'),details)
+        self.assertEqual(details[sessions.observe.anon('D')][2]['assignment'],'Проверь пароль […]')
         self.assertFalse(self.watch.details['Inventory'])
-        self.assertNotRegex(str(details),'secret|пароль|private|чуж|sensitive')
+        self.assertNotRegex(str(details),'secret|пароль 123|private|чуж|sensitive')
         self.assertNotRegex(str(board),'assignment|фильтры|меню')
         self.append(first,'task_complete')
         self.append(first,'task_started',turn_id='another')
@@ -914,18 +951,18 @@ class Files(unittest.TestCase):
 
     def test_only_safe_progress(self):
         main=self.write()
-        self.assertEqual(sessions.task_details.assignment('Проверь правки в web/src/Toolbar.tsx.'),'Проверь правки в Toolbar.tsx')
-        self.assertFalse(sessions.task_details.assignment('Проверь токен доступа'))
+        self.assertEqual(sessions.task_details.assignment('Проверь правки в web/src/Toolbar.tsx.'),'Проверь правки в web/src/Toolbar.tsx')
+        self.assertEqual(sessions.task_details.assignment('Проверь токен доступа'),'Проверь токен доступа')
         def message(phase,role,text):
             self.response(main,'message',phase=phase,role=role,content=[{'type':'output_text','text':text}])
             self.watch.scan(self.roots)
             return self.watch.details['Catalog']
         self.assertFalse(message('commentary','user','Проверяю сообщения'))
         self.assertFalse(message('final_answer','assistant','Проверяю итог'))
-        self.assertFalse(message('commentary','assistant','Проверяю пароль 123'))
-        self.assertFalse(message('commentary','assistant','Проверяю https://example.com'))
-        self.assertFalse(message('commentary','assistant','Проверяю /tmp/example/private'))
-        self.assertFalse(message('commentary','assistant','Цель: Проверяю пароль 123'))
+        for line in ('Проверяю пароль 123','Проверяю https://example.com','Проверяю /tmp/example/private',
+                     'Цель: Проверяю пароль 123'):
+            detail=next(iter(message('commentary','assistant',line).values()))[2]
+            self.assertEqual(detail['progress'],line.removeprefix('Цель: ').replace('123','[…]'))
         self.assertFalse(message('final_answer','assistant','Цель: Проверить ограничение'))
         self.assertFalse(message('commentary','user','Цель: Проверить ограничение'))
         data=message('commentary','assistant','Проверяю правки в списке. Остальной текст.')
@@ -986,16 +1023,18 @@ class Files(unittest.TestCase):
             self.append(main,'agent_message',phase='commentary',message=text)
             return check()
         self.assertEqual(comment('Проверяю фильтр.'),'Проверяю фильтр')
-        self.assertFalse(comment('Нашёл пароль. Дальше идёт закрытый текст.'))
-        self.assertFalse(comment('Описание в https://invalid.example'))
-        self.assertEqual(comment('Исправлена сортировка. API key: закрытый текст.'),'Исправлена сортировка')
-        self.assertEqual(comment('Тесты прошли.\n```\nзакрытый текст\n```'),'Тесты прошли')
+        self.assertEqual(comment('Нашёл пароль.'),'Нашёл пароль')
+        self.assertEqual(comment('Описание в https://invalid.example'),'Описание в https://invalid.example')
+        self.assertEqual(comment('Исправлена сортировка. API key: sample.'),'Исправлена сортировка. API key:[…]')
+        self.assertFalse(comment('password=sample'))
+        self.assertEqual(comment('Проверяю тесты.\n~~~\nstatus = 42\n~~~'),'Проверяю тесты')
         self.response(main,'reasoning',summary='закрытый текст')
         self.response(main,'message',role='user',phase='commentary',content=[dict(type='output_text',text='закрытый текст')])
-        self.assertEqual(check(),'Тесты прошли')
+        self.assertEqual(check(),'Проверяю тесты')
         self.response(main,'message',role='assistant',phase='final_answer',content=[dict(type='output_text',text='закрытый текст')])
         self.assertFalse(check())
-        self.assertNotRegex(str(self.watch.cache),'закрытый|пароль|invalid.example|API key')
+        self.assertIn('status = 42',str(self.watch.cache))
+        self.assertNotRegex(str(self.watch.cache),'закрытый|sample')
         with patch.dict(os.environ,OFFICE_PLAN_TITLES='0'):
             self.watch=sessions.Scanner(self.home)
             self.assertFalse(check())
@@ -1284,7 +1323,7 @@ class Files(unittest.TestCase):
                 self.assertEqual(self.oc_progress(db),({},[]))
                 self.assertFalse(self.watch.operations['Catalog'])
             self.assertEqual(self.oc_progress(db),(details,rows))
-            comment(2,'Нашёл пароль. Скрытый текст.')
+            comment(2,'пароль: Скрытый')
             current,history=self.oc_progress(db)
             self.assertNotIn('progress',current)
             self.assertNotIn('progressAt',current)
@@ -1332,7 +1371,7 @@ class Files(unittest.TestCase):
             self.assertIn('progress',details)
             previous=next(iter(self.watch.operations['Catalog'].values()))
             self.assertEqual([r['kind'] for r in previous],['commentary','call'])
-            hidden=json.dumps(dict(phase='commentary',text='Нашёл пароль.'))
+            hidden=json.dumps(dict(phase='commentary',text='пароль: Скрытый'))
             for i in range(5):
                 db.execute("INSERT INTO session_message VALUES (?,'parent','assistant',?,?,?,'{}')",
                            (str(i),i+2,t,t-500))
@@ -1491,6 +1530,11 @@ class Files(unittest.TestCase):
             self.assertEqual([(r['sender'],r['text']) for r in result['rows']],[(b,'Task 1'),(b,'Task 2'),(a,'Done')])
             self.assertTrue(result['rows'][0]['hidden'])
             self.assertEqual(read(result['version']),dict(unchanged=True))
+            long_text='Review /web/page:42. '*3300+'Done'
+            db.execute("UPDATE session_part SET data=json_set(data,'$.state.input.prompt',?) WHERE ordinal=1 AND type='tool'",
+                       (long_text+'\nAPI_KEY=sample',))
+            db.commit()
+            self.assertEqual(read(result['version'])['rows'][0]['text'],long_text)
             db.execute("UPDATE session_v2 SET directory=? WHERE id='child'",(str(self.folders[1]),))
             db.commit()
             self.assertEqual(read(),dict(rows=[],partial=True))
@@ -1671,7 +1715,7 @@ class Files(unittest.TestCase):
         index=self.home/'session_index.jsonl'
         index.write_text(json.dumps(dict(id='parent',thread_name='Товары в каталоге'))+'\n')
         self.append(parent,'collab_agent_spawn_end',new_thread_id='R',prompt='Проверь меню товара.')
-        self.append(qa,'collab_agent_interaction_end',sender_thread_id='A',receiver_thread_id='R',prompt='Сверь панель инструментов.')
+        self.append(qa,'collab_agent_interaction_end',sender_thread_id='A',receiver_thread_id='R',prompt='Сверь панель инструментов. https://example.org/?token=sample&tab=1')
         writer=self.write('writer','copy_editor',1)
         for i in range(5):
             self.append(writer,'exec_command_begin',call_id=str(i),command='pytest')
@@ -1823,11 +1867,11 @@ class Files(unittest.TestCase):
             history=c.get(left+suffix).raise_for_status().json()['rows']
             pair='/chat/'+review_item['actor']+'/'+next(x['actor'] for x in result['items'] if x['role']==6)
             chats=c.get(left+pair).raise_for_status().json()
-            self.assertEqual(chats['rows'][-1]['text'],'Сверь панель инструментов.')
+            self.assertEqual(chats['rows'][-1]['text'],'Сверь панель инструментов. https://example.org/?token=[…]&tab=1')
             self.assertEqual(c.get(left+pair,params={'version':chats['version']}).json(),{'unchanged':True})
             self.assertEqual(c.get(right+pair).json()['rows'],[])
             self.assertEqual(c.get(left+pair,headers={'X-Forwarded-For':'127.0.0.1'}).status_code,403)
-            self.assertEqual(history[0]['dispatch']['text'],'Сверь панель инструментов.')
+            self.assertEqual(history[0]['dispatch']['text'],'Сверь панель инструментов. https://example.org/?token=[…]&tab=1')
             self.assertEqual(history[0]['dispatch']['sender']['role'],6)
             self.assertEqual(history[0]['dispatch']['recipients'][0]['role'],5)
             self.assertEqual(history[1],dict(stamp=review_item['progressAt'],kind='commentary',label='Проверяю правки в списке.'))
@@ -1837,9 +1881,9 @@ class Files(unittest.TestCase):
             self.assertEqual(c.get(right+suffix).json()['rows'],[])
             self.assertNotIn('operations',str(result))
             self.assertNotRegex(c.get(left,headers={'X-Forwarded-For':'127.0.0.1'}).text,
-                                'Verify the product|List.tsx|assignment|меню товара|Проверяю правки|progress|activity|dispatch|Сверь|sessionTitle|Товары в каталоге')
+                                'Verify the product|List.tsx|assignment|меню товара|Проверяю правки|progress|activity|dispatch|Сверь|example.org|sample|sessionTitle|Товары в каталоге')
             with closing(sqlite3.connect(self.root/'.local/share/agent-office-server/office.db')) as db:
-                self.assertNotRegex(str(db.execute('SELECT payload FROM snapshots').fetchall()),'Verify the product|List.tsx|assignment|меню товара|progress|activity|chatLink|Task 1|Done|secret|sameErrorCount')
+                self.assertNotRegex(str(db.execute('SELECT payload FROM snapshots').fetchall()),'Verify the product|List.tsx|assignment|меню товара|progress|activity|chatLink|example.org|Сверь|Task 1|Done|secret|sameErrorCount')
             stop(running[-1])
             # The persisted snapshot can predate the restarted collector and
             # its in-memory operation history. Wait for a fresh scan.

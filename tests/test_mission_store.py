@@ -40,6 +40,20 @@ class Archive(unittest.TestCase):
         store.save(self.folder, {self.key:[self.card]}, self.now, lambda: {})
         self.assertIsNone(self.read())
 
+    def test_live_labels_stay_out_of_archive(self):
+        self.card['title'] = 'Check https://example.org/navigation'
+        self.step['title'] = 'Review web/app.js:14'
+        self.save(self.card)
+        live = store.read(self.folder, self.key, self.now, mid=self.card['id'], live=[self.card])
+        self.assertEqual(live['title'], self.card['title'])
+        self.assertEqual(live['steps'][0]['title'], self.step['title'])
+        self.assertEqual(self.read()['title'], '')
+        self.assertEqual(self.read()['steps'][0]['title'], '')
+        stale = store.read(self.folder, self.key, self.now, mid=self.card['id'],
+                           live=[dict(self.card, stamp=self.now-1)])
+        self.assertEqual(stale['steps'][0]['title'], '')
+        self.assertNotIn(b'web/app.js', (self.folder/'missions.sqlite3').read_bytes())
+
     def test_late_event_and_expiry(self):
         self.save(self.card)
         self.now += 1

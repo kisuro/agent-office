@@ -4,6 +4,8 @@ import re
 import shlex
 from pathlib import PurePosixPath
 
+import local_text
+
 AGE = 120
 HISTORY_LIMIT = 100
 PRIVATE = re.compile(
@@ -40,15 +42,14 @@ def title(text,limit=120):
     return text if len(text)<=limit else text[:limit-1].rstrip()+'…'
 
 
-def public_line(line,limit=120):
-    # Keep only basenames for standalone source paths. Other paths,
-    # URLs and secret-like strings fail closed.
-    line=line.strip(' -*.').replace('`','')
-    if PRIVATE.search(line):return ''
-    def shorten(match):
-        path=match.group()
-        return files([path]) or path
-    return title(re.sub(r'(?<!\S)[\w./-]+/[\w.-]+(?=\s|[,.;)]|$)',shorten,line),limit)
+def caption(text, limit=120):
+    """Shorten an already masked local label. Stored descriptions still use title()."""
+    line=' '.join(text.split())
+    return line if len(line)<=limit else line[:limit-1].rstrip()+'…'
+
+
+def public_line(text):
+    return caption(local_text.redact(text)[0])
 
 
 def short_line(text, pattern):
@@ -57,19 +58,17 @@ def short_line(text, pattern):
     candidates=[]
     for line in re.split(r'[\r\n]|(?<=[.!?])\s+',text[:2400])[:8]:
         marker=re.match(r'(?i)^(?:цель|goal)\s*:\s*(.+)',line.strip(' -*'))
-        if marker:return public_line(marker[1])
+        if marker:return caption(marker[1].rstrip('.'))
         line=re.sub(r'(?i)^(?:задача|поручение|task|assignment|reviewer|qa|designer)\s*:\s*','',line.strip())
-        line=public_line(line)
+        line=caption(line.strip(' -*.'))
         if pattern.match(line):candidates.append(line)
     # "Запускаю тесты. Проверяю, что ..." describes a single activity.
     return next((s for s in candidates if CONDITION.search(s)),candidates[0] if candidates else '')
 
 
-def assignment(text):
-    if isinstance(text,list):
-        text=next((x.get('text') for x in text[:8] if isinstance(x,dict)
-                   and x.get('type') in ('text','input_text') and isinstance(x.get('text'),str)),None)
-    return short_line(text,TASK)
+def assignment(value):
+    text=local_text.redact(message_text(value))[0]
+    return short_line(text,TASK) or caption(text.split('\n',1)[0].rstrip('.'))
 
 
 def commentary_text(p):
@@ -85,7 +84,7 @@ def commentary_text(p):
         if p.get('type')=='message' and p.get('role')=='assistant':types=('output_text',)
         elif p.get('type') in ('agentMessage','agent_message','AgentMessage'):types=('Text','text')
         else:return ''
-        text=' '.join(x['text'][:2400] for x in content[:8] if isinstance(x,dict)
+        text=' '.join(x['text'] for x in content if isinstance(x,dict)
                       and x.get('type') in types and isinstance(x.get('text'),str))
     return excerpt(text)
 
@@ -102,44 +101,25 @@ def encrypted_message(value):
     return bool(re.fullmatch(r'gAAAA[A-Za-z0-9_-]{90,}={0,2}',message_text(value).strip()))
 
 
-def message_excerpt(value):
-    """Only explicit outgoing message text, never an entire prompt or a tool reply."""
-    if isinstance(value,list):
-        value=' '.join(x['text'][:2400] for x in value[:8] if isinstance(x,dict)
-                       and x.get('type') in ('text','input_text','Text') and isinstance(x.get('text'),str))
-    return excerpt(value)
-
-
 def excerpt(text):
-    if not isinstance(text,str) or not text.strip():return ''
-    # Stop at the first sensitive sentence or code block. Skipping ahead
-    # could expose its continuation without the marker that made it unsafe.
-    parts=[]
-    for raw in re.split(r'[\r\n]|(?<=[.!?])[ \t]+',text[:2400])[:8]:
-        if not raw.strip():continue
-        if PRIVATE.search(raw) or raw.lstrip().startswith(('```','~~~','>')) or raw.startswith('    '):break
-        line=public_line(raw.strip(),360)
-        if not line or not re.search(r'[^\W\d_]{2,}',line):break
-        if parts and not parts[-1].endswith(('.','?','!','…')):parts[-1]+='.'
-        parts.append(line+('.' if raw.rstrip().endswith('.') and not line.endswith('…') else ''))
-        if len(parts)==3:break
-    return title(' '.join(parts),360)
+    # History retains public text. Only the map and live dispatch need short labels.
+    return local_text.redact(text)[0]
 
 
 def progress_line(text):
     # A new report may describe a finding, a failure or a next step in any
     # language. Action verbs help rank sentences, never gate a new report.
-    parts=re.split(r'(?<=[.!?])\s+',text)
+    parts=re.split(r'[\r\n]+|(?<=[.!?])\s+',text)
     first=parts[0].rstrip('.')
     if any(re.match(r'(?i)^(?:цель|goal)\s*:',p) for p in parts) or PROGRESS.match(first):
-        return short_line(text,PROGRESS) or title(first)
+        return short_line(text,PROGRESS) or caption(first)
     if len(first)<45 and len(parts)>1:
         first=parts[0]+' '+parts[1].rstrip('.')
     if len(first)>120:
         cut=max(first.rfind(c,0,119) for c in (', ',' — ','; '))
         if cut<65:cut=first.rfind(' ',0,119)
         if cut>65:first=first[:cut]+'…'
-    return title(first)
+    return caption(first)
 
 
 def record_comment(state,p,stamp,ref):
@@ -306,7 +286,7 @@ def known_tool(name,args,raw=None):
         label=wrapper(raw or args.get('code')) or shell(args.get('cmd',args.get('command')))
         if label:return label
         if name=='js' and isinstance(args.get('title'),str):
-            return title(args['title'])
+            return public_line(args['title'])
     if name=='apply_patch':return patch_label(raw or args.get('patch'))
     if name in ('read_file','view_image','list_dir','grep_files'):
         subject=files([args.get('path') or args.get('file_path') or args.get('dir_path')])
@@ -555,7 +535,8 @@ def operation(state, event, stamp, call='', action=None, label=None, payload=Non
             row['dispatch']={**row.get('dispatch',{}),**dispatch}
             if row['dispatch'].get('text'):
                 row['dispatch'].pop('encrypted',None)
-                row['dispatch'].pop('hidden',None)
+                if 'text' in dispatch and not dispatch.get('hidden'):
+                    row['dispatch'].pop('hidden',None)
             elif row['dispatch'].get('hidden'):
                 row['dispatch'].pop('encrypted',None)
             row['label']='Сообщение'

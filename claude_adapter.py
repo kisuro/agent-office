@@ -145,7 +145,7 @@ def events(row,sid,details):
             if signal.action=='delegate' and isinstance(data,dict):
                 signal.profile=role_name(data.get('subagent_type'))
                 prompt=data.get('prompt')
-                if details and isinstance(prompt,str) and len(prompt)<=65536:
+                if details and isinstance(prompt,str):
                     from conversations import message_body
                     signal.assignment=message_body(prompt)
             yield signal

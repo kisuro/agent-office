@@ -188,9 +188,16 @@ def read(folder, binding, now, offset=0, mid='', live=()):
             latest = {}
         if card['status'] in ('working', 'waiting') and latest.get('status') != card['status']:
             card['status'] = 'unknown'
-        statuses = {s['id']:s['status'] for s in latest.get('steps', [])}
+        # The archive keeps its stricter labels. Only the matching live scan
+        # can supply local text such as a path or URL to the owner response.
+        if latest.get('title') and card['started'] > now - WEEK:
+            card['title'] = latest['title']
+        steps = {s['id']:s for s in latest.get('steps', [])}
         for step in card['steps']:
-            if step['status'] in ('working', 'waiting') and statuses.get(step['id']) != step['status']:
+            current = steps.get(step['id'], {})
+            if current.get('stamp') == step['stamp'] and current.get('title'):
+                step['title'] = current['title']
+            if step['status'] in ('working', 'waiting') and current.get('status') != step['status']:
                 step['status'] = 'unknown'
     if mid:
         return cards[0] if cards else None

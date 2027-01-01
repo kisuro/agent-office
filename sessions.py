@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 import claude_adapter
+import local_text
 import loop_detector
 import missions
 import observe
@@ -218,7 +219,7 @@ def tool_action(name,args):
 def exchange(s,p,event,stamp,dispatch):
     me=s['actor'] or s['session']
     def assignment(message):
-        if os.getenv('OFFICE_PLAN_TITLES')=='0':return ''
+        if dispatch is None:return ''
         return task_details.assignment(message)
     def assigned(dest,text):
         if not dest or not text:return
@@ -235,10 +236,12 @@ def exchange(s,p,event,stamp,dispatch):
         if dispatch is None:return
         if targets:dispatch['targets']=targets
         if body:
-            text=task_details.message_excerpt(body)
-            if text:dispatch['text']=text
-            elif task_details.encrypted_message(body):dispatch['encrypted']=True
-            else:dispatch['hidden']=True
+            if task_details.encrypted_message(body):
+                dispatch['encrypted']=True
+            else:
+                text,hidden=local_text.redact(task_details.message_text(body))
+                if text:dispatch['text']=text
+                if hidden:dispatch['hidden']=True
         dispatch['status']=status
     def wait_for(ids):
         s['waiting_for']=recipients(ids)
@@ -304,7 +307,9 @@ def exchange(s,p,event,stamp,dispatch):
         if not name:return
         args=parse_object(p.get('arguments') or p.get('input'))
         tool=token(name)
-        if tool=='updateplan':plan_step(s,args.get('plan'));return 'plan'
+        if tool=='updateplan':
+            if dispatch is not None:plan_step(s,args.get('plan'))
+            return 'plan'
         if tool not in AGENT_TOOLS:return tool_action(name,args)
         ids=(args.get('ids') or args.get('targets') or args.get('id') or args.get('target')
              or args.get('agent_id') or args.get('recipient') or args.get('receiver_thread_id'))
@@ -440,13 +445,12 @@ def _codex_warning(s,now):
     return warning
 
 
-def update(s,record,timing_only=False):
+def update(s,record,local):
     p=obj(record.get('payload'))
     event=p.get('type')
     stamp=when(record.get('timestamp'))
     if not stamp or not isinstance(event,str) or stamp>time.time()+30:return
     kind=record.get('type')
-    local=not timing_only and os.getenv('OFFICE_PLAN_TITLES')!='0'
     dispatch={} if local else None
     if kind=='event_msg':
         if event=='token_count':
@@ -484,7 +488,7 @@ def update(s,record,timing_only=False):
             ids=set(re.findall(r'(?<![A-Za-z0-9_-])[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}(?![A-Za-z0-9_-])',p['message']))
             s.update(ticket=ids.pop() if len(ids)==1 else '',pipeline=True)
         if event in ('plan_update','turn_plan_updated'):
-            plan_step(s,p.get('plan'))
+            if local:plan_step(s,p.get('plan'))
             s.pop('progress',None)
             s.pop('activity',None)
             action='plan'
@@ -537,7 +541,7 @@ def update(s,record,timing_only=False):
         if action!='agents':s.pop('waiting_for',None)
         s.update(stamp=stamp,action=action)
 
-def read_log(p,roots,cache,now,local=()):
+def read_log(p,roots,cache,now,local,details):
     if p.is_symlink() or not p.is_file():return
     st=p.stat()
     if now-st.st_mtime>HISTORY:return
@@ -589,12 +593,12 @@ def read_log(p,roots,cache,now,local=()):
             try:
                 rec=obj(json.loads(raw))
                 if prefix:
-                    update(earlier,rec,timing_only=True)
+                    update(earlier,rec,local=False)
                     for key in carry:
                         if key in earlier:s[key]=earlier[key]
                 if '_missions' in s:
                     links=s.get('links',[])
-                    if not prefix:update(s,rec)
+                    if not prefix:update(s,rec,local=pid in details)
                     if rec.get('type') not in ('event_msg','response_item'):continue
                     data=obj(rec.get('payload'))
                     stamp=when(rec.get('timestamp'))
@@ -615,7 +619,7 @@ def read_log(p,roots,cache,now,local=()):
                     if event in ('function_call','custom_tool_call') and task_details.tool_name(data.get('name'))=='update_plan':
                         args=parse_object(data.get('arguments') or data.get('input'))
                     missions.observe(s,data,stamp,fresh,call_id(data),args,event in END,partial=prefix)
-                elif not prefix:update(s,rec)
+                elif not prefix:update(s,rec,local=pid in details)
             except (ValueError,TypeError,RecursionError):continue
         cache[p]=(signature,offset,s)
         return s
@@ -674,7 +678,7 @@ def chat_names(home,wanted):
             key=observe.anon(row.get('id'))
         except (ValueError,TypeError,RecursionError):continue
         if key in wanted and key not in names:
-            names[key]=task_details.title(row.get('thread_name'))
+            names[key]=task_details.public_line(row.get('thread_name'))
             if len(names)==len(wanted):break
     return names
 
@@ -721,7 +725,7 @@ def local_messages(group,histories,details,resolve,now):
                     and owner['action'] in ('message','result','work')):
                 entry=details.setdefault(key,(owner['turn'],owner['stamp'],{}))
                 if entry[2].get('progressAt',0)<=row['stamp']:
-                    entry[2]['dispatch']=info
+                    entry[2]['dispatch']=dict(info,text=task_details.caption(info['text'],360))
                     entry[2].pop('activity',None)
                     entry[2].pop('previous',None)
             if send['status']=='sent':
@@ -750,14 +754,21 @@ class Scanner:
         self.operations={}
         self.missions={}
         self.mission_projects=set()
+        self.detail_projects=set()
 
-    def scan(self,roots,now=None,local=()):
+    def scan(self,roots,now=None,local=None):
         now=time.time() if now is None else now
-        enabled=set(local) if os.getenv('OFFICE_PLAN_TITLES')!='0' else set()
+        # The bridge always passes its local bindings, including an empty set
+        # for remote collectors. Direct Codex-only scans can omit the argument.
+        collect=os.getenv('OFFICE_PLAN_TITLES')!='0'
+        details=set(roots if local is None else local) if collect else set()
+        local=set(local or ())
+        enabled=local if collect else set()
         self.missions={}
         records={pid:{} for pid in enabled}
         oc_records={pid:{} for pid in enabled}
-        if roots!=self.roots or enabled!=self.mission_projects:
+        if roots!=self.roots or enabled!=self.mission_projects or details!=self.detail_projects:
+            self.detail_projects=details
             self.mission_projects=enabled
             self.roots=roots.copy()
             self.refresh=self.rpc_due=0
@@ -786,7 +797,7 @@ class Scanner:
         for path in self.paths:
             try:
                 if not path.resolve().is_relative_to(self.home/'sessions'):continue
-                s=read_log(path,roots,self.cache,now,enabled)
+                s=read_log(path,roots,self.cache,now,enabled,details)
             except (ValueError,TypeError,RuntimeError,OSError,RecursionError):continue
             if not s or not -30<=now-s['stamp']<HISTORY:continue
             for link in s.get('links',[]):
@@ -814,7 +825,7 @@ class Scanner:
                 assignments[s['pid'],key]=s.get('assigned',{})
                 if s.get('waiting_for'):record['waiting_for']=s['waiting_for']
                 self.details[s['pid']].pop(key,None)
-                if os.getenv('OFFICE_PLAN_TITLES')!='0':
+                if s['pid'] in details:
                     self.operations[s['pid']][s['session'],key]=[
                         row for _,row in reversed(s.get('operations',[])) if -30<=now-row['stamp']<HISTORY]
                     if status=='recent':
@@ -913,7 +924,7 @@ class Scanner:
             items=sorted(group.values(),key=lambda x:(x['status'] in ('idle','uncertain'),-x['stamp']))[:60]
             # Match a confirmed delegation to that child's initial turn in
             # this project. A role, a similar name or a shared ticket won't do.
-            if os.getenv('OFFICE_PLAN_TITLES')!='0':
+            if pid in details:
                 for item in items:
                     child=item['actor']
                     began=started.get((pid,child))

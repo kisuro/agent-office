@@ -60,10 +60,11 @@ class Claude(unittest.TestCase):
         return self.scanner.scan(self.roots,time.time()+delay,local={'shop'})['shop']
 
     def test_local_roles_dedup_chat_and_restart(self):
+        assignment='Check the catalog. '+('/web/page:42 '*5100)+'Done'
         self.hook('UserPromptSubmit',prompt='secret prompt')
         self.hook('PreToolUse',tool_name='Agent',tool_use_id='call')
         self.write(message=dict(role='assistant',content=[dict(type='tool_use',id='call',name='Agent',
-            input=dict(subagent_type='Explore',prompt='Check the catalog.'))]))
+            input=dict(subagent_type='Explore',prompt=assignment+'\npassword=secret'))]))
         for agent in ('one','two'):
             self.hook('SubagentStart',agent_id=agent,agent_type='Explore')
             for _ in range(2):
@@ -96,7 +97,8 @@ class Claude(unittest.TestCase):
         self.assertEqual(len(self.scanner.operations['shop'][a,a]),1)
         def chat(actor):
             return conversations.read(conversations.index(self.scanner,'shop'),self.roots,'shop',a,actor)
-        self.assertEqual(chat(b)['rows'][0]['text'],'Check the catalog.')
+        self.assertEqual(chat(b)['rows'][0]['text'],assignment)
+        self.assertTrue(chat(b)['rows'][0]['hidden'])
         self.assertTrue(chat(b)['rows'][-1]['hidden'])
         self.assertFalse(chat(c)['rows'])
         self.assertNotIn('secret',str((self.scanner.claude_cache,self.scanner.details,chat(b))))

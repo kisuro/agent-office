@@ -357,7 +357,7 @@ def chat_rows(parent, child, roots, project, message_body):
                         text = None
                     else:
                         text = body.removesuffix('\n</background-result>')
-                body = message_body(text) if isinstance(text, str) and len(text) <= 65536 else dict(text='', hidden=True)
+                body = message_body(text) if isinstance(text, str) else dict(text='', hidden=True)
                 rows.append(dict(sender=observe.anon('opencode:'+sender), stamp=stamp, status='sent',
                                  kind='delegate' if kind == 'delegate' else 'message', **body))
     except (sqlite3.Error, OSError, RuntimeError, ValueError):
