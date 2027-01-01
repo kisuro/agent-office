@@ -39,7 +39,12 @@ const CostMath=(()=>{
    }
    if(prices.length)sums[field]=sum(prices)
   }
-  return {...sums,missing}
+  // Reference prices are for display only. Budgets and alerts still use API cost.
+  const reference=rows.some(r=>r.referenceCost!=null);
+  const estimates=reference?rows.map(r=>r.cost??r.referenceCost).filter(n=>n!=null):[];
+  sums.estimate=reference?sum(estimates):sums.cost;
+  missing.estimate=reference?missing.total||estimates.length!==rows.length:missing.cost;
+  return {...sums,missing,reference}
  }
  function group(rows,key){
   const groups=new Map();
@@ -89,7 +94,7 @@ const CostMath=(()=>{
    peers.push({peer,reason,selected:choices[peer.id]??!!reason})
   }
   const metrics={};
-  for(const unit of units){
+  for(const unit of [...units,'estimate']){
    const samples=peers.filter(p=>p.selected&&!p.peer.values.missing[unit]).map(p=>p.peer.values[unit]);
    metrics[unit]={count:samples.length,median:median(samples)}
   }
