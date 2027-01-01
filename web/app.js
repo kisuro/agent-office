@@ -1492,36 +1492,72 @@ async function refreshAgent(state){
  }else view.localRows=[];
  if(openedAgent===view&&$('modal').open)drawOperations(view,activityRows(view,data),status)
 }
-function openAgent({label,i,note,index=0,stage,returnTo}){
- const meta=el('div',null,'agentMeta'),focus=el('div',null,'agentFocus'),head=el('div',null,'row opHead');
+function operationWindow(label,...content){
+ const head=el('div',null,'row opHead');
  const count=el('span','0'),list=el('div',null,'opList'),message=el('div','','opHint');
  list.tabIndex=0;
+ head.append(el('b',tr('История операций','Operation history')),count);
+ if(demo&&playing){playing=false;render()}
+ modal(label,...content,head,message,list);
+ $('modal').classList.toggle('agentWindow',true);
+ return {count,message,list}
+}
+function openAgent({label,i,note,index=0,stage,returnTo}){
+ const meta=el('div',null,'agentMeta'),focus=el('div',null,'agentFocus');
  meta.append(dot(i),demo?tr('Симуляция','Simulation'):note.source==='report'?tr('Отчёт · ','Report · ')+note.ticket:
    [project()?.name,note.id&&'ID '+note.id.slice(0,6)].filter(Boolean).join(' · '));
- head.append(el('b',tr('История операций','Operation history')),count);
  const info=el('span'),origin=returnTo||document.activeElement?.dataset.focus;
- if(demo&&playing){playing=false;render()}
  const warning=demo||stage?null:el('div',null,'agentLoop');
  if(warning){warning.role='status';warning.ariaAtomic='true'}
  meta.append(el('span',sourceLabel(note),'agentSource'),info);
- modal(label,meta,...[stage,warning].filter(Boolean),focus,head,message,list);
- $('modal').classList.toggle('agentWindow',true);
- const view=openedAgent={mission:!!stage,i,note,index,project:projectId,demo,step,count,message,list,focus,info,warning,origin,localRows:[]};
+ const controls=operationWindow(label,meta,...[stage,warning].filter(Boolean),focus);
+ const view=openedAgent={mission:!!stage,i,note,index,project:projectId,demo,step,...controls,focus,info,warning,origin,localRows:[]};
  showAgentState(view,note);
  if(demo)drawOperations(view,activityRows(view), tr('Пример · шаг ','Example · step ')+(step+1)+tr(' из ',' of ')+demoSteps.length);
  else refreshAgent()
+}
+function openCat(){
+ const asleep=marks.cat.curl>.7;
+ const view=operationWindow(tr('Офисный кот','Office cat'));
+ // Repeat the cat's routine every three hours so reopening keeps past timestamps.
+ const now=Math.floor(Date.now()/1000),cycle=3*3600;
+ const rows=[
+  [3,tr('Поел','Had a snack')],
+  [10,tr('Походил по офису','Went for a stroll around the office')],
+  [12,tr('Походил по клавиатуре','Walked across the keyboard')],
+  [75,tr('Поспал','Took a nap')],
+  [81,tr('Покакал','Pooped')],
+  [87,tr('Обоссал сумку человека','Pissed on a human’s bag')],
+  [88,tr('Сделал вид, что так и было','Pretended it was already like that')],
+  [89,tr('Почесал ухо','Scratched his ear')],
+  [135,tr('Поспал','Took a nap')]
+ ].map(([minute,label])=>({stamp:now-(now-minute*60)%cycle,label,kind:'event'}));
+ rows.sort((a,b)=>b.stamp-a.stamp);
+ rows.unshift({stamp:now,kind:'event',label:asleep?tr('Мурлыкнул во сне','Purred in his sleep'):tr('Мурлыкнул','Purred')});
+ drawOperations(view,rows,tr('Со слов кота','According to the cat'))
+}
+function catAt(x,y){
+ const cat=marks.cat;
+ if(!cat)return false;
+ // Match the position and rotation of the last painted frame, including the jump.
+ const dx=x-cat.x,dy=y-cat.y+cat.lift;
+ if(cat.curl>.5)return Math.hypot(dx,dy)<Math.max(44,cat.r);
+ const c=Math.cos(cat.angle),s=Math.sin(cat.angle);
+ const along=dx*c+dy*s,across=dy*c-dx*s;
+ return Math.hypot(dx,dy)<cat.r||Math.abs(across)<34&&along> -70&&along<54
 }
 function canvasHit(e){
  const b=canvas.getBoundingClientRect();
  return [(e.clientX-b.left)*canvas.width/b.width-(marks.west||0),(e.clientY-b.top)*1024/b.height]
 }
-canvas.onpointermove=e=>{const [x,y]=canvasHit(e);canvas.style.cursor=agentAt(x,y)||arrowAt(x,y)?'pointer':''};
+canvas.onpointermove=e=>{const [x,y]=canvasHit(e);canvas.style.cursor=agentAt(x,y)||arrowAt(x,y)||catAt(x,y)?'pointer':''};
 canvas.onclick=e=>{
  if(replay)return;
  const [x,y]=canvasHit(e),hit=agentAt(x,y);
  if(hit)return openAgent(hit);
  const edge=arrowAt(x,y);
  if(edge)return openChat(endpoints(edge));
+ if(catAt(x,y))return openCat();
  const i=marks.findIndex(([a,d,w,h])=>Math.abs(x-a)<w/2&&Math.abs(y-d)<h/2);
  if(i===0&&mainOnMap)return notify(tr('Product owner · основной сеанс Codex','Product owner · main Codex session'));
  if(i>=0)filterRole(i);else{let j=people.findIndex(([,,,[a,d,w,h]])=>x>a&&x<a+w&&y>d&&y<d+h);if(j===0&&mainOnMap)return notify(tr('Product owner · основной сеанс Codex','Product owner · main Codex session'));if(j>=0)filterRole(j)}

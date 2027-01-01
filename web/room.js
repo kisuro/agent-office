@@ -1459,5 +1459,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
    c.save();if(!visible.has(i))c.globalAlpha=.86-.08*(overlay.darkness||0);
    badges[i]=badge(c,i,poses[i],compact,badges.filter(Boolean),deskRole(i),counts[i]);c.restore()
  }
+ // Keep a touch target around the cat on small maps, separate from agent hits.
+ badges.cat={...cat,r:Math.min(64,12/(overlay.scale||1))};
  c.restore();badges.west=west;badges.hits=hits;badges.routes=routes;return badges
 }

@@ -1066,7 +1066,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
  },{get:(obj,key)=>obj[key]??(()=>{})});
  ctx.paint=(...args)=>{
   const marks=paintRoom(canvasContext,...args.slice(1));
-  drawn={...args[9],hits:marks.hits};
+  drawn={...args[9],hits:marks.hits,cat:marks.cat};
   return marks
  };
  vm.runInContext("Object.assign(data.snapshot.items[1],{status:'idle',action:'done',stamp:114});render()",ctx);
@@ -1104,6 +1104,20 @@ const flush=()=>new Promise(r=>setImmediate(r));
  assert.equal(typeof queued,'function');
  assert.equal(nodes.room.width,1536);
  assert.doesNotMatch(nodes.active.textContent,/Перерыв|On break/);
+ const clickCat=()=>{
+  const {x,y,lift}=drawn.cat;
+  const point={clientX:(x+drawn.west)*768/nodes.room.width,clientY:(y-lift)/2};
+  nodes.room.onpointermove(point);
+  assert.equal(nodes.room.style.cursor,'pointer');
+  nodes.room.onclick(point);
+  assert.ok(nodes.modal.open);
+  assert.equal(vm.runInContext('openedAgent',ctx),null);
+  const text=read(nodes.contents);
+  assert.doesNotMatch(text,/Токены|Время работы|Tokens|Work time/);
+  nodes.close.onclick();
+  return text
+ };
+ assert.match(clickCat(),/История операций.*Мурлыкнул во сне.*Обоссал сумку человека/);
  console.log('Team walks out once, the doors close and the lights go off');
  const showDevelopers=(ids,away=[])=>{
   const notes=Array.from({length:8},()=>[]);
@@ -1131,6 +1145,7 @@ const flush=()=>new Promise(r=>setImmediate(r));
  const [cx,cy]=westDesk.cap;
  const [mx,my]=ctx.canvasHit({clientX:(cx+480)*768/2016,clientY:cy/2});
  assert.equal(ctx.agentAt(mx,my).note.id,'D1');
+ assert.match(clickCat(),/Мурлыкнул .*Походил по клавиатуре/);
  showDevelopers(['D1'],[{id:'D2',i:4,nickname:'D2'}]);
  assert.equal(nodes.room.width,2500);
  assert.equal(locate('D1').x,westDesk.x);
@@ -1149,6 +1164,13 @@ const flush=()=>new Promise(r=>setImmediate(r));
  showDevelopers(['D3']);
  assert.equal(nodes.room.width,1536);assert.equal(queued,null);
  console.log('Temporary west office, stable desks, pointer targeting, kitchen and return passed');
+ nodes.language.onclick();
+ nodes.demo.onclick();
+ assert.match(clickCat(),/Operation history.*Purred.*Walked across the keyboard/);
+ assert.equal(vm.runInContext('playing',ctx),false);
+ nodes.demo.onclick();await flush();
+ nodes.language.onclick();
+ console.log('Cat history follows the sleeping and walking cat and pauses Simulation');
  {
   const loop={level:'yellow',kind:'tool',attempts:3,sameErrorCount:0,durationSeconds:40,startedAt:960,lastAt:1000,tokens:0};
   const item={role:4,session:'T',actor:'D',source:'log',status:'recent',action:'result',stamp:1000,loop};
