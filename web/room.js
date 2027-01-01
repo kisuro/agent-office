@@ -309,7 +309,10 @@ function wingDesk(slot){
  return {x:-wingColumn*(Math.floor(slot/wingRows.length)+.5),y:wingRows[slot%wingRows.length]}
 }
 function wingLayout(notes,previous=new Map()){
- const members=notes.flatMap((group,i)=>group.length>1?group.map((n,j)=>({i,j,id:n.id})):[]);
+ const members=notes.flatMap((group,i)=>{
+  const shared=group.filter(n=>!n.generic).length>1;
+  return group.flatMap((n,j)=>shared||n.generic?[{i,j,id:n.id}]:[])
+ });
  const free=new Set(members.map((_,j)=>j)),layout=new Map();
  for(const member of members){
   const old=previous.get(member.id);
@@ -1058,6 +1061,26 @@ function gingerCat(c,t){
  orb(c,21,0,2.8,'#653527');c.restore()
 }
 
+const patchNames={codex:'CX',opencode:'OC',claude:'CC',api:'API'};
+function sourcePatch(c,p,tool,scale){
+ const text=patchNames[tool];
+ if(!text)return;
+ const small=scale<.33;
+ c.save();
+ const angle=(p.angle||0)*Math.PI/180;
+ const dx=14*Math.cos(angle)-33*Math.sin(angle);
+ const dy=14*Math.sin(angle)+33*Math.cos(angle);
+ c.translate(p.x+dx,p.y+dy);
+ const width=small?25:Math.min(39,Math.max(28,21/(scale||1)));
+ const h=Math.round(width*.63);
+ rect(c,-width/2,-h/2,width,h,5,'#f2f2f3',graphite);
+ c.fillStyle=graphite;
+ c.textAlign='center';c.textBaseline='middle';
+ setFont(c,Math.round(h*.8));
+ c.fillText(text,0,1,width-4);
+ c.restore()
+}
+
 function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=false,counts=[],overlay={},time=0){
  const notes=overlay.notes||[],arrows=overlay.arrows||[];
  const modelFor=overlay.modelFor||((note,i)=>i);
@@ -1128,7 +1151,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
     coworker(c,photo,i,p,time,modelFor(p.n,i))
    }
    else if(p.w>0){c.save();c.globalAlpha=p.w;upper(c,photo,i,p,time,modelFor(p.n,i));c.restore()}
-   const name=deskRole(i,p.n.owner||main&&i===0);
+   const name=p.n.roleName||deskRole(i,!!p.n.owner);
    p.hit={x:p.x,y:p.y,posture:{s:p.s,angle:p.angle,j:p.j},r:52*p.size,i,index:p.j,label:name+(group.length>1?' №'+(p.j+1):'')+(p.n.nickname?' · '+p.n.nickname:''),note:p.n};
    hits.push(p.hit)
   }
@@ -1145,9 +1168,16 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  }
  if(overlay.darkness!==1)daylight(c,sceneryTime,sky,overlay.darkness||0,scenery);
  if(overlay.darkness>0)night(c,overlay.darkness,sky,scenery);
+ for(const i of visible)for(const p of groups[i])sourcePatch(c,p,p.n.tool,overlay.scale);
+ for(const trip of trips)if(!trip.exiting)sourcePatch(c,trip.p,trip.tool,overlay.scale);
  for(const i of visible)if(groups[i].length>1){
   c.save();
-  for(const p of groups[i])marker(c,p.x+(p.x<poses[i].x?-29:29)*p.size,p.y+23*p.size,i,p.j+1,(mini?26:compact?20:16)*p.size);
+  for(const p of groups[i]){
+   const angle=(p.angle||0)*Math.PI/180;
+   const patchX=14*Math.cos(angle)-33*Math.sin(angle);
+   const side=patchX>=0?-1:1;
+   marker(c,p.x+side*35*p.size,p.y+23*p.size,i,p.j+1,(mini?26:compact?20:16)*p.size)
+  }
   c.restore()
  }
  // Anchor edge desks first. The central desks have room to move their
@@ -1157,7 +1187,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  for(const i of outerFirst){
    for(const p of groups[i]){
     if(p.guest)continue;
-    const role=deskRole(i,p.n.owner||main&&i===0),total=groups[i].length;
+    const role=p.n.roleName||deskRole(i,!!p.n.owner),total=groups[i].length;
     let box;
     if(p.walking){
      const x=Math.max(-west+112,Math.min(fullWidth-112,p.x)),y=Math.max(30,p.y-79);
@@ -1173,7 +1203,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  }
  for(const {i,p} of guests){
    const total=groups[i].length;
-   const role=deskRole(i,!!p.n.owner);
+   const role=p.n.roleName||deskRole(i,!!p.n.owner);
     const box=mini?namePlate(c,i,p,total,overlay.scale,role,occupied)
      :balloon(c,i,p,[p.n],compact,role,total,time,occupied,total>1?p.j+1:0);
    p.hit.cap=box;
@@ -1201,7 +1231,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  }
  for(const {i,p:v,owner,index=0,route,returning,exiting,slot,...rest} of trips){
    if(exiting&&v.y>=1024)continue;
-   const label=deskRole(i,!!owner)+(rest.nickname?' · '+rest.nickname:'');
+   const label=(rest.roleName||deskRole(i,!!owner))+(rest.nickname?' · '+rest.nickname:'');
    const badge=rest.nickname||label;
    const x=Math.min(fullWidth-101,Math.max(100-west,v.x)),y=v.phone>.8?v.y+52:Math.max(28,v.y-75);
    c.save();if(exiting)c.globalAlpha=clamp((1000-v.y)/52);

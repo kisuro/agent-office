@@ -12,7 +12,7 @@ function feedMissions(rows,items,links,now){
   card.started=Math.min(card.started,e.stamp);
   return card
  }
- const person=({session,actor,role})=>({session,actor,role});
+ const person=({session,actor,role,source,tool,roleName,connectionName})=>({session,actor,role,source,tool,roleName,connectionName});
  for(const e of [...rows].reverse()){
   if(e.stamp>now+2)continue;
   const report=e.source==='report',cli=e.source==='stream';
@@ -28,7 +28,7 @@ function feedMissions(rows,items,links,now){
   // A nested chat's own turn isn't necessarily the root request.
   if(!report&&!cli&&root(e)!==e.session&&!cards.has(['chat',root(e),turn].join(':')))continue;
   const card=request(e,report||cli?e.source:'chat',turn);
-  const title=descriptions[e.event]||e.event;
+  const title=e.source==='api'?apiLabel(e):descriptions[e.event]||e.event;
   if(report)card.title=[e.ticket,roles[e.role],title].filter(Boolean).join(' · ');
   if(cli)card.title='CLI · '+e.session.slice(0,6);
   if(e.event==='UserPromptSubmit'&&e.ticket)card.title=e.ticket;
@@ -214,7 +214,10 @@ const missions=(()=>{
   body.append(el('b',card.title||tr('Задача','Task')),hint([t.title,status(t.status,card.live),time(t.stamp)].join(' · ')),
    hint([tr('Источник · ','Source · ')+source,count].filter(Boolean).join(' · ')));
   function agent(m){
-   const i=Math.max(0,m.role),note={id:identity(m),session:m.session};
+   const i=Math.max(0,m.role);
+   const item=demo?demoWork(step).notes[i]?.find(n=>n.id===identity(m)):
+    data?.snapshot?.items.find(e=>memberKey(e)===memberKey(m));
+   const note=demo?item||{id:identity(m)}:participantInfo(item||m);
    openAgent({label:personName(m),i,note,stage:body,returnTo:origin})
   }
   if(!t.members.length)body.append(hint(tr('Исполнитель пока неизвестен','Assignee unknown')));
@@ -343,7 +346,7 @@ const missions=(()=>{
  function draw(s,refresh=false){
   const list=$('missionList'),nodes=[],selected=s.selected;
   const online=demo||!!(data?.paired&&data.beat&&data.now-data.beat<40);
-  const items=online?data?.snapshot?.items||[]:[];
+  const items=online||data?.apiSources?.length?data?.snapshot?.items||[]:[];
   const base=demo?[simulatedMission()]:feedMissions(data?.rows||[],items,data?.snapshot?.links||[],data?.now);
   const local=new Set(s.rows.map(c=>c.session+':'+c.turn));
   const cards=[...s.rows,...base.filter(c=>c.source!=='chat'||!local.has(c.session+':'+c.turn))]
@@ -379,7 +382,7 @@ const missions=(()=>{
    if(open&&!row.steps&&changed&&!s.loading.has(row.id)&&!s.failed.has(row.id))detail(s,row.id);
    const card={...(open&&saved||row)};
    card.live=demo||first&&items.some(e=>!e.actor&&e.session===row.session&&e.turn===row.turn&&
-    e.source==='runtime'&&['active','approval','input'].includes(e.status));
+    ['runtime','api'].includes(e.source)&&['active','approval','input'].includes(e.status));
    const title=card.title||tr('Задача · ','Task · ')+time(card.started||card.stamp);
    if(card.steps)card.steps=card.steps.map((t,n)=>({...t,title:t.title||
     (t.source==='assignment'?tr('Поручение','Assignment'):tr('Этап ','Step ')+(n+1))}));
