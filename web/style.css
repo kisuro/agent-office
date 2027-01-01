@@ -348,3 +348,45 @@ dialog.agentWindow{max-width:min(560px,94vw)}
 .missionInfo{margin:12px 0}
 .missionInfo h3{margin:14px 0 6px;font-size:15px}
 .missionInfo .bubble{max-width:100%;background:var(--wash)}
+/* Local cost monitor */
+#costOpen{width:100%;margin-top:12px}
+#costDialog{max-width:min(780px,94vw);max-height:90dvh;overflow-wrap:anywhere;font-size:14px;font-variant-numeric:tabular-nums}
+#costDialog h3{margin:18px 0 6px;font-size:16px}
+#costDialog p,#costUpdated{color:var(--muted);font-size:13px;margin:6px 0}
+#costDialog summary{min-height:var(--control);padding:8px 0;border-top:1px solid var(--line);color:var(--text)}
+#costDialog details{margin-top:8px;color:inherit}
+#costDialog label{margin:0;min-width:0}
+#costDialog select{display:block;width:100%;margin-top:5px;font-weight:400}
+#costDialog>label{margin-top:18px}
+#costDialog button{text-wrap:pretty;max-width:100%}
+#costDialog .danger{color:var(--error)}
+.costGrid,.costCounts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end;margin:12px 0}
+.costGrid>p,.costGrid>div,.costGrid>.costConfirm,.costGrid>.costWide{grid-column:1/-1}
+#costDialog .costConfirm input{display:inline-block;width:18px;min-height:18px;vertical-align:middle;margin:0 8px 0 0}
+.costGrid>[role=status]:empty,#costPrices:empty{display:none}
+.costCounts{grid-template-columns:repeat(4,minmax(0,1fr));background:var(--wash);padding:12px;border-radius:8px}
+.costCounts span{display:block;font-size:13px;color:var(--muted)}
+.costLine{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0}
+.costLine>*{min-width:0}
+.costLine>:last-child{text-align:right}
+.costLine button:last-child{flex-shrink:0}
+.costItem{border-top:1px solid var(--line);padding-block:9px}
+.costItem button{text-align:left}
+#costDialog .costItem p{margin:0}
+.costBudget{margin-top:12px}
+.costBudget strong{font-size:16px}
+.costBudget progress{display:block;width:100%;height:6px;border:0;border-radius:4px;overflow:hidden;background:var(--line);accent-color:var(--accent)}
+.costBudget progress::-webkit-progress-bar{background:var(--line)}
+.costBudget progress::-webkit-progress-value{background:var(--accent)}
+#costWarning,#costDialog .costNotice{background:var(--warn);color:var(--warning-text);padding:10px 12px;border-radius:8px;font-size:13px;margin-top:10px;overflow-wrap:anywhere}
+#costDialog .costNotice>div+div{margin-top:6px}
+@media(max-width:850px),(pointer:coarse){
+ #costDialog :is(button,input:not([type=checkbox]),select,summary),#costOpen{min-height:44px}
+ #costDialog select{font-size:16px}
+}
+@media(max-width:560px){
+ .costCounts{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .costGrid{grid-template-columns:minmax(0,1fr)}
+ #costDialog .costLine:not(:first-child){flex-direction:column;align-items:stretch;gap:4px}
+ #costDialog .costLine:not(:first-child)>:last-child{text-align:left}
+}

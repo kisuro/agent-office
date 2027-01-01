@@ -710,6 +710,7 @@ function localAccess(){
 // Discard local-only content on access loss, including replies still in flight.
 function clearDetails(){
  missions.reset();
+ window.costMonitor?.clear();
  detailEpoch++;
  closeChat();pairs.clear();
  cacheText.clear();queueText.clear();translateLive=false;localModel=false;translationFailure=false;
@@ -1875,6 +1876,7 @@ function renderBoard(fromPoll){
  $('replayOpen').hidden=demo||!projectId;
  $('replayConsole').hidden=!replay;
  $('liveFoot').hidden=$('liveRail').hidden=!!replay;
+ window.costMonitor?.sync(!!account?.local&&!!account.name&&!demo&&!replay&&!failedPoll);
  if(replay)return renderReplay();
  $('replayRail').hidden=true;
  if(demo){
