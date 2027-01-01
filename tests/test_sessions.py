@@ -1543,6 +1543,26 @@ class Files(unittest.TestCase):
             oc=next(x for x in combined if not x['actor'] and x.get('tool')=='opencode')
             self.assertNotEqual(cc['session'],oc['session'])
             self.assertEqual(oc['tool'],'opencode')
+            # Mix a real scanner delivery with an independent API writer. Both
+            # Claude and the writer use 'parent' as their raw session ID.
+            source=c.post(portal+'/sources',json={'name':'Runner'}).raise_for_status().json()
+            event=dict(id='first',stamp=time.time(),event='start',session='parent',
+                       status='active',roleName='Explore',tokenCount=11)
+            auth={'Authorization':'Bearer '+source['key']}
+            for _ in range(2):
+                c.post('/v1/events',headers=auth,json={'events':[event]}).raise_for_status()
+            mixed=c.get(portal).raise_for_status().json()
+            agents=mixed['snapshot']['items']
+            self.assertEqual({i['tool'] for i in agents},{'codex','opencode','claude','api'})
+            self.assertEqual(len({i['actor'] or i['session'] for i in agents}),len(combined)+1)
+            self.assertEqual([i['tokenCount'] for i in agents if i['tool']=='api'],[11])
+            self.assertEqual([i['tokenCount'] for i in agents if i['tool']=='claude'],[75])
+            self.assertEqual(len([r for r in mixed['rows'] if r['source']=='api']),1)
+            self.assertNotIn(source['key'],str(mixed))
+            self.assertNotIn('Runner',c.get(left).text)
+            c.post(portal+'/sources/'+source['id']+'/revoke',json={}).raise_for_status()
+            remaining=c.get(portal).raise_for_status().json()['snapshot']['items']
+            self.assertEqual({i['tool'] for i in remaining},{'codex','opencode','claude'})
             self.assertEqual((oc['sessionTitle'],oc['action']),('OpenCode','edit'))
             self.assertAlmostEqual(oc['workSeconds'],0.9,places=3)
             edge=next(x['chatLink'] for x in combined if 'chatLink' in x)

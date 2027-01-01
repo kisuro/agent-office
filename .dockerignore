@@ -1,6 +1,7 @@
 *
 !requirements.txt
 !server.py
+!source_api.py
 !identity.py
 !web/
 !web/**

@@ -1,6 +1,10 @@
 # Agent Office adapters
 
-Collectors send two kinds of data to `POST /ingest`. `rows` appends events to the log. `snapshot` replaces the current project state. Separate local endpoints provide conversations and operation details to the owner.
+For a new integration, use the [event API v1](API.md). Each connection can report its own agents without rebuilding the entire map. The server combines the current participants from enabled connections with the desktop snapshot. Only the authenticated project owner can manage these connections.
+
+The protocol below describes the existing bridge. Upgrade the server before sending extended snapshots. Older snapshots still work. Standalone Codex bridges retain the older field set. Desktop installations update the local server and collector together.
+
+Collectors send two kinds of data to `POST /ingest`. `rows` appends events to the log. `snapshot` replaces only the bridge’s current snapshot. Separate local endpoints provide conversations and operation details to the owner.
 
 See [events.schema.json](events.schema.json) for the payload format, `ingest` in [server.py](server.py) for field combinations and time limits, and [bridge.py](bridge.py) for a client implementation.
 
@@ -10,7 +14,7 @@ See [events.schema.json](events.schema.json) for the payload format, `ingest` in
 | --- | --- |
 | User session | View and manage the user’s own projects through the web interface. |
 | Device key | List unlinked projects in the account and obtain a key for a selected project through `/device/link`. |
-| Project key | Write to `/ingest` for one project. Only one write key is active per project at a time. |
+| Project key | Write to `/ingest` for one project. One bridge key can be active per project alongside separate v1 connection keys. |
 
 The server identifies the project by its key. Omit `user` and `project` from the payload. Collector keys cannot read the log.
 
@@ -38,7 +42,7 @@ Local setup endpoints require an owner connected directly to `127.0.0.1` without
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /api/local/folders` | List Codex and OpenCode V2 folders with `id`, `name`, `path` and `office`. |
+| `GET /api/local/folders` | List Codex, OpenCode V2 and Claude Code folders with `id`, `name`, `path` and `office`. |
 | `POST /api/local/projects` | Create a project and link `folder`. Optional `name` accepts up to 48 characters. For the Agent Office folder itself, create a project manually first. |
 | `GET /api/projects/{pid}/diagnostics` | Check the path, matches and read errors. The response includes `previous` for an existing connection. |
 | `POST /api/projects/{pid}/local` | Link a folder to an existing project. When replacing a connection, send `previous` from diagnostics alongside `folder`. |
@@ -53,7 +57,7 @@ Use the **project key** in `Authorization: Bearer <token>`. A collector without 
 {"rows":[]}
 ```
 
-**This payload clears the previous snapshot.** If the collector tracks sessions, include a full `snapshot` in every request, even when `rows` is empty.
+**This payload clears the previous bridge snapshot.** It does not affect v1 writers. If the collector tracks sessions, include a full `snapshot` in every request, even when `rows` is empty.
 
 - Send at most 100 events per request. The built-in collector takes up to 80 queued records and shrinks the batch to fit 64 KiB. When nothing changes, it sends a heartbeat every 12 seconds.
 - Express `stamp` in Unix seconds. For `eid`, encode 16 random bytes as 32 lowercase hexadecimal digits. Reuse the same `eid` on retries. The server deduplicates events within each project.
@@ -88,7 +92,10 @@ The server serves a snapshot for the current project key for 40 seconds after re
 | `items[].source` | Allowed `status` | Requirement |
 | --- | --- | --- |
 | `runtime` | `active`, `approval`, `input`, `idle`, `systemError` | `snapshot.runtime=true` and a response from Codex. |
-| `log` | `recent`, `uncertain`, `idle` | A local Codex or OpenCode V2 record. A recent signal alone cannot establish `active`. |
+| `log` | `recent`, `uncertain`, `idle` | A local Codex, OpenCode V2 or Claude Code record. A recent signal alone cannot establish `active`. |
+| `log` with `tool=claude` | Also `approval`, `input` | An explicit wait for permission or input. |
+
+`items[].tool` identifies the client (`codex` by default, `opencode` or `claude`). It is separate from the evidence type in `source`. A desktop snapshot sets `truncated` if it omits participants. The combined feed can also set this flag when the map reaches 60 participants. API participants use `tool=api` and `source=api` on output only. Their aliases include the connection identity, so key rotation preserves history. The feed lists connections under `apiSources` separately from the bridge heartbeat.
 
 The participant key is `actor` when present, otherwise `session`. The chat selector links subagents to parents through exact `actor` → `session` matches within the project. A new `turn` stays in the same chat. Preserve the original session and participant pair for operation history.
 
@@ -104,7 +111,7 @@ When waiting for agents, set `action=agents`. List up to eight known snapshot pa
 
 ### Token usage
 
-Set `items[].tokenCount` to the participant’s total token usage as an integer from 0 to 99,999,999,999,999. Omit it when usage is unknown. Each snapshot replaces the previous total.
+Set `items[].tokenCount` to the participant’s total token usage as an integer from 0 to 99,999,999,999,999. Use `tokenPartial: true` for an incomplete count. Omit the count when usage is unknown. Each snapshot replaces the previous total.
 
 For Codex, the collector uses the last valid `info.total_token_usage.total_tokens` from the session’s `token_count` events. For OpenCode V2, it sums `tokens` from `assistant` and `compaction` messages updated in the past 24 hours. When `total` is missing, it adds `input`, `output`, `reasoning`, `cache.read` and `cache.write`.
 
@@ -127,6 +134,14 @@ On Unix, the collector queries [Codex App Server](https://developers.openai.com/
 On Windows, macOS and Linux, the collector reads `session_meta`, `event_msg` and `response_item` from local logs. Windows discovery excludes network paths. The collector checks up to 512 recent rollout files from the past 24 hours. It reads up to 2 MiB from the end of each file for details and checks turn and wait boundaries from the beginning of the available file for work time. It defers an incomplete line until the next read.
 
 When participant keys match, `runtime` takes precedence for status. A recent `log` entry can refine the action category. Log formats vary by client version. Never forward text, arguments, command results, `preview` or paths.
+
+## Claude Code sessions
+
+The [Claude adapter](claude_adapter.py) runs in the local desktop collector. It checks up to 512 recent JSONL files under `$CLAUDE_CONFIG_DIR/projects` (default `~/.claude/projects`), including nested `subagents/agent-*.jsonl` files. It reads complete records from the last 2 MiB of each file and considers the past 24 hours. Folder suggestions inspect main sessions among the 100 newest files. Session and participant IDs must match their file and working directory. Linked files are skipped.
+
+[Optional hooks](README.md#claude-code-hooks) supplement the log. Agent Office copies the observer into `~/.local/share/agent-office-bridge/claude-observer` after confirmation. The adapter matches tool calls by ID. An explicit child ID and matching delegation can provide a filtered local assignment. A completed result can confirm a reply, but the result text stays hidden. A background launch does not confirm completion. The adapter does not reconstruct full conversations. After 180 seconds without fresh evidence, ongoing work becomes uncertain.
+
+Token counts include recorded input, output, cache creation and cache reads, counted once per request ID or fallback message ID per participant. Without a transcript count, a completed agent hook may supply only its final request count. Both cases are marked partial. No OpenTelemetry setup is required. Claude Code’s internal log format varies between releases. The adapter has synthetic fixture coverage only. Check your installed version against [Claude Code’s hooks reference](https://code.claude.com/docs/en/hooks).
 
 ## OpenCode V2 sessions
 
@@ -158,7 +173,7 @@ For the main Codex session, `sessionTitle` comes from the latest filtered `threa
 
 Indices 0 through 7 map in order to `orchestrator`, `analysis_plan`, `writer`, `designer`, `developer`, `reviewer`, `qa` and `release`. Use `-1` for an unknown role. The collector matches exact names with or without the `pipeline_` prefix and normalizes hyphens to underscores. Personal mappings live in `~/.local/share/agent-office-bridge/roles.json`. Never infer roles from conversation topics.
 
-`folder.deskLabels` contains labels from [project role declarations](README.md#custom-agent-roles). The main desk is reserved. Additional profiles take available desks 1 through 7 in declaration order. Remaining profiles stay in the log. Assignment requires an exact session profile. A hook with an unknown role is insufficient. Local labels and assignments stay out of the office database.
+`folder.deskLabels` contains labels from [project role declarations](README.md#custom-agent-roles). The main desk is reserved. Additional profiles take available desks 1 through 7 in declaration order. Participants without a reserved desk use a generic character. Assigning a named project desk still requires an exact session profile. A filtered original `roleName` can accompany local details. API writers supply their own non-sensitive role slugs. Local labels and assignments stay out of the office database.
 
 ### Message delivery
 
@@ -193,11 +208,11 @@ When Codex records only an encrypted message, both `dispatch` and the chat row h
 
 ## Adding a source
 
-Add the source name to `KINDS`, validation rules to `ingest` and update the schema, filter and display in [web/app.js](web/app.js). Test retries, disconnections, project switching and access boundaries. Never label external telemetry as `mac`. A source that cannot distinguish turns cannot establish concurrent work.
+For a new built-in bridge event type, add the source name to `KINDS`, validation rules to `ingest` and update the schema, filter and display in [web/app.js](web/app.js). Test retries, disconnections, project switching and access boundaries. Never label external telemetry as `mac`. A source that cannot distinguish turns cannot establish concurrent work.
 
 Preserve the original language and message boundaries in conversations. Distinguish requests from confirmations. Leave exchanges without text empty. Never identify participants by character names, desk numbers or translated text.
 
-The following sources are still unsupported:
+Cursor and Gemini CLI have no built-in adapter yet. The following sources are still unsupported:
 
 - [Cursor hooks](https://cursor.com/docs/agent/hooks). For `subagentStart` and `subagentStop`, check the installed version for `subagent_id`, `parent_conversation_id` and `subagent_type`. Show a separate signal if events cannot be matched. Exclude `task`, `summary`, paths and changed files. `completed` alone cannot establish PASS.
 - [OpenCode streaming API](https://opencode.ai/docs/build/api). For versions with `event.subscribe`, verify the `GET /api/event` contract and `location` filtering in the installed version’s documentation. Events may be missing after a disconnect. Clear activity until you reconcile it with the current session state.

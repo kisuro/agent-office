@@ -853,5 +853,6 @@ class Scanner:
                 if dest in known and dest!=a:links.append(dict(link,receiver=dest))
             result[pid]=dict(runtime=self.connected,logs=bool(self.opencode[pid]) or any(item.get('tool')=='claude' for item in items) or (self.home/'sessions').is_dir(),items=items,
                              links=sorted(links,key=lambda x:-x['stamp'])[:24])
-            if len(group)>len(items):result[pid]['truncated']=True
+            # Standalone collectors may still be sending to older strict servers.
+            if pid in local and len(group)>len(items):result[pid]['truncated']=True
         return result
