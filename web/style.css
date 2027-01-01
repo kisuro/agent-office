@@ -229,6 +229,10 @@ dialog.agentWindow{max-width:min(560px,94vw)}
 .agentWindow #modalTitle{font-size:20px}
 .agentMeta{color:var(--muted);font-size:13px}
 .agentMeta i,.bubble i{margin:0}
+.agentLoop{display:grid;gap:6px;margin-top:16px;padding:12px;border-radius:8px;background:var(--wash);color:var(--text);font-size:14px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.agentLoop b{color:var(--warning-text);font-size:15px;font-weight:600}
+.agentLoop[data-level=red] b{color:var(--error)}
+.agentLoop small{color:var(--muted);font-size:13px;font-weight:500;letter-spacing:normal;margin:0}
 .agentFocus{margin-top:16px;padding:13px 15px;border-radius:8px;background:var(--wash);color:var(--text);overflow-wrap:anywhere}
 .agentFocus div{margin-top:5px;font-size:13px;color:var(--muted)}
 .opHead{margin:19px 0 3px;font-size:16px}

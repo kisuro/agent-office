@@ -9,6 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import NamedTuple
 
+import loop_detector
 import observe
 import missions
 import task_details
@@ -58,6 +59,63 @@ def _tokens(raw):
         parts=[usage.get('input'),usage.get('output'),usage.get('reasoning',0),
                cache.get('read',0),cache.get('write',0)]
     if all(type(n) is int and n>=0 for n in parts):return sum(parts)
+
+def _loop_part(detector,mid,ordinal,raw,busy,at):
+    """Read an OpenCode tool part while its source row is in scope."""
+    if not isinstance(mid,str) or not mid or type(ordinal) is not int:
+        detector.pause(at/1000)
+        return
+    try:part=json.loads(raw) if raw else None
+    except (ValueError,TypeError,RecursionError):part=None
+    state=part.get('state') if isinstance(part,dict) else None
+    timing=part.get('time') if isinstance(part,dict) else None
+    if not isinstance(state,dict) or not isinstance(timing,dict):
+        detector.pause(at/1000)
+        return
+    start,end=timing.get('ran'),timing.get('completed')
+    name=part.get('name')
+    args=state.get('input')
+    status=state.get('status')
+    meta=state.get('metadata')
+    if not isinstance(meta,dict):meta={}
+    if (type(start) is not int or type(end) is not int or not busy<=start<=end<=at
+            or not isinstance(args,dict) or status not in ('completed','error')
+            or name in ('question','task','subagent') or meta.get('status')=='running'):
+        detector.pause(at/1000)
+        return
+    call=(mid,ordinal)
+    detector.begin(call,start/1000,name,args)
+    result=state.get('content',state.get('output'))
+    if isinstance(result,list) and result and all(isinstance(part,dict) and part.get('type')=='text'
+            and isinstance(part.get('text'),str) for part in result):
+        result='\n'.join(part['text'] for part in result)
+    success=status=='completed'
+    if success and name in ('bash','shell','exec_command'):
+        # Completing the shell tool does not mean the command succeeded.
+        code=meta.get('exit',meta.get('exitCode'))
+        success=code==0 if type(code) is int else None
+    detector.end(call,end/1000,result,success=success,error=state.get('error') if status=='error' else None,
+                 truncated=bool(meta.get('truncated')))
+
+
+def _loop_usage(db,sid,warning):
+    """Only whole, measured messages can be attributed to this interval."""
+    start,end=round(warning['startedAt']*1000),round(warning['lastAt']*1000)
+    counts={}
+    for mid,created,completed,usage in db.execute("""SELECT id,time_created,
+            CASE WHEN json_valid(data) THEN json_extract(data,'$.time.completed') END,
+            CASE WHEN json_valid(data) THEN json_extract(data,'$.tokens') END FROM session_message
+            WHERE session_id=? AND type IN ('assistant','compaction')
+            AND time_created<=? AND time_updated>=? LIMIT 513""",(sid,end,start)):
+        if (len(counts)>=512 or not isinstance(mid,str) or not mid or mid in counts
+                or type(created) is not int or type(completed) is not int
+                or not start<=created<=completed<=end):return
+        count=_tokens(usage)
+        if count is None:return
+        counts[mid]=count
+    total=sum(counts.values())
+    if counts and total<10**14:warning['tokens']=total
+
 
 def _work(db,sid,busy,idle,now,item):
     """Union measured assistant intervals, excluding explicit question waits (milliseconds)."""
@@ -192,7 +250,7 @@ def _read(db,roots,local,now,chats,records=None):
             calls=[]
             notes=[]
             latest_note=None
-            # Only extract a tool name, never its input or output.
+            detector=loop_detector.Detector() if comments and not idle else None
             messages=db.execute('''SELECT id,time_updated,time_created FROM session_message
                 WHERE session_id=? AND type='assistant' ORDER BY seq DESC LIMIT 32''',(sid,))
             for mid,updated,created in messages:
@@ -200,15 +258,18 @@ def _read(db,roots,local,now,chats,records=None):
                 stamp=max(stamp,updated/1000)
                 if now-updated/1000>=HISTORY or len(calls)>=task_details.HISTORY_LIMIT:continue
                 last_tool=None
-                for at,name,ordinal in db.execute('''SELECT time_updated,
+                for at,name,ordinal,raw in db.execute('''SELECT time_updated,
                         CASE WHEN length(CAST(data AS BLOB))<=262144 THEN
-                            CASE WHEN json_valid(data) THEN json_extract(data,'$.name') END END,ordinal
+                            CASE WHEN json_valid(data) THEN json_extract(data,'$.name') END END,ordinal,
+                        CASE WHEN ? AND time_updated>=? AND length(CAST(data AS BLOB))<=262144 THEN data END
                         FROM session_part WHERE session_id=? AND message_id=? AND type='tool'
-                        ORDER BY ordinal DESC LIMIT 32''',(sid,mid)):
+                        ORDER BY ordinal DESC LIMIT 32''',(detector is not None,(now-loop_detector.WINDOW)*1000,sid,mid)):
                     if not isinstance(at,int) or not busy<=at<=(idle or (now+30)*1000):continue
                     if now-at/1000>=HISTORY:continue
                     if last_tool is None and isinstance(ordinal,int):last_tool=ordinal
                     calls.append((at/1000,TOOLS.get(name,'tool')))
+                    if detector and now-at/1000<=loop_detector.WINDOW:
+                        _loop_part(detector,mid,ordinal,raw,busy,at)
                 if not isinstance(created,int) or created<busy:continue
                 # Parts can be persisted after the message timestamp while a tool is running.
                 # Keep phase checks for activity even when SQLite must omit the text.
@@ -248,8 +309,13 @@ def _read(db,roots,local,now,chats,records=None):
             if notes:
                 history=sorted(history+notes,key=lambda r:-r['stamp'])[:task_details.HISTORY_LIMIT]
             detail={}
+            if detector and status=='recent' and item['action']!='input':
+                warning=detector.warning(now)
+                if warning and now-warning['lastAt']<=RECENT:
+                    _loop_usage(db,sid,warning)
+                    detail['loop']=warning
             if latest_note and latest_note['label'] and status=='recent' and now-latest_note['stamp']<task_details.AGE:
-                detail=dict(progress=task_details.progress_line(latest_note['label']),progressAt=latest_note['stamp'])
+                detail.update(progress=task_details.progress_line(latest_note['label']),progressAt=latest_note['stamp'])
             found.append(Activity(pid,key,item,observe.anon(agent),history,detail))
         pairs={}
         for (pid,parent),children in families.items():
