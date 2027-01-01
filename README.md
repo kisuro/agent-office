@@ -46,7 +46,7 @@ Only the owner connected directly to the local desktop office can read agent con
 
 ## Reading the map
 
-The office follows a new chat and clears the filters. Later turns and delegated tasks stay in that chat. Choose **All chats** next to the project name to watch concurrent work. When an automatically selected chat finishes, the overview returns. CLI runs and manual reports appear in a separate group.
+When a new task starts, the office selects its chat, clears the filters and opens **Work time** and **Token usage**. This also works for a new request in an existing chat. Progress updates and delegated tasks leave your selection in place. Choose **All chats** next to the project name to watch concurrent work. When an automatically selected chat finishes, the overview returns. CLI runs and manual reports appear in a separate group.
 
 The summary below the map follows the chat and source filters. Clicking a role in **Team** filters only the log. **Clear filters** returns to the project overview.
 
@@ -61,6 +61,8 @@ The default theme is dark. Use the sun or moon to switch themes. Your browser re
 | Status unknown | A long pause, incomplete log or format change may leave too little evidence to determine the status. |
 | Waiting | The agent is waiting for input, approval or another agent. Look beside `Zzzz…` for the reason. |
 | Collector offline | The office shows previously received events. If the browser loses contact with the server, it retries automatically. |
+
+**Work time** and **Token usage** cover one chat, including earlier turns and nested agents. Both panels show the chat’s short ID. If **All chats** shows several chats, choose one next to the project name to see its totals.
 
 **Work time** ranks roles by total time. Two agents working for ten minutes each contribute twenty minutes. Open an agent’s history for individual time. `≈` marks a running estimate, a dash means time is unavailable and **partial data** means some agents in the role lack timing data.
 
