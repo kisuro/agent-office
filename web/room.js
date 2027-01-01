@@ -97,8 +97,8 @@ function rect(c,x,y,w,h,r,col,stroke){
 }
 function orb(c,x,y,r,col){c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=col;c.fill()}
 function gradient(c,color,x,y,a,b){let g=c.createLinearGradient(x,y,a,b);g.addColorStop(0,'#2c1919');g.addColorStop(.24,color);g.addColorStop(.52,color);g.addColorStop(1,'#271d1d');return g}
-function upper(c,photo,i,p,t=0,face=i){
- const shade=people[i][2],{leg,s}=p;
+function upper(c,photo,i,p,t,model){
+ const {face}=model,{leg,s}=p;
  const rhythm=t*1.36+i*2.1+face*.73+(p.j||0)*1.7;
  // A seated speaker turns before the reaching arm. Let the wrist settle
  // a little later than the shoulder, without moving the hit target.
@@ -116,15 +116,15 @@ function upper(c,photo,i,p,t=0,face=i){
   rect(c,-12,dy-8,24,31,9,'#333339');c.restore()
  }
  c.translate(leg*2+fidget(p.n,t)+turn*3,-3*leg*leg-turn*4);c.rotate(-leg*.085+turn*.09);
- jacket(c,i,0);
+ jacket(c,i,0,model);
  for(let sign of [-1,1]){
   const reach=gesture*(sign===1?24:6);
   let armY=-leg*sign*20-s*29-reach;
   const hx=sign*(46-s*12+gesture*8)-reach*.25;
-  sleeve(c,shade,sign,10,sign*(46+4*gesture),3+armY*.38,hx,armY-17);
+  sleeve(c,model,sign,10,sign*(46+4*gesture),3+armY*.38,hx,armY-17);
   hand(c,hx,armY-17,-s*sign*.4+gesture*.42,sign,rhythm,false,gesture)
  }
- hair(c,photo,face,leg*1.5,-10-5*nod-3*gesture,.13*leg+.21*s*Math.sin(rhythm*.74)+turn*.15);
+ head(c,photo,model,leg*1.5,-10-5*nod-3*gesture,.13*leg+.21*s*Math.sin(rhythm*.74)+turn*.15);
  c.restore()
 }
 function fitRole(c,name,limit){
@@ -166,9 +166,9 @@ function badge(c,i,p,small,placed,role,count=0){
 const wrists=[[[-41,9],[39,9]],[[-25,12],[30,11]],[[-29,-2],[33,0]],[[-21,9],[32,-4]],
                [[-30,4],[30,4]],[[-39,-13],[38,3]],[[-29,7],[30,-15]],[[-35,6],[37,6]]];
 // Local coordinates: the collar sits just behind the head pivot.
-function jacket(c,i,lean){
+function jacket(c,i,lean,{color,guard}){
  c.save();
- const color=people[i][2],top=-12-lean,back=48-lean*.12;
+ const top=-12-lean,back=48-lean*.12;
  const cloth=c.createRadialGradient(-16,top+9,4,-5,top+12,65+lean*.5);
  cloth.addColorStop(0,color);cloth.addColorStop(.55,color);cloth.addColorStop(1,'#19151b');
  c.shadowColor='#20100899';c.shadowBlur=9;c.shadowOffsetY=5;
@@ -181,7 +181,7 @@ function jacket(c,i,lean){
  const light=c.createLinearGradient(-14,top,8,back);
  light.addColorStop(0,'#e4ebff99');light.addColorStop(.33,'#fff1d700');light.addColorStop(1,'#130e184f');
  c.fillStyle=light;c.fillRect(-50,top,100,back-top+8);
- if([2,3,6].includes(i)){
+ if(!guard&&[2,3,6].includes(i)){
   for(let x=-32;x<=32;x+=4){
    c.beginPath();c.moveTo(x,top);c.quadraticCurveTo(x*1.16,top+29,x*.93,back+8);
    c.strokeStyle='#ffefd91f';c.lineWidth=1.3;c.stroke()
@@ -194,9 +194,14 @@ function jacket(c,i,lean){
  }
  // Contrast piping follows the shoulder seam even on a forward lean.
  c.beginPath();c.moveTo(-44,top+14);c.quadraticCurveTo(0,top-6,44,top+14);
- c.strokeStyle=palette[i];c.lineWidth=3.5;c.stroke();
+ c.strokeStyle=guard?'#ffcf60':palette[i];c.lineWidth=3.5;c.stroke();
+ if(guard){
+  c.beginPath();c.moveTo(-44,top+29);c.quadraticCurveTo(0,top+46,44,top+29);
+  c.strokeStyle='#ffcb48';c.lineWidth=10;c.stroke();
+  c.strokeStyle='#fff5cc';c.lineWidth=4;c.stroke()
+ }
  c.translate(0,top+9);
- if(i===4){
+ if(!guard&&i===4){
   c.beginPath();c.moveTo(-26,4);c.quadraticCurveTo(0,62,26,4);
   c.quadraticCurveTo(0,28,-26,4);c.fillStyle='#182734';c.fill();
   c.strokeStyle='#728999';c.lineWidth=2;c.stroke()
@@ -204,14 +209,17 @@ function jacket(c,i,lean){
  for(const [radius,fill] of [[20,'#1b131871'],[18,color],[14,'#241517'],[12,'#ba704a']])orb(c,0,0,radius,fill);
  c.restore()
 }
-function sleeve(c,color,side,shoulder,ex,ey,hx,hy){
+function sleeve(c,{color,guard},side,shoulder,ex,ey,hx,hy){
  const angle=Math.atan2(hx-ex,ey-hy);
  segment(c,side*31,shoulder,ex,ey,24,color);
  segment(c,ex,ey,hx-6*Math.sin(angle),hy+6*Math.cos(angle),20,color);
  c.save();c.translate(hx,hy);c.rotate(angle);
  rect(c,-10,5,20,7,2,gradient(c,color,-12,0,12,0));
  rect(c,-9,6,18,1.5,1,'#fff2d562');
- if(side<0){
+ if(guard){
+  rect(c,-10,12,20,8,2,'#ffcb48');
+  rect(c,-10,14,20,3,1,'#fff5cc')
+ }else if(side<0){
   rect(c,-10,5,20,5,2,'#302628');
   orb(c,0,7,5.5,'#d2b382');orb(c,0,7,4.2,'#192536');
   rect(c,-1,4,2,4,1,'#f4e1c2')
@@ -241,10 +249,33 @@ function hand(c,x,y,angle,sign,t,pen=false,activity=1){
  }
  segment(c,-4,-1,-10,-9,5.5,'#f6b87d');c.restore()
 }
-function hair(c,photo,i,x,y,angle){
+// The visor faces the hands. Keep the shield above the shoulder markers.
+function guardCap(c){
+ c.shadowColor='#080c19bc';c.shadowBlur=6;c.shadowOffsetY=4;
+ c.beginPath();c.ellipse(0,-18,23,19,0,0,Math.PI*2);
+ c.fillStyle='#0c1421';c.fill();c.shadowColor='transparent';
+ c.strokeStyle='#708299';c.lineWidth=1.5;c.stroke();
+ const wool=c.createRadialGradient(-12,-13,2,0,-6,32);
+ wool.addColorStop(0,'#526e90');wool.addColorStop(.64,'#243f61');wool.addColorStop(1,'#0b172b');
+ c.beginPath();c.moveTo(-28,-10);
+ c.bezierCurveTo(-28,-28,28,-28,28,-10);
+ c.bezierCurveTo(28,32,-28,32,-28,-10);
+ c.fillStyle=wool;c.fill();c.strokeStyle='#0e1b30';c.stroke();
+ c.beginPath();c.moveTo(-26,-6);c.quadraticCurveTo(0,-22,26,-6);
+ c.strokeStyle='#101828';c.lineWidth=9;c.stroke();
+ c.strokeStyle='#f8c35d';c.lineWidth=3;c.stroke();
+ c.beginPath();c.moveTo(-10,-13);c.lineTo(0,-17);c.lineTo(10,-13);
+ c.quadraticCurveTo(10,1,0,5);c.quadraticCurveTo(-10,1,-10,-13);
+ c.fillStyle='#ffc54b';c.fill();c.strokeStyle='#fff0b0';c.lineWidth=2;c.stroke();
+ c.beginPath();c.moveTo(0,-14);c.lineTo(2,-9);c.lineTo(8,-9);
+ c.lineTo(3,-5);c.lineTo(5,1);c.lineTo(0,-3);c.lineTo(-5,1);
+ c.lineTo(-3,-5);c.lineTo(-8,-9);c.lineTo(-2,-9);
+ c.fillStyle='#132b49';c.fill()
+}
+function head(c,photo,{face:i,guard},x,y,angle){
  const [sx,sy,,,mask]=people[i];
  c.save();c.translate(x,y);c.rotate(angle);c.shadowColor='#160f0ba6';c.shadowBlur=8;c.shadowOffsetY=4;
- c.beginPath();mask.forEach(([a,b],k)=>k?c.lineTo(a,b):c.moveTo(a,b));c.closePath();
+ c.save();c.beginPath();mask.forEach(([a,b],k)=>k?c.lineTo(a,b):c.moveTo(a,b));c.closePath();
  c.fillStyle='#332322';c.fill();c.shadowColor='transparent';c.clip();
  c.drawImage(photo,sx-42,sy-40,84,92,-42,-40,84,92);
  // Rim light catches the hair at the crown as the head turns.
@@ -252,6 +283,8 @@ function hair(c,photo,i,x,y,angle){
  rim.addColorStop(0,'#d3e3ff94');rim.addColorStop(.28,'#dae5ff00');rim.addColorStop(1,'#36141755');
  c.fillStyle=rim;c.fillRect(-42,-40,84,92);
  if(i===6)rect(c,-12,19,24,4,2,'#cd9952');
+ c.restore();
+ if(guard)guardCap(c);
  c.restore()
 }
 // Screen interiors in the workstation artwork: left, top, width, height, slope.
@@ -313,8 +346,8 @@ function deskChair(c,back){
  c.beginPath();c.moveTo(-31,back+4);c.quadraticCurveTo(0,back+16,31,back+4);
  c.strokeStyle='#7a452a';c.lineWidth=2;c.stroke();c.restore()
 }
-function deskMotion(c,photo,i,t,sleep,face,note){
- const [x,y,color]=people[i],phase=t+i*1.73+face*.53,breath=Math.sin(phase*2.15);
+function deskMotion(c,photo,i,t,sleep,model,note){
+ const {face}=model,[x,y]=people[i],phase=t+i*1.73+face*.53,breath=Math.sin(phase*2.15);
  // Pause between bursts of typing to lean back and glance across the desk.
  const glance=t?(1-sleep)*ease(clamp((Math.sin(phase*.81)-.65)*3)):0;
  c.save();c.translate(x,y);
@@ -322,7 +355,7 @@ function deskMotion(c,photo,i,t,sleep,face,note){
  // The neck follows the shoulders during a glance.
  const lean=sleep*(33+breath*1.8)-glance*8+breath*1.2;
  c.translate(fidget(note,t)+glance*(i%2?3:-3),0);
- c.save();c.translate(0,17);jacket(c,i,lean);c.restore();
+ c.save();c.translate(0,17);jacket(c,i,lean,model);c.restore();
  for(let side of [-1,1]){
   const [a,b]=wrists[i][side===1?1:0];
   const q=phase*4.8+side*1.87;
@@ -330,10 +363,10 @@ function deskMotion(c,photo,i,t,sleep,face,note){
   const mix=(u,v)=>u+(v-u)*sleep;
   const hx=mix(a+6*Math.sin(q*.67)*(1-glance)+reach*25,-side*18),hy=mix(b+(5*Math.sin(q)+2*Math.sin(q*2.2))*(1-glance)+10*glance,-25+side*8);
   const ex=side*(45+3*Math.sin(q*.67)*(1-sleep)+6*sleep),ey=mix(38+Math.sin(q)*3,-13+side*6);
-  sleeve(c,color,side,23-lean*.8,ex,ey,hx,hy);
+  sleeve(c,model,side,23-lean*.8,ex,ey,hx,hy);
   hand(c,hx,hy,mix(-side*.28+.15*Math.sin(q),-side*1.34),side,phase+side*.7,side===1&&[1,3,5,6].includes(i)&&sleep<.4,(1-glance)*(1-sleep))
  }
- hair(c,photo,face,Math.sin(phase*1.7)*1.8+sleep*4,breath*.6-lean,.075*Math.sin(phase*2)+sleep*.58+glance*(i%2?.36:-.36));
+ head(c,photo,model,Math.sin(phase*1.7)*1.8+sleep*4,breath*.6-lean,.075*Math.sin(phase*2)+sleep*.58+glance*(i%2?.36:-.36));
  c.restore()
 }
 
@@ -637,8 +670,8 @@ function kitchen(c,bg,t,offset,width){
  if(offset!==officeWidth)return;
  threshold(c,bg,1454,579,121)
 }
-function phoneUser(c,photo,i,p,t,face){
- const color=people[i][2],f=t+i*1.15+p.y*.017;
+function phoneUser(c,photo,i,p,t,model){
+ const f=t+i*1.15+p.y*.017;
  const sideCup=Math.sign(p.angle),cycle=(f%9);
  const lift=t?p.s*ease(clamp((1.25-Math.abs(cycle-4))/.85)):0;
  const grab=t?p.s*ease(clamp((1.75-Math.abs(cycle-4))/.5)):0;
@@ -648,11 +681,11 @@ function phoneUser(c,photo,i,p,t,face){
  c.shadowBlur=13;c.shadowOffsetY=6;c.shadowColor='#0009';
  for(const side of [-1,1])rect(c,side*18-11,13,22,32,11,'#211c1c');
  c.shadowColor='transparent';
- jacket(c,i,0);
+ jacket(c,i,0,model);
  for(const side of [-1,1]){
   const taking=side===sideCup?grab:0;
   const hx=side*17+(cx+side*14-side*17)*taking,hy=-49+tap+(cy+49)*taking;
-  sleeve(c,color,side,12,side*40,-10,hx,hy);
+  sleeve(c,model,side,12,side*40,-10,hx,hy);
   hand(c,hx,hy,-side*(.3+taking),side,0)
  }
  c.save();c.translate(-sideCup*21*grab,-59+tap+5*p.s);c.rotate(.06*tap-sideCup*.2*grab);
@@ -668,7 +701,7 @@ function phoneUser(c,photo,i,p,t,face){
  if(p.s>0){
   c.save();c.translate(cx,cy);c.scale(sideCup*p.s,p.s);cup(c,0,0);c.restore()
  }
- hair(c,photo,face,1+sideCup*4*lift,-9+tap-3*lift,-.18+.08*tap+sideCup*.35*lift);c.restore()
+ head(c,photo,model,1+sideCup*4*lift,-9+tap-3*lift,-.18+.08*tap+sideCup*.35*lift);c.restore()
 }
 
 // Curved, directed paths use the sender's colour. Reciprocal paths bend to opposite sides.
@@ -833,21 +866,20 @@ function workroom(c,bg,west,layout){
  }
  c.restore()
 }
-function coworker(c,photo,i,p,t,face){
- const {x,y,angle,size,n}=p,phase=t*2.3+face*1.8,tilt=Math.sin(phase),sleep=n.waiting;
+function coworker(c,photo,i,p,t,model){
+ const {x,y,angle,size,n}=p,phase=t*2.3+model.face*1.8,tilt=Math.sin(phase),sleep=n.waiting;
  const reach=sleep?0:Math.max(0,Math.sin(phase*.61))**3;
- const color=people[i][2];
  c.save();c.translate(x,y);c.rotate(angle);c.scale(size,size);
  c.shadowBlur=13;c.shadowOffsetY=7;c.shadowColor='#190b06a6';
  for(const side of [-1,1])rect(c,side*16-10,23,20,34,10,'#251e1d');
- c.shadowColor='transparent';c.translate(fidget(n,t)+3*reach,-4*reach);jacket(c,i,sleep?20:tilt);
+ c.shadowColor='transparent';c.translate(fidget(n,t)+3*reach,-4*reach);jacket(c,i,sleep?20:tilt,model);
  for(const side of [-1,1]){
   const point=side===1?reach*18:0;
   const hx=side*(sleep?4:29)-point*.43,hy=-34-point+tilt;
-  sleeve(c,color,side,sleep?-5:11,side*41,-5,hx,hy);
+  sleeve(c,model,side,sleep?-5:11,side*41,-5,hx,hy);
   hand(c,hx,hy,-side*(sleep?1.4:.22),side,phase*.45,false,sleep?0:1)
  }
- hair(c,photo,face,2*tilt,(sleep?-32:-14)+tilt*2,.09*tilt+(sleep?.45:.2*reach));c.restore()
+ head(c,photo,model,2*tilt,(sleep?-32:-14)+tilt*2,.09*tilt+(sleep?.45:.2*reach));c.restore()
 }
 function marker(c,x,y,i,num,r){
  orb(c,x,y,r+2,'#221f20');orb(c,x,y,r,palette[i]);
@@ -1245,7 +1277,11 @@ function loopMarker(c,hit,scale,occupied,west,east){
 }
 function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=false,counts=[],overlay={},time=0){
  const notes=overlay.notes||[],arrows=overlay.arrows||[];
- const modelFor=overlay.modelFor||((note,i)=>i);
+ function modelFor(note,i){
+  const guard=note?.tool==='codex'&&note.roleName==='Guardian';
+  const face=note&&overlay.modelFor?overlay.modelFor(note,i):i;
+  return {face,guard,color:guard?'#153353':people[i][2]}
+ }
  const wing=overlay.wing||wingLayout(notes),west=overlay.west??wingWidth(wing);
  c.save();c.translate(west,0);c.drawImage(bg,0,0,1536,1024);
  carpet(c);
@@ -1311,7 +1347,7 @@ function paint(c,bg,photo,visible,which='alone',progress=0,compact=false,main=fa
  gingerCat(c,sceneryTime,cat);
  for(const i of visible){
   const group=groups[i],v=group[0]||poses[i];
-  if(!group.length&&v.w>0)upper(c,photo,i,v,time);
+  if(!group.length&&v.w>0)upper(c,photo,i,v,time,modelFor(null,i));
   for(const p of group){
    if(p.n.id)peers.set(p.n.id,p);
    if(p.annex&&!p.guest&&!p.walking){
