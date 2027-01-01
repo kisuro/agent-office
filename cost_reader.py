@@ -76,6 +76,43 @@ def _components(counts):
     return dict(zip(FIELDS, counts))
 
 
+def _advanced(previous, counts, last):
+    return (previous is not None and None not in last and last[0] > 0
+            and sum(last[1:]) == last[0]
+            and all(old is not None and old + step == n
+                    for old, step, n in zip(previous, last, counts)))
+
+
+def _lagging_snapshots(ordered):
+    """Match Codex snapshots that omit a typed increment after a context update."""
+    paired = {}
+    previous = snapshot = pending = None
+    lagging = False
+    for index, point in ordered:
+        counts, last = point[1:3]
+        typed = point[-1]
+        if counts[0] is None:
+            continue
+        if typed:
+            pending = last if _advanced(previous, counts, last) else None
+            lagging = False
+            previous = counts
+        else:
+            # The snapshot repeats its own baseline or advances by the very
+            # same usage on a lower baseline. Never subtract it from the
+            # typed stream. An unexplained decrease remains a real gap.
+            repeated = counts == snapshot and (pending is not None or lagging)
+            mirrored = last == pending and _advanced(snapshot, counts, last)
+            lagging = (repeated or mirrored) and counts[0] < previous[0]
+            if lagging:
+                paired[index] = previous[0]
+            else:
+                previous = counts
+            snapshot = counts
+            pending = None
+    return paired
+
+
 @dataclass
 class _Session:
     project: str
@@ -156,7 +193,7 @@ class _Session:
         unsupported = p.get('service_tier') not in (None, 'standard', 'default')
         if counts[0] is not None or windows:
             self.points.append((stamp, counts, last, anon(p.get('turn_id')), _name(p.get('model')),
-                                mode, windows, unsupported))
+                                mode, windows, unsupported, kind == 'token_usage_record'))
 
     def records(self, family, now):
         root = self
@@ -172,15 +209,17 @@ class _Session:
         emitted = set()
         # Newer logs may write a typed usage record followed by a cumulative
         # snapshot carrying the plan. Never monetize an explicitly bundled response.
-        bundled = {p[1][0] for p in self.points if p[5] == 'subscription'}
+        ordered = sorted(enumerate(self.points), key=lambda x:x[1][0])
+        paired = _lagging_snapshots(ordered)
+        bundled = {paired.get(i, p[1][0]) for i, p in ordered if p[5] == 'subscription'}
         # Resolve context in event order, even when usage was appended after
         # another turn started. File order breaks ties at the same timestamp.
         contexts = iter(sorted(self.contexts, key=lambda c: c[:2]))
         context = next(contexts, None)
         active = ''
         models = {}
-        for index, point in sorted(enumerate(self.points), key=lambda x:x[1][0]):
-            stamp, counts, last, turn, model, mode, windows, unsupported = point
+        for index, point in ordered:
+            stamp, counts, last, turn, model, mode, windows, unsupported, _ = point
             while context and context[:2] <= (stamp, index):
                 _, _, key, name, tier = context
                 if name is None:
@@ -199,7 +238,7 @@ class _Session:
             total = counts[0]
             if total is not None and total in bundled:
                 mode = 'subscription'
-            limits_only = total is None or (seen_total and total == previous[0])
+            limits_only = index in paired or total is None or (seen_total and total == previous[0])
             # A repeated snapshot may also carry a new quota. Keep a tombstone
             # for late samples which replace a previously counted increment.
             identity = (stamp, total)

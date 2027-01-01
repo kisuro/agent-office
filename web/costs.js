@@ -19,6 +19,11 @@ window.costMonitor=(()=>{
  const taskName=t=>(t.description||tr('Задача','Task'))+' · '+short(t.last.task);
  const projectName=id=>id?report.projects.find(p=>p.id===id)?.name:tr('Все проекты','All projects');
  const incomplete=()=>tr('Неполные данные','Partial data');
+ function coverage(sums){
+  if(sums.missing.total)return incomplete();
+  if(sums.estimate==null)return tr('Стоимость неизвестна','Cost unavailable');
+  return tr('Без оценки стоимости · ','Unpriced usage · ')+number(sums.unpricedTokens)+tr(' ток.',' tokens')
+ }
  function costNote(items,sums){
   const notes=[];
   if(sums.reference)notes.push(tr('Сумма включает оценку по ценам OpenRouter. Она не отражает списания по подписке.',
@@ -188,7 +193,11 @@ window.costMonitor=(()=>{
     box.append(track);
     if(!partial)box.append(el('p',n>limit?tr('Бюджет превышен','Budget exceeded'):tr('Остаток ','Remaining ')+value(math.sum([limit,-n]),unit)))
    }
-   if(partial)box.append(el('p',unit==='cost'&&limit?tr('Остаток бюджета API неизвестен.','The remaining API budget is unknown.'):incomplete(),'costNotice'));
+   if(partial&&metric==='estimate'&&!sums.missing.total)
+    box.append(el('p',coverage(sums)));
+   if(partial&&unit==='cost'&&limit)
+    box.append(el('p',tr('Остаток бюджета API неизвестен.','The remaining API budget is unknown.'),'costNotice'));
+   if(partial&&metric==='total')box.append(el('p',incomplete(),'costNotice'));
    body.push(box)
   }
   if(day===days[0]){
@@ -238,7 +247,7 @@ window.costMonitor=(()=>{
    if(kind==='model')name=el('span',[r.provider,r.model||tr('Модель неизвестна','Unknown model')].filter(Boolean).join(' · '));
    if(kind==='chat')name=el('span',r.source+' · '+short(r.chat));
    const totals=el('div',value(s.total,'total')+' '+tr('ток.','tokens')+' · '+value(s.estimate,'cost'));
-   if(s.missing.total||s.missing.estimate)totals.append(el('p',incomplete()));
+   if(s.missing.total||s.missing.estimate)totals.append(el('p',coverage(s)));
    const row=line(name,totals);row.classList.add('costItem');result.push(row)
   }
   return result
@@ -262,7 +271,7 @@ window.costMonitor=(()=>{
   for(const unit of units){
    const key=unit==='cost'?'estimate':unit;
    const {count,median}=comparison[key];
-   body.push(line(el('b',names()[unit]),el('span',value(task.values[key],unit)+(task.values.missing[key]?' · '+incomplete():'')+
+   body.push(line(el('b',names()[unit]),el('span',value(task.values[key],unit)+(task.values.missing[key]?' · '+coverage(task.values):'')+
     tr(' · медиана ',' · median ')+value(median,unit)+' ('+count+')')))
   }
   if(!comparison.peers.length)body.push(el('p',tr('Пока нет других завершённых задач для сравнения.','No other completed tasks to compare yet.')));
@@ -273,7 +282,7 @@ window.costMonitor=(()=>{
    const key='peer'+peer.id,title=projectName(peer.last.pid)+' · '+taskName(peer);
    const name=el('span',title);
    name.append(el('p',value(peer.values.total,'total')+' '+tr('ток.','tokens')+' · '+value(peer.values.estimate,'cost')+
-    (peer.values.missing.total||peer.values.missing.estimate?' · '+incomplete():'')));
+    (peer.values.missing.total||peer.values.missing.estimate?' · '+coverage(peer.values):'')));
    name.append(el('p',reason==='description'?tr('Похожие описания','Similar descriptions'):reason==='activity'?tr('Похожие действия и роли','Similar actions and roles'):tr('Ручной выбор','Manual selection')));
    const toggle=control(included?tr('Исключить','Remove'):tr('Добавить','Add'),()=>{
     choices[peer.id]=!included;

@@ -44,7 +44,9 @@ const CostMath=(()=>{
   const estimates=reference?rows.map(r=>r.cost??r.referenceCost).filter(n=>n!=null):[];
   sums.estimate=reference?sum(estimates):sums.cost;
   missing.estimate=reference?missing.total||estimates.length!==rows.length:missing.cost;
-  return {...sums,missing,reference}
+  const unpricedTokens=missing.total?null:rows.reduce((n,r)=>
+   r.cost==null&&r.referenceCost==null?n+r.total:n,0);
+  return {...sums,missing,reference,unpricedTokens}
  }
  function group(rows,key){
   const groups=new Map();
