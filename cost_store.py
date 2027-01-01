@@ -16,6 +16,7 @@ DESCRIPTIONS = 7 * DAY
 COMPONENTS = ('input', 'read', 'write', 'output')
 MODEL = r'[A-Za-z0-9][A-Za-z0-9._:/@+~-]{0,159}'
 CATALOG = 'https://openrouter.ai/api/v1/models'
+PRICE_FIELDS = dict(zip(COMPONENTS, ('prompt', 'input_cache_read', 'input_cache_write', 'completion')))
 FIELDS = ('id', 'stamp', 'source', 'chat', 'task', 'agent', 'role', 'model', 'provider',
           'billing', *COMPONENTS, 'total', 'partial', 'done', 'actions', 'limits', 'limitsOnly', 'unsupported')
 
@@ -97,6 +98,24 @@ def collect(home, codex, roots, bindings):
             save(db, bindings, results, now, details)
 
 
+def token_prices(rates):
+    values = {}
+    for component, field in PRICE_FIELDS.items():
+        if field not in rates:
+            values[component] = None
+            continue
+        value = rates[field]
+        if isinstance(value, bool):
+            raise ValueError('Invalid rate')
+        number = float(value)
+        if number == -1:  # automatic router without a fixed rate
+            return None
+        if not math.isfinite(number) or not 0 <= number <= 1000:
+            raise ValueError('Invalid rate')
+        values[component] = float(Decimal(str(value)) * 1_000_000)
+    return values
+
+
 def catalog(data):
     """OpenRouter publishes per-token USD. Never assume a missing cache price is zero."""
     prices = {}
@@ -107,6 +126,9 @@ def catalog(data):
         raise ValueError('Incomplete catalog')
     for item in models:
         model = item['id']
+        # Rolling aliases (~vendor/model-latest) have no stable model identity.
+        if isinstance(model, str) and model.startswith('~'):
+            continue
         rates = item['pricing']
         if not re.fullmatch(MODEL, model) or model in prices:
             raise ValueError('Invalid model identifier')
@@ -116,21 +138,22 @@ def catalog(data):
             continue
         if float(rates.get('request', 0)) != 0:
             continue
-        values = {}
-        for component, field in zip(COMPONENTS, ('prompt', 'input_cache_read', 'input_cache_write', 'completion')):
-            if field not in rates:
-                values[component] = None
-                continue
-            value = rates[field]
-            if isinstance(value, bool):
-                raise ValueError('Invalid rate')
-            number = float(value)
-            if number == -1:  # automatic router without a fixed rate
+        values = token_prices(rates)
+        if not values:
+            continue
+        tiers = {}
+        for override in rates.get('overrides', []):
+            threshold = override.get('min_prompt_tokens')
+            # Time windows and per-unit bands need different accounting.
+            if (type(threshold) is not int or threshold < 0 or threshold in tiers or
+                    set(override) - {'min_prompt_tokens', *PRICE_FIELDS.values()}):
                 break
-            if not math.isfinite(number) or not 0 <= number <= 1000:
-                raise ValueError('Invalid rate')
-            values[component] = float(Decimal(str(value)) * 1_000_000)
+            tiers[threshold] = token_prices({**rates, **override})
+            if not tiers[threshold]:
+                break
         else:
+            if tiers:
+                values['tiers'] = [dict(above=n, **tiers[n]) for n in sorted(tiers)]
             prices[model] = values
     if not prices:
         raise ValueError('Empty catalog')
@@ -164,7 +187,8 @@ def refresh(home):
 def schedule(db, home, now):
     if os.getenv('OFFICE_COST_REFRESH') == '0':
         return
-    if now - setting(db, 'attempt') < DAY:
+    interval = 300 if setting(db, 'failed') else DAY
+    if now - setting(db, 'attempt') < interval:
         return
     db.execute("REPLACE INTO settings VALUES('attempt',?)", (now,))
     db.commit()
@@ -178,17 +202,59 @@ def override(db, owner, rate, now):
                (owner, rate['provider'], rate['model'], now, value))
 
 
-def estimate(record, rate):
+def api_billing(record, rate):
+    return record['billing'] == 'api' or (record['billing'] == 'unknown' and rate.get('confirmApi'))
+
+
+def estimate(record, rate, *, reference=False):
     if not rate or record.get('partial') or record.get('unsupported') or record.get('limitsOnly'):
         return None
-    if record['billing'] != 'api' and not (record['billing'] == 'unknown' and rate.get('confirmApi')):
+    if not reference and not api_billing(record, rate):
         return None
     counts = [record[k] for k in COMPONENTS]
     if any(type(n) is not int or n < 0 for n in counts) or sum(counts) != record['total']:
         return None
+    prompt = record['input'] + record['read'] + record['write']
+    for tier in rate.get('tiers', ()):
+        if prompt > tier['above']:
+            rate = tier
     if any(record[k] and rate[k] is None for k in COMPONENTS):
         return None
     return float(sum(record[k] * Decimal(str(rate[k])) for k in COMPONENTS if record[k]) / 1_000_000)
+
+
+def catalog_id(provider, model):
+    if not provider or not model:
+        return ''
+    if provider == 'openrouter' or model.startswith(provider + '/'):
+        return model
+    return provider + '/' + model if '/' not in model else ''
+
+
+def price_record(row, history, catalogs, slug):
+    stamp = row['stamp']
+    manual = next(((t, v) for t, v in history if t <= stamp), None)
+    if manual and manual[1] and api_billing(row, manual[1]):
+        rate_stamp, rate = manual
+        source = 'manual'
+    elif slug and catalogs:
+        # An imported event can predate our first download. Keep the actual
+        # catalog date and use it only as a reference in that case.
+        if stamp < catalogs[-1][0]:
+            rate_stamp, prices = catalogs[-1]
+        else:
+            rate_stamp, prices = next(((t, v) for t, v in catalogs
+                                       if t <= stamp < t + 2 * DAY), (None, {}))
+        rate = prices.get(slug)
+        direct = row['provider'] == 'openrouter' and row['billing'] == 'api'
+        source = 'official' if direct and rate_stamp is not None and rate_stamp <= stamp else 'reference'
+    else:
+        rate_stamp, rate, source = None, None, None
+    reference = source == 'reference'
+    value = estimate(row, rate, reference=reference)
+    return dict(cost=None if reference else value, referenceCost=value if reference else None,
+                rateSource=source if value is not None else None,
+                rateStamp=rate_stamp if value is not None else None)
 
 
 def report(db, owner, bindings, now, details):
@@ -200,34 +266,31 @@ def report(db, owner, bindings, now, details):
             'SELECT provider,model,stamp,price FROM overrides WHERE owner=? ORDER BY stamp DESC', (owner,)):
         overrides.setdefault((provider, model), []).append((stamp, json.loads(price) if price else None))
     rates = []
-    updated = None
-    if catalogs:
-        updated, prices = catalogs[0]
-        rates.extend(dict(provider='openrouter', model=model, manual=False, confirmApi=False,
-                          stamp=updated, **price) for model, price in prices.items())
+    updated, prices = catalogs[0] if catalogs else (None, {})
+    rates.extend(dict(provider='openrouter', model=model, manual=False, confirmApi=False,
+                      stamp=updated, **price) for model, price in prices.items())
     for (provider, model), history in overrides.items():
         stamp, price = history[0]
         if price:
             rates.append(dict(provider=provider, model=model, manual=True, stamp=stamp, **price))
 
     records = []
+    matched = set()
     for pid, key in bindings.items():
-        for stamp, payload, description in db.execute(
-                'SELECT stamp,payload,description FROM usage WHERE binding=? ORDER BY stamp,id', (key,)):
+        for payload, description in db.execute(
+                'SELECT payload,description FROM usage WHERE binding=? ORDER BY stamp,id', (key,)):
             row = json.loads(payload)
             if row.get('limitsOnly') and not row.get('limits'):
                 continue
             provider, model = row['provider'], row['model']
+            slug = catalog_id(provider, model)
+            if provider != 'openrouter' and slug in prices:
+                matched.add((provider, model, slug))
             history = overrides.get((provider, model), ())
-            rate_stamp, rate = next(((t, v) for t, v in history if t <= stamp), (None, None))
-            source = 'manual'
-            if not rate and provider == 'openrouter':
-                source = 'official'
-                rate_stamp, rate = next(((t, v.get(model)) for t, v in catalogs
-                                         if t <= stamp < t + 2 * DAY), (None, None))
-            cost = estimate(row, rate)
-            records.append(dict(row, pid=pid, description=description if details else '', cost=cost,
-                                rateSource=source if cost is not None else None,
-                                rateStamp=rate_stamp if cost is not None else None))
+            records.append(dict(row, pid=pid, description=description if details else '',
+                                **price_record(row, history, catalogs, slug)))
+    for provider, model, slug in sorted(matched):
+        rates.append(dict(provider=provider, model=model, manual=False, confirmApi=False,
+                          stamp=updated, reference=True, **prices[slug]))
     return dict(records=records, rates=rates, updated=updated, owner=owner, now=now,
                 details=details, refreshFailed=bool(setting(db, 'failed')))

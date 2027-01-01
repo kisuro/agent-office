@@ -103,7 +103,8 @@ class History(unittest.TestCase):
     def test_catalog(self):
         pricing = dict(prompt='0.000002', completion='0.000008', input_cache_read='0.0000005')
         model = dict(id='example/small', pricing=pricing)
-        data = dict(data=[model, dict(id='automatic', pricing=dict(prompt='-1', completion='-1'))])
+        data = dict(data=[dict(id='~example/small-latest', pricing=pricing), model,
+                          dict(id='automatic', pricing=dict(prompt='-1', completion='-1'))])
         prices = store.catalog(data)
         self.assertEqual(prices, {'example/small':dict(input=2., output=8., read=.5, write=None)})
         for bad in [dict(currency='EUR'), dict(request='1'), dict(prompt='nan'),
@@ -134,9 +135,53 @@ class History(unittest.TestCase):
             self.assertEqual(len(result['rates']), 1)
             self.assertEqual([r['cost'] for r in result['records']], [None, .00135, .0027, .0027, 0])
             self.assertEqual([r['rateSource'] for r in result['records']],
-                             [None, 'official', 'manual', 'manual', 'official'])
+                             ['reference', 'official', 'manual', 'manual', 'official'])
+            first = result['records'][0]
+            self.assertEqual((first['rateStamp'], first['referenceCost']), (NOW-5, .00135))
             self.assertEqual(store.report(db, 'other', {}, NOW, True)['records'], [])
             self.assertEqual(store.report(db, 'other', {'project':'new'}, NOW, True)['records'], [])
+
+    def test_reference_prices_and_long_prompts(self):
+        pricing = dict(prompt='0.000002', completion='0.000008', input_cache_read='0.0000005',
+                       overrides=[dict(min_prompt_tokens=1500, prompt='0.000006'),
+                                  dict(min_prompt_tokens=1000, prompt='0.000004', completion='0.000012')])
+        timed = dict(pricing, overrides=[dict(utc_start=700, prompt='0.000009')])
+        prices = store.catalog(dict(data=[dict(id='openai/small', pricing=pricing),
+                                          dict(id='other/small', pricing=timed)]))
+        self.assertEqual(list(prices), ['openai/small'])
+
+        def sample(key, **extra):
+            return dict(record(id=key, provider='openai', model='small', billing='subscription'), **extra)
+
+        with store.database(self.home) as db:
+            db.execute('INSERT INTO catalogs VALUES(?,?)', (NOW-1, json.dumps(prices)))
+            save(db, sample('A', stamp=NOW-30),
+                 sample('B', model='openai/small', billing='unknown', source='opencode', total=1201, read=601),
+                 sample('C', total=2000, input=1200),
+                 sample('D', provider='other'), sample('E', provider='other', model='openai/small'),
+                 sample('F', partial=True), sample('G', model=''), sample('H', unsupported=True),
+                 sample('I', provider='openrouter', model='openai/small', billing='unknown'))
+            result = snapshot(db)
+            self.assertTrue(all(r['cost'] is None for r in result['records']))
+            self.assertEqual([r['referenceCost'] for r in result['records']],
+                             [.0027, .0043005, .0091, None, None, None, None, None, .0027])
+            self.assertEqual(result['records'][0]['billing'], 'subscription')
+            self.assertEqual(result['records'][0]['rateStamp'], NOW-1)
+            self.assertIn(('openai', 'small'), [(r['provider'], r['model']) for r in result['rates']])
+            store.override(db, 'owner', dict(RATE, provider='openai', model='small', input=1), NOW-1)
+            save(db, sample('J', billing='api'), sample('K'))
+            manual, subscription = snapshot(db)['records'][-2:]
+            self.assertEqual((manual['cost'], manual['referenceCost'], manual['rateSource']), (.0023, None, 'manual'))
+            self.assertEqual((subscription['cost'], subscription['referenceCost']), (None, .0027))
+
+    def test_expired_catalog_is_not_used_for_new_usage(self):
+        prices = {'openai/small': dict(input=2, read=.5, write=None, output=8)}
+        with store.database(self.home) as db:
+            db.execute('INSERT INTO catalogs VALUES(?,?)', (NOW-2*store.DAY, json.dumps(prices)))
+            save(db, record(provider='openai', model='small', billing='subscription'))
+            row, = snapshot(db)['records']
+            self.assertIsNone(row['referenceCost'])
+            self.assertIsNone(row['cost'])
 
     def test_refresh_interval(self):
         with store.database(self.home) as db, patch.object(store.threading, 'Thread') as launch, \
@@ -145,6 +190,14 @@ class History(unittest.TestCase):
             store.schedule(db, self.home, NOW+1)
             store.schedule(db, self.home, NOW+store.DAY)
             self.assertEqual(launch.call_count, 2)
+            db.execute("REPLACE INTO settings VALUES('failed',1)")
+            store.schedule(db, self.home, NOW+store.DAY+1)
+            self.assertEqual(launch.call_count, 2)
+            store.schedule(db, self.home, NOW+store.DAY+300)
+            self.assertEqual(launch.call_count, 3)
+            with patch.dict(os.environ, OFFICE_COST_REFRESH='0'):
+                store.schedule(db, self.home, NOW+3*store.DAY)
+            self.assertEqual(launch.call_count, 3)
 
 
 class LocalAPI(unittest.IsolatedAsyncioTestCase):

@@ -62,6 +62,8 @@ The default theme is dark. Use the sun or moon to switch themes. Your browser re
 | Waiting | The agent is waiting for input, approval or another agent. Look beside `Zzzz…` for the reason. |
 | Collector offline | The office shows previously received events. If the browser loses contact with the server, it retries automatically. |
 
+**Work time** and **Token usage** cover one chat, including earlier turns and nested agents. Both panels show the chat’s short ID. If **All chats** shows several chats, choose one next to the project name to see its totals.
+
 **Work time** ranks roles by total time. Two agents working for ten minutes each contribute twenty minutes. Open an agent’s history for individual time. `≈` marks a running estimate, a dash means time is unavailable and **partial data** means some agents in the role lack timing data.
 
 - **Codex:** The collector sums turns from the start of the available log, excluding gaps and recorded waits for agents, approval or user input.
@@ -77,11 +79,13 @@ The cost history covers Codex and OpenCode V2. Open **View costs** in the local 
 
 Set a daily token budget, a USD budget or both for all projects and for individual projects. The day follows local time. Alerts at 80% and 100% of a budget, unusual tasks and ten-minute spikes leave agents running. You can adjust the thresholds and change which completed tasks count as similar. Budgets, thresholds and comparison choices are saved in this browser.
 
-**Estimates** require a matching provider, model, billing method, token breakdown and rate at the time of use. When data is incomplete, the office shows only the portion it can price and marks the remaining budget as unknown. Subscription windows appear separately when reported. They cannot be inferred from tokens.
+**Estimated cost** includes the API equivalent of subscription usage. Agent Office matches the provider and model from each record to the [OpenRouter catalog](https://openrouter.ai/docs/guides/overview/models) and prices uncached input, cache reads, cache writes and output separately. For usage before the first download, it uses that first catalog as a reference. If a model has no matching price or counts are incomplete, the total includes only the records it can price. Choose **Group by → Models** to check coverage.
+
+OpenRouter prices for other providers, subscriptions, unknown billing and records before the first catalog are for comparison only. They do not count toward API spending alerts or the USD budget. The remaining budget stays unknown when API spending is incomplete. Subscription limits appear separately when reported.
 
 **Rates** use USD per million tokens. A manual rate takes priority until you remove it. Only confirm API billing if that provider and model use API billing whenever the source omits the payment method. A confirmed subscription remains separate. Rate changes apply to future usage.
 
-While the local office is monitoring costs for connected projects, the server checks the [public OpenRouter catalog](https://openrouter.ai/docs/guides/overview/models) up to once a day. It requests the same full catalog for everyone, without project details, model selections or account keys. OpenRouter receives a normal HTTPS request, including your network address. Set `OFFICE_COST_REFRESH=0` before launch to disable these requests. Only matching fixed OpenRouter prices are supported automatically. Use manual rates for other providers. No prices are backdated.
+While the local office is monitoring costs for connected projects, the server checks the public OpenRouter catalog daily and retries after five minutes if a check fails. It requests the same full catalog for everyone, without project details, model selections or account keys. OpenRouter receives a normal HTTPS request, including your network address. Set `OFFICE_COST_REFRESH=0` before launch to disable these requests.
 
 ### Finding an agent
 
