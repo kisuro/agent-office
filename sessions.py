@@ -9,6 +9,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import loop_detector
 import missions
 import observe
 import opencode_adapter
@@ -349,6 +350,84 @@ def track_work(s,stamp,action,turn=''):
     s['work']=(seconds,stamp,mode,owner)
 
 
+def _observe_loop(s, event, p, stamp, action, call):
+    """Project one local Codex operation, without retaining its payload."""
+    if s.get('phase')!='open' or not s.get('own_turn') or stamp<s['began']:return
+    ref=p.get('turn_id') or p.get('turnId')
+    if ref and observe.anon(ref)!=s['own_turn']:return
+    if p.get('root_turn_id') and observe.anon(p['root_turn_id'])!=s['turn']:return
+    if event=='token_count':
+        count=obj(obj(p.get('info')).get('total_token_usage')).get('total_tokens')
+        if type(count) is not int or not 0<=count<10**14:count=None
+        samples=s.setdefault('_samples',[])
+        samples.append((stamp,count))
+        if len(samples)>512:del samples[0]
+        return
+    if '_detector' not in s:s['_detector']=loop_detector.Detector()
+    detector=s['_detector']
+    if action in WAIT_ACTIONS or action in ('delegate','plan','request','message'):
+        detector.pause(stamp)
+        return
+    if not call:
+        if event in task_details.STARTS:detector.pause(stamp)
+        return
+    data=obj(p.get('item')) or p
+    if event in task_details.STARTS:
+        if event in ('function_call','custom_tool_call'):
+            name=p.get('name')
+            args=p.get('arguments',p.get('input'))
+        elif event in ('exec_command_begin','local_shell_call'):
+            name='exec_command'
+            args={'command':(obj(p.get('action')) or data).get('command')}
+        elif event=='patch_apply_begin':
+            name='apply_patch'
+            args={'changes':data.get('changes')}
+        elif event=='mcp_tool_call_begin':
+            inv=obj(data.get('invocation')) or data
+            name=inv.get('tool') or inv.get('name')
+            server=inv.get('server')
+            if isinstance(server,str) and server and isinstance(name,str):name=f'mcp__{server}__{name}'
+            args=inv.get('arguments')
+        else:
+            name='web_search'
+            args={'query':data['query']} if data.get('query') else None
+        detector.begin(call,stamp,name,args,data.get('cwd') or '')
+    elif event in task_details.FINISHES:
+        result=data.get('output',data.get('result'))
+        error=data.get('error')
+        success=None
+        if event=='exec_command_end':
+            result=data.get('aggregated_output') or data.get('aggregatedOutput') or (
+                '\n'.join(part for part in (data.get('stdout'),data.get('stderr')) if isinstance(part,str)) or result)
+            code=data.get('exit_code',data.get('exitCode'))
+            if type(code) is int:success=code==0
+        elif event=='patch_apply_end':
+            success=data.get('success') is True or (data.get('success') is None and data.get('status')=='completed')
+        elif event=='mcp_tool_call_end':
+            error=error or obj(result).get('Err')
+            if error or data.get('status')=='failed' or obj(result).get('isError') is True:success=False
+            elif data.get('status')=='completed' or obj(result).get('isError') is False:success=True
+        # Native completion supersedes a tool reply for this same call ID.
+        detector.end(call,stamp,result,success=success,error=error,truncated=bool(data.get('truncated')),
+                     authoritative=event not in task_details.REPLIES)
+
+
+def _codex_warning(s,now):
+    detector=s.get('_detector')
+    if not detector:return
+    warning=detector.warning(now)
+    if not warning or now-warning['lastAt']>RECENT:return
+    # Totals belong to the entire session. A nearby sample is not a boundary.
+    start,end=warning['startedAt'],warning['lastAt']
+    samples=[(t,n) for t,n in s.get('_samples',[]) if start<=t<=end]
+    samples.sort(key=lambda pair:pair[0])
+    if (samples and start<end and samples[0][0]==start and samples[-1][0]==end
+            and all(n is not None for _,n in samples)
+            and all(n<=m and (t!=u or n==m) for (t,n),(u,m) in zip(samples,samples[1:]))):
+        warning['tokens']=samples[-1][1]-samples[0][1]
+    return warning
+
+
 def update(s,record,timing_only=False):
     p=obj(record.get('payload'))
     event=p.get('type')
@@ -364,20 +443,28 @@ def update(s,record,timing_only=False):
             if type(count) is int and 0<=count<10**14 and stamp>=s.get('usageStamp',0):
                 s.update(tokenCount=count,usageStamp=stamp)
         if event in ('task_started','turn_started'):
+            if stamp<s.get('began',0):return
             for field in ('step','progress','comment_stamp','activity','waiting_for','calls'):s.pop(field,None)
             s.pop('assigned',None)
             s.setdefault('first_start',stamp)
+            own=observe.anon(p.get('turn_id'))
+            if not own or own!=s.get('own_turn') or s['phase']!='open':
+                s.pop('_detector',None)
+                s.pop('_samples',None)
             s['began']=stamp
-            s['own_turn']=observe.anon(p.get('turn_id'))
+            s['own_turn']=own
             track_work(s,stamp,'start',s['own_turn'])
             s.update(turn=observe.anon(p.get('root_turn_id') or p.get('turn_id')),
                      ticket='',pipeline=False,phase='open',action='work',stamp=stamp)
             if local:task_details.operation(s,event,stamp)
             return
         if event in END:
+            if stamp<s.get('began',0):return
             if p.get('turn_id') and s.get('own_turn') and observe.anon(p['turn_id'])!=s['own_turn']:return
             track_work(s,stamp,'end',observe.anon(p.get('turn_id')))
             for field in ('step','progress','comment_stamp','activity','waiting_for','calls'):s.pop(field,None)
+            s.pop('_detector',None)
+            s.pop('_samples',None)
             s.update(phase='idle',action='stopped' if event in ('turn_aborted','turn_failed','task_aborted') else 'done',stamp=stamp)
             if local:task_details.operation(s,event,stamp,action=s['action'])
             return
@@ -422,6 +509,9 @@ def update(s,record,timing_only=False):
     elif local:
         call=call_id(p)
         if dispatch and event in ('item_started','collab_agent_interaction_begin'):operation='function_call'
+        # Local projection exists only for projects with owner details enabled.
+        if '_missions' in s:
+            _observe_loop(s,operation,p,stamp,action,call)
         label=task_details.record(s,p,parse_object(p.get('arguments')),stamp,call)
         if dispatch and action=='message':s.pop('activity',None)
         # A browser tool's short-lived "title" can be free text. Keep only
@@ -806,6 +896,16 @@ class Scanner:
                 return None
             if pid in enabled:
                 self.missions[pid]=missions.project(records[pid],group,resolve,now,oc_records[pid])
+                for key,state in records[pid].items():
+                    item=group[key]
+                    if '_detector' not in state:continue
+                    if item['status'] not in ('active','recent') or item['action'] in WAIT_ACTIONS:
+                        state['_detector'].pause(now)
+                    warning=_codex_warning(state,now)
+                    if (item['session'],item['stamp'],item['turn'])!=(state['session'],state['stamp'],state['turn']):continue
+                    if warning:
+                        detail=self.details[pid].setdefault(key,(item['turn'],item['stamp'],{}))
+                        detail[2]['loop']=warning
             local_messages(group,self.operations[pid],self.details[pid],resolve,now)
             for item in items:
                 # The profile fingerprint stays in process, outside the ingest allowlist.
